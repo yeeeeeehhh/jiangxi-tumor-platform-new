@@ -115,6 +115,14 @@ spStyle.textContent=`
 .sp-tl-src{display:block;font-size:var(--fs-2xs);color:var(--color-text-muted);margin-top:2px}
 .sp-tl-death{box-shadow:inset 3px 0 0 #8d78cb;padding-left:9px}
 .sp-tl-trace{background:var(--color-primary-soft);box-shadow:inset 3px 0 0 var(--color-primary)}
+/* 临床文档中心工具栏与生存结局面板 */
+.sp-doc-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:var(--fs-xs)}
+.sp-doc-path{font-family:var(--font-num);font-size:11px;color:var(--color-text-muted);word-break:break-all}
+.sp-surv-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.sp-surv-card{background:var(--color-bg-subtle);border-radius:var(--radius-sm);padding:10px 12px}
+.sp-surv-card .k{font-size:var(--fs-xs);color:var(--color-text-muted)}
+.sp-surv-card .v{font-size:16px;font-weight:700;font-family:var(--font-num);color:var(--color-text-title);margin-top:3px}
+.sp-surv-card .v em{font-style:normal;font-size:11px;font-weight:400;color:var(--color-text-muted);margin-left:6px}
 /* 多原发瘤例切换键：位于顶部患者条右侧，分段按钮形态，选中项当前瘤例高亮 */
 .sp-tumor-switch{display:flex;align-items:center;gap:2px;margin-left:auto;flex-wrap:wrap;padding:2px;background:var(--color-bg-subtle);border:1px solid var(--color-border);border-radius:var(--radius-sm)}
 .sp-tumor-switch-label{display:inline-flex;align-items:baseline;gap:4px;padding:0 7px 0 5px;font-size:var(--fs-2xs);color:var(--color-text-muted);white-space:nowrap;border-right:1px solid var(--color-border);margin-right:2px;height:22px;line-height:22px}
@@ -2600,9 +2608,135 @@ function spDetailPage(e){
   var exP=spPanel('检查检验记录',spExamTable(e.id));
   var rfP=spPanel('治疗机构变化（'+rfList.length+'条）',spRefTable(e.id));
   var tl=spPanel('画像时间线',spTimeline(e));
+  var docP=spDocPanel(e);
+  var survP=spSurvivalPanel(e);
   var cost=window.SPCost?window.SPCost.render(e,{patientKey:spPatientKey(e),patientTumorIds:spPatientTumors(e).map(function(t){return t.id}),today:spCutoff()}):'';
-  return '<div class="sp-detail-shell">'+head+blocks+cost+exP+rfP+tl+'</div>';
+  return '<div class="sp-detail-shell">'+head+blocks+cost+exP+rfP+tl+docP+survP+'</div>';
 }
+
+/* ===================== 临床文档中心（就地补强，不加新页面） =====================
+   非结构化文档关联（影像 DICOM / 报告 PDF / 切片 SVS / 扫描件 JPEG）、存储路径、
+   访问权限切换、关键词+格式检索、安全调阅（审计日志留痕）。文档按患者主索引归集。 */
+window._spDocs=window._spDocs||{};
+window._spDocAudit=window._spDocAudit||[];
+function spDocsOf(e){
+  var pk=spPatientKey(e),dir=String(pk).replace(/[^0-9Xx]/g,'')||'anon';
+  if(!window._spDocs[pk]){
+    var list=[];
+    (SP_EXAMS[e.id]||[]).slice(0,3).forEach(function(x,i){
+      var isExam=x.k==='检查';
+      list.push({id:'DOC-'+dir.slice(-4)+'-'+(i+1),name:isExam?'影像检查原始序列（'+x.n+'）':x.k+'报告单（'+x.n+'）',
+        type:isExam?'DICOM':'PDF',date:x.d,size:isExam?'128 MB':'420 KB',perm:'仅医生',
+        path:'cloud://jiangxi-archive/'+dir+'/'+(x.d||'undated')+'-'+(i+1)+(isExam?'.dcm':'.pdf'),
+        event:x.d+' '+x.n});
+    });
+    list.push({id:'DOC-'+dir.slice(-4)+'-P1',name:'病理切片扫描件（'+(e.site||e.path||'原发灶')+'）',type:'SVS',date:e.stageDate||spDiagnosisDate(e)||'',size:'1.2 GB',perm:'医生+病理科',
+      path:'cloud://jiangxi-pathology/'+dir+'/'+(e.stageDate||spDiagnosisDate(e)||'undated')+'-slide.svs',event:(e.stageDate||spDiagnosisDate(e)||'')+' 病理确诊'});
+    list.push({id:'DOC-'+dir.slice(-4)+'-D1',name:'出院小结扫描件',type:'JPEG',date:(e.treatments&&e.treatments[0]&&e.treatments[0].end)||e.tTreat||'',size:'2.1 MB',perm:'仅医生',
+      path:'cloud://jiangxi-emr/'+dir+'/discharge-summary.jpg',event:((e.treatments&&e.treatments[0]&&e.treatments[0].end)||e.tTreat||'')+' 住院出院'});
+    window._spDocs[pk]=list;
+  }
+  return window._spDocs[pk];
+}
+var SP_DOC_FORMAT_BADGE={DICOM:'badge-info',PDF:'badge-accent',SVS:'badge-caution',JPEG:'badge-neutral'};
+function spDocPanel(e){
+  var pk=spPatientKey(e),list=spDocsOf(e);
+  var rows=list.map(function(d){
+    return '<tr data-doc="'+esc(d.id)+'" data-type="'+esc(d.type)+'" data-date="'+esc(d.date||'')+'" data-name="'+esc(d.name)+'">'+
+      '<td class="txt">'+esc(d.name)+'</td>'+
+      '<td>'+badge(d.type,SP_DOC_FORMAT_BADGE[d.type]||'badge-neutral')+'</td>'+
+      '<td class="txt"><span class="sp-doc-path">'+esc(d.path)+'</span></td>'+
+      '<td class="txt">'+esc(d.event||'—')+'</td>'+
+      '<td>'+esc(d.size||'—')+'</td>'+
+      '<td><select class="sp-tl-date" style="width:110px" onchange="window._spDocPerm(\''+esc(pk)+'\',\''+esc(d.id)+'\',this.value)">'+['仅医生','医生+病理科','医护','科研脱敏'].map(function(p){return '<option'+(p===d.perm?' selected':'')+'>'+p+'</option>'}).join('')+'</select></td>'+
+      '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spDocView(\''+esc(pk)+'\',\''+esc(d.id)+'\')">调阅</button></td></tr>';
+  }).join('');
+  var toolbar='<div class="sp-doc-toolbar">'+
+    '<input id="spDocQ_'+esc(pk)+'" class="sp-tl-date" style="width:180px" placeholder="按文档名检索" oninput="window._spDocFilter(\''+esc(pk)+'\')">'+
+    '<select id="spDocT_'+esc(pk)+'" class="sp-tl-date" style="width:110px" onchange="window._spDocFilter(\''+esc(pk)+'\')"><option value="">全部格式</option>'+['DICOM','PDF','SVS','JPEG'].map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
+    '<button class="btn btn-ghost btn-xs" onclick="window._spDocAuditView(\''+esc(pk)+'\')">调阅审计日志</button>'+
+    '<span style="color:var(--color-text-muted)">共 '+list.length+' 份文档 · 调阅自动留痕</span></div>';
+  return spPanel('临床文档中心',toolbar+'<div class="sp-table-wrap"><table class="data-table" style="min-width:880px"><thead><tr><th class="txt" style="width:26%">文档名称</th><th style="width:80px">格式</th><th class="txt" style="width:26%">存储路径</th><th class="txt">关联事件</th><th style="width:70px">大小</th><th style="width:120px">访问权限</th><th style="width:60px">操作</th></tr></thead><tbody>'+rows+'</tbody></table></div>');
+}
+window._spDocFilter=function(pk){
+  var q=document.getElementById('spDocQ_'+pk),t=document.getElementById('spDocT_'+pk);
+  var qs=q&&q.value?q.value.toUpperCase():'',ts=t&&t.value?t.value:'';
+  document.querySelectorAll('tr[data-doc]').forEach(function(tr){
+    var ok=(!qs||tr.getAttribute('data-name').toUpperCase().indexOf(qs)>=0)&&(!ts||tr.getAttribute('data-type')===ts);
+    tr.style.display=ok?'':'none';
+  });
+};
+window._spDocPerm=function(pk,docId,perm){
+  var list=window._spDocs[pk]||[],d=list.filter(function(x){return x.id===docId})[0];
+  if(!d)return;
+  window._spDocAudit.push({time:new Date().toISOString().slice(0,19).replace('T',' '),patient:pk,doc:docId+' '+d.name,action:'权限变更 → '+perm,actor:'当前用户'});
+  toast('文档 '+docId+' 权限已切换为「'+perm+'」，变更已留痕','success');
+};
+window._spDocView=function(pk,docId){
+  var list=window._spDocs[pk]||[],d=list.filter(function(x){return x.id===docId})[0];
+  if(!d)return;
+  window._spDocAudit.push({time:new Date().toISOString().slice(0,19).replace('T',' '),patient:pk,doc:docId+' '+d.name,action:'安全调阅',actor:'当前用户'});
+  var preview=d.type==='DICOM'?'（演示环境）DICOM 序列请接入影像云调阅原始图像':'（演示环境）文档预览接入云存储后展示原文件';
+  var html='<div style="margin-bottom:10px"><strong>'+esc(d.name)+'</strong> <span class="sp-doc-path">'+esc(d.path)+'</span><br>格式 '+esc(d.type)+' · '+esc(d.size)+' · 权限 '+esc(d.perm)+' · 关联事件 '+esc(d.event||'—')+'</div>'+
+    '<div style="padding:30px;text-align:center;background:var(--color-bg-subtle,#f1f5f9);border-radius:8px;color:var(--color-text-muted)">'+esc(preview)+'</div>'+
+    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">本次调阅已写入审计日志（患者 '+esc(pk)+' · '+docId+'）。</div>';
+  var mask=document.createElement('div');
+  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
+  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:680px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">文档调阅</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
+  document.body.appendChild(mask);
+};
+window._spDocAuditView=function(pk){
+  var logs=window._spDocAudit.filter(function(l){return l.patient===pk});
+  var html=logs.length?'<div class="sp-table-wrap"><table class="data-table"><thead><tr><th>时间</th><th>文档</th><th>动作</th><th>操作人</th></tr></thead><tbody>'+logs.slice().reverse().map(function(l){return '<tr><td>'+esc(l.time)+'</td><td>'+esc(l.doc)+'</td><td>'+esc(l.action)+'</td><td>'+esc(l.actor)+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="sp-chart-empty">暂无调阅与权限变更记录。点击「调阅」或切换权限后自动留痕。</div>';
+  var mask=document.createElement('div');
+  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
+  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:720px;width:100%;max-height:80vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">调阅审计日志（患者 '+esc(pk)+'）</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
+  document.body.appendChild(mask);
+};
+
+/* ===================== 生存结局与疗效评价（就地补强） =====================
+   生存时间 + RECIST 最近疗效评价 + 结局汇总；支持全队列流行病学数据提取导出。 */
+function spSurvivalPanel(e){
+  var sv=spSurvival(e),vital=spVital(e);
+  var recistMap={CR:'完全缓解 CR',PR:'部分缓解 PR',SD:'疾病稳定 SD',PD:'疾病进展 PD'};
+  var recist=e.recist?(recistMap[e.recist]||e.recist):null;
+  var items=[
+    {k:'生存时间',v:sv.text||'日期缺失或冲突',sub:sv.alive===true?'截至末次随访':sv.alive===false?'截至死亡':''},
+    {k:'最近疗效评价（RECIST）',v:recist||'未记录',sub:e.recistDate||''},
+    {k:'疾病进展',v:e.metaProgress&&e.metaProgress!=='无'?e.metaProgress:'无进展记录',sub:e.diseaseProgress?'标记进展':''}
+  ];
+  var cards='<div class="sp-surv-cards">'+items.map(function(it){
+    return '<div class="sp-surv-card"><div class="k">'+esc(it.k)+'</div><div class="v">'+esc(it.v)+(it.sub?'<em>'+esc(it.sub)+'</em>':'')+'</div></div>';
+  }).join('')+'</div>';
+  var ending;
+  if(vital==='死亡'){
+    ending='<div class="sp-note-inline">生存结局：死亡 · 死因 '+esc(e.deathCause||'未记录')+' · 分类 '+esc(e.deathCauseType||'未记录')+' · '+esc(e.deathTumorRel||'肿瘤相关性未判断')+'</div>';
+  }else if(vital==='失访'){
+    ending='<div class="sp-note-inline">生存结局：失访（'+esc(e.lastFu||'')+' 最后一次随访）· 疗效评价随随访中断而截止，不外推</div>';
+  }else{
+    ending='<div class="sp-note-inline">生存结局：'+esc(vital)+' · 末次随访 '+esc(e.lastFu||'未记录')+'；结局仍在观察中，生存数据随随访更新</div>';
+  }
+  var epi='<div style="margin-top:10px"><button class="btn btn-outline btn-sm" onclick="window._spEpiExport()">⤓ 导出全队列流行病学数据集（CSV）</button>'+
+    '<span style="margin-left:8px;font-size:12px;color:var(--color-text-muted)">按患者×瘤例去重导出：MPL_ID / 人群特征 / 瘤种分期 / 诊疗日期 / 死亡与生存结局，供疗效评价与流行病学研究</span></div>';
+  return spPanel('生存结局与疗效评价',cards+ending+epi);
+}
+window._spEpiExport=function(){
+  var rows=spUnique(tumorEvents,spTumorKey);
+  var header=['MPL_ID','姓名','性别','确诊年龄(岁)','户籍地','瘤种','原发部位','ICD-10','分期','确诊日期','首次治疗日期','末次随访','生存状态','随访状态','死亡日期','死因','死因分类','肿瘤相关性','生存月数','最近疗效评价'];
+  var lines=rows.map(function(e){
+    var sv=spSurvival(e);
+    return [spMplId(e),e.patient,spProfileRead(e,'sex').text,spProfileRead(e,'age').text,spProfileRead(e,'region').text,
+      spTumorName(e),e.laterality||'',spIcd10(e),spStage(e),spProfileRead(e,'diagdate').text,
+      spProfileRead(e,'tfirst').text,spProfileRead(e,'lastfu').text,spVital(e),spFollowState(e),
+      spProfileRead(e,'deathdate').text,e.deathCause||'',spProfileRead(e,'deathcausetype').text,spProfileRead(e,'deathtumorrel').text,
+      sv.n===null?'':sv.n,e.recist||''].map(function(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',');
+  });
+  var blob=new Blob(['\ufeff'+header.join(',')+'\n'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='流行病学数据集_'+spCutoff()+'_'+rows.length+'例.csv';
+  document.body.appendChild(a);a.click();a.remove();
+  toast('已导出 '+rows.length+' 条瘤例级数据（含 MPL_ID、结局与可信度口径字段）','success');
+};
 
 /* ===================== 全周期患者画像快照 =====================
    在详情页摘要条触发生成：提取关键指标、评估完整度、记录用途、自增版本；
