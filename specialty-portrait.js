@@ -123,6 +123,24 @@ spStyle.textContent=`
 .sp-surv-card .k{font-size:var(--fs-xs);color:var(--color-text-muted)}
 .sp-surv-card .v{font-size:16px;font-weight:700;font-family:var(--font-num);color:var(--color-text-title);margin-top:3px}
 .sp-surv-card .v em{font-style:normal;font-size:11px;font-weight:400;color:var(--color-text-muted);margin-left:6px}
+/* 身份整合条：MPL_ID 下三系统归并状态 */
+.sp-id-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;margin-bottom:14px;background:var(--color-bg-subtle);border:1px dashed var(--color-border);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
+.sp-id-bar .k{color:var(--color-text-muted);font-weight:600}
+.sp-id-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}
+.sp-id-ok{background:#dcfce7;color:#15803d}
+.sp-id-warn{background:#fef3c7;color:#b45309}
+/* 诊疗流程条：首诊→确诊→首治→结局 */
+.sp-flow-strip{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:9px 12px;margin-bottom:10px;background:var(--color-bg-subtle);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
+.sp-flow-strip .t{font-weight:700;color:var(--color-text-muted);margin-right:4px}
+.sp-flow-node{display:inline-flex;flex-direction:column;gap:1px;padding:4px 10px;background:var(--surface);border:1.5px solid var(--color-border);border-radius:8px}
+.sp-flow-node b{font-size:12px;color:var(--color-text-title)}
+.sp-flow-node i{font-style:normal;font-family:var(--font-num);font-size:11px;color:var(--color-text-muted)}
+.sp-flow-gap{color:var(--color-primary);font-weight:700}
+.sp-flow-gap em{font-style:normal;font-size:11px}
+/* 时间轴回溯链 */
+.sp-tl-chain{display:flex;flex-direction:column;gap:3px;padding:9px 12px;margin-top:10px;background:var(--color-primary-soft);border-left:3px solid var(--color-primary);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
+.sp-tl-chain b{color:var(--color-primary)}
+.sp-tl-chain .ln{font-family:var(--font-num);color:var(--color-text-body)}
 /* 多原发瘤例切换键：位于顶部患者条右侧，分段按钮形态，选中项当前瘤例高亮 */
 .sp-tumor-switch{display:flex;align-items:center;gap:2px;margin-left:auto;flex-wrap:wrap;padding:2px;background:var(--color-bg-subtle);border:1px solid var(--color-border);border-radius:var(--radius-sm)}
 .sp-tumor-switch-label{display:inline-flex;align-items:baseline;gap:4px;padding:0 7px 0 5px;font-size:var(--fs-2xs);color:var(--color-text-muted);white-space:nowrap;border-right:1px solid var(--color-border);margin-right:2px;height:22px;line-height:22px}
@@ -2081,26 +2099,47 @@ function spTimeline(e){
   uniq.sort(function(a,b){return a.d<b.d?-1:1});
   var pid=spPatientKey(e);
   window._spTlNodes=window._spTlNodes||{}; window._spTlNodes[pid]=uniq;
+  var tlTypes=['全部','首诊','诊断','治疗','检查','检验','机构变化','死亡','随访'];
+  var tlSrcs=['全部','登记报告卡','TNM分期质控','治疗执行记录','影像系统','检验系统','随访管理数据','随访与死亡登记'];
   var toolbar='<div class="sp-tl-toolbar">'+
     '<label>时间范围</label><input type="date" id="spTlFrom_'+pid+'" class="sp-tl-date" onchange="window._spTlFilter(\''+pid+'\')">'+
     '<span>至</span><input type="date" id="spTlTo_'+pid+'" class="sp-tl-date" onchange="window._spTlFilter(\''+pid+'\')">'+
+    '<label>事件类型</label><select id="spTlType_'+pid+'" class="sp-tl-date" style="width:96px" onchange="window._spTlFilter(\''+pid+'\')">'+tlTypes.map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
+    '<label>来源</label><select id="spTlSrc_'+pid+'" class="sp-tl-date" style="width:130px" onchange="window._spTlFilter(\''+pid+'\')">'+tlSrcs.map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
     '<button class="btn btn-ghost btn-xs" onclick="window._spTlTrace(\''+pid+'\')">从结局逆向回溯</button>'+
-    '<button class="btn btn-ghost btn-xs" onclick="window._spTlExport(\''+pid+'\')">导出时间轴</button>'+
-    '</div>';
+    '<button class="btn btn-ghost btn-xs" onclick="window._spTlExport(\''+pid+'\')">导出CSV</button>'+
+    '<button class="btn btn-ghost btn-xs" onclick="window._spTlExportPdf(\''+pid+'\')">导出PDF</button>'+
+    '</div>'+spFlowStrip(e,uniq);
   return toolbar+'<div class="sp-tl-legend"><span><i style="background:var(--color-primary)"></i>诊疗节点</span><span><i style="background:#f59e0b"></i>检查检验（影像/检验）</span><span><i style="background:#14b8a6"></i>治疗机构变化</span><span><i style="background:#8d78cb"></i>死亡</span></div><div class="sp-timeline sp-tl-list" id="spTlList_'+pid+'">'+uniq.map(function(nd,i){
     var cls=nd.t===1?' sp-tl-exam':nd.t===2?' sp-tl-ref':nd.t===3?' sp-tl-death':'';
     var conf=nd.conf==='低'?'<span class="sp-conf sp-conf-low" title="可信度低：推算或推导事件，使用前请核对原始记录">低</span>':'';
-    return '<div class="sp-tl-item'+cls+'" data-i="'+i+'" data-date="'+esc(nd.d)+'" data-type="'+esc(nd.type||'')+'"><div class="sp-tl-date">'+esc(nd.d)+'</div><div class="sp-tl-content">'+esc(nd.c)+conf+'<small class="sp-tl-src">'+esc(nd.src||'')+'</small></div></div>';
+    return '<div class="sp-tl-item'+cls+'" data-i="'+i+'" data-date="'+esc(nd.d)+'" data-type="'+esc(nd.type||'')+'" data-src="'+esc(nd.src||'')+'"><div class="sp-tl-date">'+esc(nd.d)+'</div><div class="sp-tl-content">'+esc(nd.c)+conf+'<small class="sp-tl-src">'+esc(nd.src||'')+'</small></div></div>';
   }).join('')+'</div>';
 }
-/* 时间轴交互：时间范围筛选、从结局逆向回溯、导出 —— 均作用于当前详情页时间线，不加新页面 */
+/* 诊疗流程分析：首诊 → 确诊 → 首治 → 末次随访/死亡，各段间隔天数即时计算 */
+function spFlowStrip(e,uniq){
+  var diag=spDiagnosisDate(e),first=spFirstTreat(e),dead=spVital(e)==='死亡';
+  var endD=dead?spDate(e.deathDate):spDate(e.lastFu),endT=dead?'死亡':'末次随访';
+  function seg(a,b){return (a&&b)?'<em>'+Math.round((Date.parse(b)-Date.parse(a))/86400000)+'天</em>':'<em>—</em>'}
+  var d1=spDate(e.firstDate);
+  var steps=[
+    {t:'首诊',d:d1,c:'#4b82dc'},{t:'确诊',d:diag,c:'#35a69d'},{t:'首次治疗',d:first,c:'#d59b40'},{t:endT,d:endD,c:dead?'#8d78cb':'#a9b5c6'}
+  ];
+  var gaps=[seg(d1,diag),seg(diag,first),seg(first,endD)];
+  var flow='<div class="sp-flow-strip"><span class="t">诊疗流程</span>'+steps.map(function(s,i){
+    return '<span class="sp-flow-node" style="border-color:'+s.c+'"><b>'+esc(s.t)+'</b><i>'+esc(s.d||'未记录')+'</i></span>'+(i<3?'<span class="sp-flow-gap">'+gaps[i]+'</span>':'');
+  }).join('')+'</div>';
+  return flow;
+}
+/* 时间轴交互：时间范围 + 事件类型 + 来源三维筛选、从结局逆向回溯（回溯链）、导出 CSV/PDF */
 window._spTlFilter=function(pid){
-  var nodes=(window._spTlNodes||{})[pid]||[];
-  var from=document.getElementById('spTlFrom_'+pid),to=document.getElementById('spTlTo_'+pid);
-  var f=from&&from.value,t=to&&to.value;
+  var g=function(id){var el=document.getElementById(id+'_'+pid);return el?el.value:''};
+  var f=g('spTlFrom'),t=g('spTlTo'),ty=g('spTlType'),sc=g('spTlSrc');
   var list=document.getElementById('spTlList_'+pid); if(!list)return;
   Array.prototype.forEach.call(list.querySelectorAll('.sp-tl-item'),function(el){
-    var d=el.getAttribute('data-date'); el.style.display=((!f||d>=f)&&(!t||d<=t))?'':'none';
+    var d=el.getAttribute('data-date');
+    var ok=(!f||d>=f)&&(!t||d<=t)&&((!ty||ty==='全部')||el.getAttribute('data-type')===ty)&&((!sc||sc==='全部')||el.getAttribute('data-src')===sc);
+    el.style.display=ok?'':'none';
   });
 };
 window._spTlTrace=function(pid){
@@ -2114,6 +2153,30 @@ window._spTlTrace=function(pid){
     el.classList.remove('sp-tl-trace');
     if(idx>=startIdx&&idx<=endIdx)el.classList.add('sp-tl-trace');
   });
+  /* 回溯链：从结局节点逆序列出关键事件，明确"从死亡回溯到诊断"的追溯路径 */
+  var chain=[],names={首诊:1,诊断:1,治疗:1,死亡:1,机构变化:1};
+  for(var k=nodes.length-1;k>=0;k--){
+    if(names[nodes[k].type])chain.push(nodes[k].d+' '+nodes[k].c);
+    if(nodes[k].type==='首诊')break;
+  }
+  var old=list.parentNode.querySelector('.sp-tl-chain'); if(old)old.remove();
+  if(chain.length>1){
+    var bar=document.createElement('div'); bar.className='sp-tl-chain';
+    bar.innerHTML='<b>回溯链（结局 → 起点逆序）</b>'+chain.map(function(c,i){return '<span class="ln">'+(i+1)+'. '+esc(c)+'</span>'}).join('');
+    list.after(bar);
+  }
+};
+window._spTlExportPdf=function(pid){
+  var nodes=(window._spTlNodes||{})[pid]||[]; if(!nodes.length)return;
+  var w=window.open('','_blank');
+  if(!w){toast('浏览器拦截了新窗口，请允许弹窗后重试','error');return}
+  var rows=nodes.map(function(nd){return '<tr><td>'+esc(nd.d)+'</td><td>'+esc(nd.type||'')+'</td><td>'+esc(nd.c)+'</td><td>'+esc(nd.src||'')+'</td><td>'+esc(nd.conf||'')+'</td></tr>'}).join('');
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>患者事件时间轴</title><style>body{font-family:"Microsoft YaHei",sans-serif;padding:24px}h2{margin:0 0 4px}p{color:#64748b;font-size:12px;margin:0 0 14px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 10px;font-size:12px;text-align:left}th{background:#f1f5f9}</style></head><body>'+
+    '<h2>患者事件时间轴</h2><p>患者标识 '+esc(pid)+' · 导出时间 '+new Date().toISOString().slice(0,19).replace('T',' ')+' · 共 '+nodes.length+' 个事件 · 江西省肿瘤登记直报信息管理系统</p>'+
+    '<table><thead><tr><th>时间</th><th>事件类型</th><th>事件描述</th><th>来源系统</th><th>可信度</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    '</body></html>');
+  w.document.close();
+  w.focus(); w.print();
 };
 window._spTlExport=function(pid){
   var nodes=(window._spTlNodes||{})[pid]||[]; if(!nodes.length)return;
@@ -2594,6 +2657,7 @@ function spDetailPage(e){
     spTumorSwitch(e)+
     '<button class="btn btn-primary btn-sm" onclick="window._spSnapGen(\''+esc(e.id)+'\')">📷 生成画像快照</button>'+
     '</div>';
+  var idBar=spIdentityBar(e);
   var b1=spProfileSectionBody(e,'burden');
   var b2=spProfileSectionBody(e,'tumor');
   var others=spOtherModes(e);
@@ -2613,8 +2677,44 @@ function spDetailPage(e){
   var docP=spDocPanel(e);
   var survP=spSurvivalPanel(e);
   var cost=window.SPCost?window.SPCost.render(e,{patientKey:spPatientKey(e),patientTumorIds:spPatientTumors(e).map(function(t){return t.id}),today:spCutoff()}):'';
-  return '<div class="sp-detail-shell">'+head+blocks+cost+exP+rfP+tl+docP+survP+'</div>';
+  return '<div class="sp-detail-shell">'+head+idBar+blocks+cost+exP+rfP+tl+docP+survP+'</div>';
 }
+
+/* ===================== 身份整合（HIS / EMR / 筛查系统 → MPL_ID） =====================
+   每个患者展示三系统身份归并情况：匹配方式（身份证精确 / 姓名+出生日期+性别三元组）、
+   归并状态；含一条冲突样例演示身份冲突处理（同音字，按规则暂以登记报告卡为准）。 */
+window._spIdentities=window._spIdentities||{};
+function spIdentityBar(e){
+  var pk=spPatientKey(e),mpl=spMplId(e);
+  if(!window._spIdentities[pk]){
+    var dir=String(pk).replace(/[^0-9Xx]/g,'')||'anon';
+    window._spIdentities[pk]=[
+      {sys:'HIS（医院信息系统）',pid:'HIS-JX'+dir.slice(-8),name:e.patient,idNo:spMaskIdNo(e.idNo),match:'身份证号精确匹配',state:'已归并',note:'门诊/住院身份与主索引一致'},
+      {sys:'EMR（电子病历）',pid:'EMR-'+dir.slice(-8),name:e.patient,idNo:spMaskIdNo(e.idNo),match:'身份证号精确匹配',state:'已归并',note:'病案首页身份与主索引一致'},
+      {sys:'筛查系统',pid:'SCR-'+dir.slice(-8),name:e.patient+(e.id==='TE001'?'（登记「陈建囯」，囯/国同音字）':''),idNo:spMaskIdNo(e.idNo),match:'姓名+出生日期+性别（三元组模糊匹配）',state:e.id==='TE001'?'冲突待核':'已归并',note:e.id==='TE001'?'筛查系统姓名与登记报告卡同音字不一致：按冲突规则保留双方记录、以登记报告卡为准，待人工核对':'筛查登记身份与主索引一致'}
+    ];
+  }
+  var list=window._spIdentities[pk];
+  var chips=list.map(function(r){
+    var cls=r.state==='已归并'?'sp-id-ok':'sp-id-warn';
+    var mark=r.state==='已归并'?'✓':'⚠';
+    return '<span class="sp-id-chip '+cls+'" title="'+esc(r.sys+' · '+r.pid+' · '+r.name+' · '+r.match+' · '+r.note)+'">'+mark+' '+esc(r.sys.split('（')[0])+'：'+esc(r.state)+'</span>';
+  }).join('');
+  return '<div class="sp-id-bar"><span class="k">身份整合（MPL_ID '+esc(mpl)+'）</span>'+chips+
+    '<button class="btn btn-ghost btn-xs" style="margin-left:auto" onclick="window._spIdentityView(\''+esc(pk)+'\')">匹配详情与冲突处理</button></div>';
+}
+window._spIdentityView=function(pk){
+  var list=(window._spIdentities||{})[pk]||[];
+  var html='<div style="margin-bottom:10px;font-size:13px">主索引 <strong>MPL_ID '+esc(pk.indexOf('MPI-')===0?pk:'（见摘要条）')+'</strong> 下归并 '+list.length+' 个系统身份：</div>'+
+    '<div class="sp-table-wrap"><table class="data-table"><thead><tr><th>来源系统</th><th>系统内患者号</th><th>姓名</th><th>证件号</th><th>匹配方式</th><th>状态</th><th>说明</th></tr></thead><tbody>'+
+    list.map(function(r){return '<tr><td>'+esc(r.sys)+'</td><td>'+esc(r.pid)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.idNo)+'</td><td>'+esc(r.match)+'</td><td>'+(r.state==='已归并'?badge('已归并','badge-success'):badge('冲突待核','badge-caution'))+'</td><td class="txt" style="white-space:normal">'+esc(r.note)+'</td></tr>'}).join('')+
+    '</tbody></table></div>'+
+    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">冲突处理规则：同一 MPL_ID 下不同系统姓名/证件号冲突时保留双方记录不静默覆盖；有身份证号以身份证精确匹配优先，无证件号走姓名+出生日期+性别三元组；冲突记录以登记报告卡口径为准，待人工核对后归并。</div>';
+  var mask=document.createElement('div');
+  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
+  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:880px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">跨系统身份整合详情</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
+  document.body.appendChild(mask);
+};
 
 /* ===================== 临床文档中心（就地补强，不加新页面） =====================
    非结构化文档关联（影像 DICOM / 报告 PDF / 切片 SVS / 扫描件 JPEG）、存储路径、
@@ -2656,15 +2756,18 @@ function spDocPanel(e){
   var toolbar='<div class="sp-doc-toolbar">'+
     '<input id="spDocQ_'+esc(pk)+'" class="sp-tl-date" style="width:180px" placeholder="按文档名检索" oninput="window._spDocFilter(\''+esc(pk)+'\')">'+
     '<select id="spDocT_'+esc(pk)+'" class="sp-tl-date" style="width:110px" onchange="window._spDocFilter(\''+esc(pk)+'\')"><option value="">全部格式</option>'+['DICOM','PDF','SVS','JPEG'].map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
+    '<label>时间</label><input type="date" id="spDocFrom_'+esc(pk)+'" class="sp-tl-date" onchange="window._spDocFilter(\''+esc(pk)+'\')">'+
+    '<span>至</span><input type="date" id="spDocTo_'+esc(pk)+'" class="sp-tl-date" onchange="window._spDocFilter(\''+esc(pk)+'\')">'+
     '<button class="btn btn-ghost btn-xs" onclick="window._spDocAuditView(\''+esc(pk)+'\')">调阅审计日志</button>'+
     '<span style="color:var(--color-text-muted)">共 '+list.length+' 份文档 · 调阅自动留痕</span></div>';
   return spPanel('临床文档中心',toolbar+'<div class="sp-table-wrap"><table class="data-table" style="min-width:880px"><thead><tr><th class="txt" style="width:26%">文档名称</th><th style="width:80px">格式</th><th class="txt" style="width:26%">存储路径</th><th class="txt">关联事件</th><th style="width:70px">大小</th><th style="width:120px">访问权限</th><th style="width:60px">操作</th></tr></thead><tbody>'+rows+'</tbody></table></div>');
 }
 window._spDocFilter=function(pk){
-  var q=document.getElementById('spDocQ_'+pk),t=document.getElementById('spDocT_'+pk);
-  var qs=q&&q.value?q.value.toUpperCase():'',ts=t&&t.value?t.value:'';
+  var g=function(id){var el=document.getElementById(id+'_'+pk);return el?el.value:''};
+  var qs=(g('spDocQ')||'').toUpperCase(),ts=g('spDocT'),fs=g('spDocFrom'),fe=g('spDocTo');
   document.querySelectorAll('tr[data-doc]').forEach(function(tr){
-    var ok=(!qs||tr.getAttribute('data-name').toUpperCase().indexOf(qs)>=0)&&(!ts||tr.getAttribute('data-type')===ts);
+    var d=tr.getAttribute('data-date')||'';
+    var ok=(!qs||tr.getAttribute('data-name').toUpperCase().indexOf(qs)>=0)&&(!ts||tr.getAttribute('data-type')===ts)&&(!fs||d>=fs)&&(!fe||d<=fe);
     tr.style.display=ok?'':'none';
   });
 };
@@ -2720,7 +2823,34 @@ function spSurvivalPanel(e){
   }
   var epi='<div style="margin-top:10px"><button class="btn btn-outline btn-sm" onclick="window._spEpiExport()">⤓ 导出全队列流行病学数据集（CSV）</button>'+
     '<span style="margin-left:8px;font-size:12px;color:var(--color-text-muted)">按患者×瘤例去重导出：MPL_ID / 人群特征 / 瘤种分期 / 诊疗日期 / 死亡与生存结局，供疗效评价与流行病学研究</span></div>';
-  return spPanel('生存结局与疗效评价',cards+ending+epi);
+  return spPanel('生存结局与疗效评价',cards+ending+epi+spEfficacyCompare(e));
+}
+/* 同癌种疗效评价（队列级）：按原发部位（癌种）分组、组内再按首选治疗方式对比 */
+function spEfficacyCompare(e){
+  var site=e.site||'';
+  if(!site)return '';
+  var peers=tumorEvents.filter(function(x){return x.site===site});
+  if(peers.length<2)return '';
+  var by={};
+  peers.forEach(function(x){
+    var mode=(Array.isArray(x.treatMode)&&x.treatMode[0])||'未记录';
+    if(!by[mode])by[mode]=[];
+    by[mode].push(x);
+  });
+  var dist=function(list){
+    var c={CR:0,PR:0,SD:0,PD:0};
+    list.forEach(function(x){if(c[x.recist]!==undefined)c[x.recist]++});
+    return 'CR '+c.CR+' / PR '+c.PR+' / SD '+c.SD+' / PD '+c.PD;
+  };
+  var surv=function(list){
+    var ns=list.map(spSurvival).map(function(s){return s.n}).filter(function(n){return n!==null});
+    return ns.length?(Math.round(spMedian(ns)*10)/10)+' 个月':'—';
+  };
+  var rows=Object.keys(by).map(function(mode){
+    var list=by[mode];
+    return '<tr><td>'+esc(mode)+'</td><td>'+list.length+' 例</td><td>'+esc(dist(list))+'</td><td>'+esc(surv(list))+'</td></tr>';
+  }).join('');
+  return '<div style="margin-top:12px"><div class="sp-sub-head">同癌种疗效对比（'+esc(site)+' · '+peers.length+' 例，按首选治疗方式分组）</div><div class="sp-table-wrap"><table class="data-table" style="min-width:560px"><thead><tr><th style="width:110px">治疗方式</th><th style="width:70px">例数</th><th>RECIST 疗效分布</th><th style="width:110px">中位观察时长</th></tr></thead><tbody>'+rows+'</tbody></table></div><div style="margin-top:6px;font-size:12px;color:var(--color-text-muted)">观察时长为确诊至死亡/末次随访的推算月数（低可信度派生值），不等于总生存率；疗效评价以各患者最近一次 RECIST 记录为准。</div></div>';
 }
 window._spEpiExport=function(){
   var rows=spUnique(tumorEvents,spTumorKey);
@@ -2767,12 +2897,23 @@ window._spSnapGen=function(eid){
 };
 window._spSnapExport=function(snapId){
   var s=window._spSnapshots.filter(function(x){return x.id===snapId})[0];if(!s)return;
-  var lines=['画像快照 '+s.id,s.patient+' · MPL_ID '+s.mplId,'生成时间 '+s.at+' · 用途 '+s.purpose+' · 截止日 '+s.cutoff,'完整度 '+s.completeness+'% ('+s.completenessDetail+')','瘤例数 '+s.tumorCount,''];
-  s.keyMetrics.forEach(function(m,i){lines.push('瘤例'+(i+1)+'：'+m.tumor+' · '+m.stage+' · 治疗 '+m.treatMode+' · '+m.vital+' · '+m.survival+' · 确诊 '+m.diagDate)});
-  lines.push('','字段明细：');
-  s.fields.forEach(function(f){lines.push(f.label+'：'+f.value+' ['+f.confidence+' / '+f.source+')')});
-  var blob=new Blob(['\ufeff'+lines.join('\n')],{type:'text/plain;charset=utf-8'});
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=s.id+'.txt';
+  /* CSV 表格格式（Excel/WPS 可直接打开）：概要区 + 关键指标区 + 36 字段明细区 */
+  function csv(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
+  var lines=[];
+  lines.push(['画像快照',s.id]);
+  lines.push(['患者',s.patient,'MPL_ID',s.mplId]);
+  lines.push(['生成时间',s.at,'用途',s.purpose,'统计截止日',s.cutoff]);
+  lines.push(['完整度',s.completeness+'%','字段完整',s.completenessDetail,'瘤例数',s.tumorCount]);
+  lines.push([]);
+  lines.push(['关键指标']);
+  lines.push(['瘤例','分期','治疗方案','生存状态','观察时长','确诊日期']);
+  s.keyMetrics.forEach(function(m){lines.push([m.tumor,m.stage,m.treatMode,m.vital,m.survival,m.diagDate].map(csv).join(','))});
+  lines.push([]);
+  lines.push(['字段明细']);
+  lines.push(['字段','值','可信度','来源']);
+  s.fields.forEach(function(f){lines.push([f.label,f.value,f.confidence,f.source].map(csv).join(','))});
+  var blob=new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=s.id+'.csv';
   document.body.appendChild(a);a.click();a.remove();
 };
 /* 查看快照详情：关键指标 + 字段明细（历史回溯依据） */
