@@ -896,14 +896,14 @@ spDefineField('stage','分期期别','肿瘤特征',spStage,'stage + stageDate',
 spDefineField('diagdate','确诊日期','肿瘤特征',function(e){return spProfileDate(e,'diagDate')},'diagDate / tConfirm',null,'瘤例','date');
 spDefineField('diag_basis','诊断依据','肿瘤特征',function(e){return spKnown(spRecordValue(e,'diagBasisType',['diagDate']))||spKnown(spRecordValue(e,'diagBasis',['diagDate']))?spDiagBasisType(e):null},'diagBasisType / diagBasis','明确病理或临床诊断依据的记录构成；不使用推导编码反推病理证实');
 spDefineField('tfirst','首次治疗日期','诊疗过程',spFirstTreat,'treatments / treatmentVisits / tTreat','取截止日前实际执行且时序有效的最早治疗日期；排除计划、撤销和未执行记录','瘤例','date');
-spDefineField('diag_to_treat','确诊至首次治疗','诊疗过程',function(e){return spInterval(e,'diagDate','tTreat').value},'diagDate + 首次治疗日期','按同一瘤例有效日期相减，单位天；日期缺失或冲突不计入中位数','瘤例','number');
+spDefineField('diag_to_treat','确诊至首次治疗','诊疗过程',function(e){return spInterval(e,'diagDate','tTreat').value},'diagDate + 首次治疗日期','按同一瘤例有效日期相减，单位天；日期缺失或冲突不计入中位数','瘤例','number','低');
 spDefineField('referral','治疗机构变化','诊疗过程',function(e){var r=spInstitutionChanges(e,spCutoff());return r.state===null?null:r.state?'有变化':'未观察到变化'},'患者全部 treatments / treatmentVisits','按患者全部有效治疗的时间序列判断；一人多瘤例仅计一次','患者');
 spDefineField('mdt','MDT','诊疗过程',function(e){var b=spBool(spRecordValue(e,'mdt',['mdtRecordedDate','mdtDate']));return b===null?null:b?'已开展':'明确未开展'},'mdt + mdtRecordedDate / mdtDate','区分已开展、明确未开展、未记录；记录构成不替代符合适应证的覆盖率');
 SP_MODES.forEach(function(mode,i){spDefineField('mode'+i,mode,'诊疗过程',function(e){return spModeState(e,mode)},'治疗执行记录 + modesNotDone','只依据本项治疗记录：有、明确无、未记录；其他治疗存在不能证明本项未开展')});
 spDefineField('vital','生存状态','随访与结局',spVital,'vitalStatus + lastFu + deathDate','按当前瘤例的随访记录统计；失访属于随访状态，不等于死亡');
 spDefineField('followstate','随访状态','随访与结局',spFollowState,'followStatus / lostFollow + lastFu + deathDate','将随访状态与生存状态分开；未记录不推断为随访中');
 spDefineField('lastfu','末次随访日期','随访与结局',function(e){var d=spProfileDate(e,'lastFu'),diag=spDiagnosisDate(e);return d&&(!diag||d>=diag)?d:null},'lastFu','有效日期不早于当前瘤例确诊日期、不晚于截止日','瘤例','date');
-spDefineField('survival','观察时长（推算）','随访与结局',function(e){return spSurvival(e).n},'diagDate + deathDate / lastFu','确诊至死亡或末次随访的月数；不代表 1 / 3 / 5 年生存率','瘤例','number');
+spDefineField('survival','观察时长（推算）','随访与结局',function(e){return spSurvival(e).n},'diagDate + deathDate / lastFu','确诊至死亡或末次随访的月数；不代表 1 / 3 / 5 年生存率','瘤例','number','低');
 function spDeathFieldApplies(e){return spVital(e)==='死亡'||spRecordValue(e,'vitalStatus',['lastFu'])==='死亡'}
 spDefineField('deathdate','死亡日期','随访与结局',function(e){return spDeathFieldApplies(e)?spProfileDate(e,'deathDate'):'不适用'},'deathDate','仅对有死亡记录的瘤例适用，日期缺失或冲突单列','瘤例','date');
 spDefineField('death','死亡原因','随访与结局',function(e){return spDeathFieldApplies(e)?e.deathCause:'不适用'},'deathCause','仅对有死亡记录的瘤例适用；不详死因保留为缺失','瘤例','text');
@@ -972,7 +972,9 @@ function spProfileRead(e,key){
   if(state==='valid'&&f.kind==='number')text+=key==='age'?' 岁':key==='diag_to_treat'?' 天':' 个月';
   return {value:missing?null:v,text:text,state:state,confidence:f.confidence||'中'};
 }
-function spProfileKv(e,key){var f=spProfileField(key),r=spProfileRead(e,key);var conf=r.state==='valid'?'<span class="sp-conf sp-conf-'+({高:'high',中:'mid',低:'low'}[r.confidence]||'mid')+'" title="可信度 '+esc(r.confidence)+'">'+esc(r.confidence)+'</span>':'';return '<div class="sp-kv-item sp-inline" data-profile-field="'+key+'"><span class="k">'+f.label+'</span><span class="v">'+esc(r.text)+conf+'</span></div>'}
+/* 可信度标记只在「低」时亮出：数据层每字段照常记录高/中/低（快照与导出保留），
+   界面默认安静——可信度高/中是常态不值得占版面，低才是需要小心的信号 */
+function spProfileKv(e,key){var f=spProfileField(key),r=spProfileRead(e,key);var conf=r.state==='valid'&&r.confidence==='低'?'<span class="sp-conf sp-conf-low" title="可信度低：'+esc(f.source||'')+'（推算/推导/NLP来源），使用前请核对原始记录">低</span>':'';return '<div class="sp-kv-item sp-inline" data-profile-field="'+key+'"><span class="k">'+f.label+'</span><span class="v">'+esc(r.text)+conf+'</span></div>'}
 function spFieldBands(key){
   return key==='age'?['0–39 岁','40–49 岁','50–59 岁','60–69 岁','70 岁及以上']:key==='diag_to_treat'?['0–7 天','8–14 天','15–30 天','超过 30 天']:['不足 6 个月','6–11.9 个月','12–23.9 个月','24 个月及以上'];
 }
@@ -2087,7 +2089,7 @@ function spTimeline(e){
     '</div>';
   return toolbar+'<div class="sp-tl-legend"><span><i style="background:var(--color-primary)"></i>诊疗节点</span><span><i style="background:#f59e0b"></i>检查检验（影像/检验）</span><span><i style="background:#14b8a6"></i>治疗机构变化</span><span><i style="background:#8d78cb"></i>死亡</span></div><div class="sp-timeline sp-tl-list" id="spTlList_'+pid+'">'+uniq.map(function(nd,i){
     var cls=nd.t===1?' sp-tl-exam':nd.t===2?' sp-tl-ref':nd.t===3?' sp-tl-death':'';
-    var conf='<span class="sp-conf sp-conf-'+({高:'high',中:'mid',低:'low'}[nd.conf]||'mid')+'">'+esc(nd.conf)+'</span>';
+    var conf=nd.conf==='低'?'<span class="sp-conf sp-conf-low" title="可信度低：推算或推导事件，使用前请核对原始记录">低</span>':'';
     return '<div class="sp-tl-item'+cls+'" data-i="'+i+'" data-date="'+esc(nd.d)+'" data-type="'+esc(nd.type||'')+'"><div class="sp-tl-date">'+esc(nd.d)+'</div><div class="sp-tl-content">'+esc(nd.c)+conf+'<small class="sp-tl-src">'+esc(nd.src||'')+'</small></div></div>';
   }).join('')+'</div>';
 }
