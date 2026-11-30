@@ -1,16 +1,18 @@
 /* ============================================================================
- * pathology-qc-data.js — 病理信息质控 · 数据层（window.PQD）
+ * pathology-qc-data.js — 报告卡病理质控 · 数据层（window.PQD）
  *
- * 覆盖三类数据对象：
- *   1) 病理核心信息（报告号、患者ID、组织学类型、分化程度、切缘状态、
- *      淋巴结转移数、脉管/神经侵犯、免疫组化、分子标志物、报告医院/医师/时间、
- *      质量评分、版本号、版本留痕、脱敏展示）
- *   2) 病理附件与佐证（报告原文 / 显微图像 / 染色图谱 URL、URL 状态、缺失预警）
- *   3) 病理质控规则（强制填报字段、逻辑校验规则、脱敏规则、完整性阈值、
- *      启停、执行日志统计）
+ * 与「报告卡管理」联动：质控对象就是 window.reportCardListData 里的报告卡。
+ *   · 主数据（编号/姓名/身份证/部位/病理类型/ICD10/确诊日期/报告单位/医师/报告日期）
+ *     每次读时直接从报告卡列表派生，列表重绘重建数据也不会丢。
+ *   · 病理扩展字段（组织学WHO编码/分化程度/切缘/手术方式/淋巴结/脉管/神经/
+ *     免疫组化/分子标志物/版本号/版本留痕/质控状态）存在 cardQC 覆盖层
+ *     （localStorage jx.pq.cardqc.v2，按报告卡编号 cardId 索引），修正后回放。
+ *   · 附件、异常、规则、日志同样按 cardId 关联。
  *
- * 纯前端原型：localStorage（jx.pq.*.v1），schema 不符整组重播种。
- * WHO 组织学类型校验基于 modules.js 的全局 dictPathologyData（ICD-O-3 形态学字典）。
+ * 三类数据对象（原 23 个功能点不变）：
+ *   1) 病理核心信息  2) 病理附件与佐证  3) 病理质控规则
+ *
+ * WHO 组织学类型校验基于 modules.js 的全局 dictPathologyData。
  * ========================================================================== */
 (function () {
   'use strict';
@@ -31,10 +33,12 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   /* ==================== localStorage ==================== */
-  var SCHEMA = 1;
+  /* v2：报告主数据改为从报告卡列表派生，不再存独立病理报告；
+     K.reports 复用为 cardQC 覆盖层（按 cardId 索引）。 */
+  var SCHEMA = 2;
   var K = {
-    meta: 'jx.pq.meta.v1', reports: 'jx.pq.reports.v1', attachments: 'jx.pq.attachments.v1',
-    rules: 'jx.pq.rules.v1', problems: 'jx.pq.problems.v1', logs: 'jx.pq.logs.v1'
+    meta: 'jx.pq.meta.v2', reports: 'jx.pq.cardqc.v2', attachments: 'jx.pq.attachments.v2',
+    rules: 'jx.pq.rules.v2', problems: 'jx.pq.problems.v2', logs: 'jx.pq.logs.v2'
   };
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 静默降级内存态 */ } }
@@ -150,71 +154,108 @@
     return Number(rs[rs.length - 1].threshold) || 80;
   }
 
-  /* ==================== 种子病理报告（22 条） ==================== */
-  /* 字段：id 病理报告号 / patientId / patientName / histo 组织学类型 / diff 分化程度 /
-     margin 切缘状态 / surgery 手术方式 / lnp 淋巴结转移数 / lnt 淋巴结总数 /
-     vascular 脉管侵犯 / neural 神经侵犯 / ihc 免疫组化 / markers 分子标志物(数组) /
-     hospital / doctor / signAt 签发时间 / source / qcState / ver / verLog */
-  function mkReport(r) {
-    var rep = {
-      id: r.id, patientId: r.patientId, patientName: r.patientName,
-      histo: r.histo, diff: r.diff, margin: r.margin, surgery: r.surgery,
-      lnp: r.lnp, lnt: r.lnt, vascular: r.vascular, neural: r.neural,
-      ihc: r.ihc, markers: r.markers || [], hospital: r.hospital, doctor: r.doctor,
-      signAt: r.signAt, source: r.source, qcState: r.qcState || '待质控',
-      ver: r.ver || 1, score: null, verLog: [{ at: r.signAt, who: '系统', what: '接收病理核心诊断信息（v1）' }],
-      issues: []
+  /* ==================== 报告卡派生（联动核心） ====================
+     质控对象 = window.reportCardListData 里的报告卡。每次读时按 cardId 从覆盖层
+     回放病理扩展字段，报告卡列表重绘重建数据也不会丢（覆盖层在 localStorage）。
+     基础字段直接映射报告卡；病理扩展字段由覆盖层提供，缺失时给默认值并触发质控问题，
+     正好体现「把质控结果放到报告卡上」的价值。 */
+  function cardList() {
+    try { return (typeof window !== 'undefined' && window.reportCardListData) ? window.reportCardListData : []; }
+    catch (e) { return []; }
+  }
+  /* 由 cardId 派生一个展示用病理报告号（BL-YYYYMMDD-NNNN），不再作为主键 */
+  function derivedReportNo(cardId, signAt) {
+    var d = String(signAt || '').slice(0, 10).replace(/-/g, '') || today().replace(/-/g, '');
+    return 'BL-' + d + '-' + String(seedOf(cardId) % 9000 + 1000);
+  }
+  /* 覆盖层默认演示值：按 cardId 稳定散列，让 8 张卡呈现不同的质控状态，
+     既覆盖「已有完整病理数据」也覆盖「缺字段 / 切缘矛盾 / 非标准术语」等样本。 */
+  function defaultQC(card) {
+    var k = seedOf(card.id), idx = cardList().findIndex(function (c) { return c.id === card.id; });
+    var variants = [
+      { histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 16, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['EGFR', 'ALK'] },
+      { histo: '8500/3', diff: '高分化', margin: '阴性', surgery: '扩大根治切除', lnp: 2, lnt: 18, vascular: '无', neural: '无', ihc: '已做-阳性', markers: ['HER2', 'PD-L1'] },
+      { histo: '鳞癌', diff: '低分化', margin: '阳性', surgery: '根治性切除', lnp: 4, lnt: 22, vascular: '有', neural: '可疑', ihc: '结果待回报', markers: [] },
+      { histo: '8260/3', diff: '高分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 12, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['BRAF'] },
+      { histo: '', diff: '', margin: '未提及', surgery: '', lnp: null, lnt: null, vascular: '未查', neural: '未查', ihc: '未做', markers: [] },
+      { histo: '7999/3', diff: '中分化', margin: '阴性', surgery: '姑息性切除', lnp: 1, lnt: null, vascular: '无', neural: '无', ihc: '未做', markers: ['KRAS'] },
+      { histo: '8070/3', diff: '低分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 15, vascular: '无', neural: '无', ihc: '已做-阴性', markers: [] },
+      { histo: 'M-8140/2', diff: '中分化', margin: '阴性', surgery: '活检', lnp: 0, lnt: 0, vascular: '未查', neural: '未查', ihc: '未做', markers: [] }
+    ];
+    var v = variants[idx >= 0 ? idx % variants.length : k % variants.length];
+    var signAt = (card.reportDate || card.diagnosisDate || today()) + ' 10:00';
+    return {
+      cardId: card.id,
+      histo: v.histo, diff: v.diff, margin: v.margin, surgery: v.surgery,
+      lnp: v.lnp, lnt: v.lnt, vascular: v.vascular, neural: v.neural, ihc: v.ihc,
+      markers: v.markers.slice(),
+      qcState: idx % 5 === 3 ? '已归档' : (idx % 4 === 2 ? '已修正' : '待质控'),
+      ver: 1,
+      verLog: [{ at: signAt, who: '系统', what: '从报告卡接收病理核心诊断信息（v1）' }],
+      attachments: [],
+      source: '报告卡',
+      receivedAt: signAt
     };
+  }
+  function cardQCOverlay() {
+    var o = lsGet(K.reports, null);
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
+    return o;
+  }
+  function saveOverlay(o) { lsSet(K.reports, o); }
+  function ensureQC(cardId) {
+    var o = cardQCOverlay();
+    if (o[cardId]) return o[cardId];
+    var card = cardList().filter(function (c) { return c.id === cardId; })[0];
+    if (!card) return null;
+    o[cardId] = defaultQC(card);
+    saveOverlay(o);
+    return o[cardId];
+  }
+  /* 派生完整质控记录：基础字段来自报告卡，扩展字段来自覆盖层 */
+  function deriveReport(card) {
+    var q = ensureQC(card.id) || defaultQC(card);
+    var signAt = (card.reportDate || card.diagnosisDate || today()) + ' 10:00';
+    var rep = {
+      id: card.id,                                   /* 主键 = 报告卡编号 */
+      cardId: card.id, reportNo: derivedReportNo(card.id, signAt),
+      patientId: card.idNo || '', patientName: card.name || '',
+      histo: q.histo, diff: q.diff, margin: q.margin, surgery: q.surgery,
+      lnp: q.lnp, lnt: q.lnt, vascular: q.vascular, neural: q.neural,
+      ihc: q.ihc, markers: (q.markers || []).slice(),
+      hospital: card.reportUnit || '', doctor: card.doctor || '', signAt: signAt,
+      source: '报告卡', qcState: q.qcState || '待质控', ver: q.ver || 1,
+      verLog: (q.verLog || []).slice(), issues: [],
+      /* 报告卡原生上下文（详情页/导出用） */
+      cardContext: {
+        site: card.site || '', pathology: card.pathology || '', icd10: card.icd10 || '',
+        diagnosisDate: card.diagnosisDate || '', reportDate: card.reportDate || '',
+        idNo: card.idNo || '', checkStatus: card.checkStatus || '', auditStatus: card.auditStatus || '',
+        errors: card.errors || []
+      }
+    };
+    rep.score = scoreOf(rep).total;
     return rep;
   }
-  var seedReports = [
-    /* 标准数据 6 条 */
-    { id: 'BL-20260812-0031', patientId: 'P-102401', patientName: '王建国', histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 16, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['EGFR', 'ALK'], hospital: '南昌市第一人民医院', doctor: '李病理', signAt: '2026-08-12 14:20', source: '病理科系统' },
-    { id: 'BL-20260819-0044', patientId: 'P-102402', patientName: '李秀英', histo: '8500/3', diff: '高分化', margin: '阴性', surgery: '扩大根治切除', lnp: 2, lnt: 18, vascular: '无', neural: '无', ihc: '已做-阳性', markers: ['HER2', 'PD-L1'], hospital: '南昌大学第二附属医院', doctor: '陈镜', signAt: '2026-08-19 09:45', source: '电子病历' },
-    { id: 'BL-20260902-0017', patientId: 'P-102403', patientName: '陈志强', histo: '8070/3', diff: '低分化', margin: '阴性', surgery: '根治性切除', lnp: 4, lnt: 22, vascular: '有', neural: '可疑', ihc: '已做-阳性', markers: ['PD-L1', 'TP53'], hospital: '九江市第一人民医院', doctor: '周组织', signAt: '2026-09-02 11:10', source: '病理科系统' },
-    { id: 'BL-20260915-0062', patientId: 'P-102406', patientName: '周丽', histo: '8260/3', diff: '高分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 12, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['BRAF'], hospital: '江西省肿瘤医院', doctor: '吴诊', signAt: '2026-09-15 16:30', source: '病理科系统' },
-    { id: 'BL-20261003-0028', patientId: 'P-102409', patientName: '冯军', histo: '8010/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 1, lnt: 14, vascular: '无', neural: '无', ihc: '未做', markers: [], hospital: '上饶市人民医院', doctor: '何片', signAt: '2026-10-03 10:05', source: '电子病历' },
-    { id: 'BL-20261021-0073', patientId: 'P-102416', patientName: '黄燕', histo: '8500/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 20, vascular: '无', neural: '无', ihc: '已做-阳性', markers: ['HER2', 'BRCA1/2'], hospital: '景德镇市第一人民医院', doctor: '许镜', signAt: '2026-10-21 13:55', source: '病理科系统' },
-    /* 非标准术语 / 无效编码 4 条 */
-    { id: 'BL-20260825-0011', patientId: 'P-102408', patientName: '郑敏', histo: '腺癌,非特指', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 15, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['EGFR'], hospital: '宜春市人民医院', doctor: '曹诊', signAt: '2026-08-25 08:40', source: '手工录入' },
-    { id: 'BL-20260908-0035', patientId: 'P-102413', patientName: '曹阳', histo: '7999/3', diff: '低分化', margin: '阳性', surgery: '根治性切除', lnp: 6, lnt: 19, vascular: '有', neural: '有', ihc: '结果待回报', markers: [], hospital: '九江市第一人民医院', doctor: '张理', signAt: '2026-09-08 15:12', source: '病理科系统' },
-    { id: 'BL-20260928-0050', patientId: 'P-102418', patientName: '宋丽', histo: '鳞癌', diff: '未分化', margin: '阴性', surgery: '姑息性切除', lnp: 3, lnt: 9, vascular: '可疑', neural: '无', ihc: '未做', markers: ['KRAS'], hospital: '鹰潭市人民医院', doctor: '沈片', signAt: '2026-09-28 09:20', source: '手工录入' },
-    { id: 'BL-20261015-0067', patientId: 'P-102421', patientName: '何平', histo: 'M-8140/2', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 2, lnt: 17, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['MSI/dMMR'], hospital: '吉安市中心人民医院', doctor: '韩诊', signAt: '2026-10-15 11:48', source: '电子病历' },
-    /* 切缘-手术方式逻辑矛盾 3 条 */
-    { id: 'BL-20260830-0019', patientId: 'P-102405', patientName: '张伟', histo: '8041/3', diff: '低分化', margin: '阳性', surgery: '根治性切除', lnp: 8, lnt: 21, vascular: '有', neural: '有', ihc: '已做-阳性', markers: ['ALK', 'ROS1'], hospital: '南昌市第一人民医院', doctor: '李病理', signAt: '2026-08-30 14:02', source: '病理科系统' },
-    { id: 'BL-20260922-0041', patientId: 'P-102412', patientName: '韩雪', histo: '8000/3', diff: '分化程度不明确', margin: '阴性', surgery: '活检', lnp: 0, lnt: 0, vascular: '未查', neural: '未查', ihc: '未做', markers: [], hospital: '南昌大学第一附属医院', doctor: '杨镜', signAt: '2026-09-22 10:33', source: '病理科系统' },
-    { id: 'BL-20261008-0059', patientId: 'P-102420', patientName: '秦岚', histo: '8140/3', diff: '中分化', margin: '阳性', surgery: '扩大根治切除', lnp: 5, lnt: 20, vascular: '有', neural: '无', ihc: '结果待回报', markers: [], hospital: '抚州市第一人民医院', doctor: '朱片', signAt: '2026-10-08 16:15', source: '电子病历' },
-    /* 必填缺失 / 分子标志物缺失 4 条 */
-    { id: 'BL-20260816-0008', patientId: 'P-102410', patientName: '蒋红', histo: '', diff: '', margin: '未提及', surgery: '', lnp: null, lnt: null, vascular: '未查', neural: '未查', ihc: '未做', markers: [], hospital: '抚州市第一人民医院', doctor: '谢诊', signAt: '2026-08-16 09:12', source: '手工录入' },
-    { id: 'BL-20260910-0038', patientId: 'P-102414', patientName: '谢芳', histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 1, lnt: 13, vascular: '无', neural: '无', ihc: '已做-阴性', markers: [], hospital: '赣州市肿瘤医院', doctor: '罗理', signAt: '2026-09-10 13:40', source: '病理科系统' },
-    { id: 'BL-20260925-0048', patientId: 'P-102417', patientName: '徐勇', histo: '8020/3', diff: '未分化', margin: '无法评估', surgery: '局部切除', lnp: 0, lnt: 5, vascular: '无', neural: '无', ihc: '已做-阳性', markers: [], hospital: '南昌市第三医院', doctor: '高片', signAt: '2026-09-25 15:28', source: '病理科系统' },
-    { id: 'BL-20261012-0064', patientId: 'P-102422', patientName: '吕婷', histo: '8260/3', diff: '高分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 11, vascular: '无', neural: '无', ihc: '已做-阴性', markers: [], hospital: '宜春市人民医院', doctor: '吕诊', signAt: '2026-10-12 10:50', source: '电子病历' },
-    /* 淋巴结逻辑 / 已修正 / 已归档 5 条 */
-    { id: 'BL-20260822-0014', patientId: 'P-102407', patientName: '吴强', histo: '8170/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 3, lnt: null, vascular: '有', neural: '无', ihc: '已做-阳性', markers: ['TP53'], hospital: '萍乡市人民医院', doctor: '邓镜', signAt: '2026-08-22 11:05', source: '病理科系统', qcState: '已修正' },
-    { id: 'BL-20260905-0029', patientId: 'P-102411', patientName: '沈磊', histo: '8120/3', diff: '高分化', margin: '阴性', surgery: '根治性切除', lnp: 2, lnt: 15, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['PD-L1'], hospital: '吉安市中心人民医院', doctor: '龚诊', signAt: '2026-09-05 14:22', source: '病理科系统', qcState: '已修正' },
-    { id: 'BL-20260918-0055', patientId: 'P-102415', patientName: '罗涛', histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 12, vascular: '无', neural: '无', ihc: '未做', markers: ['EGFR'], hospital: '新余市人民医院', doctor: '毛片', signAt: '2026-09-18 09:38', source: '病理科系统', qcState: '已归档' },
-    { id: 'BL-20261005-0052', patientId: 'P-102419', patientName: '高峰', histo: '8070/3', diff: '低分化', margin: '阴性', surgery: '根治性切除', lnp: 1, lnt: 16, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['KRAS'], hospital: '南昌大学第二附属医院', doctor: '邱理', signAt: '2026-10-05 16:02', source: '病理科系统', qcState: '已归档' },
-    { id: 'BL-20261025-0079', patientId: 'P-102423', patientName: '唐磊', histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 18, vascular: '无', neural: '无', ihc: '已做-阴性', markers: ['EGFR', 'KRAS'], hospital: '上饶市人民医院', doctor: '唐诊', signAt: '2026-10-25 11:20', source: '病理科系统', qcState: '已归档' }
-  ];
-
-  /* ==================== 种子附件（每条报告 1~3 个链接，含失效/重复样本） ==================== */
-  function seedAttachments(reports) {
-    var out = [], seq = 1;
-    reports.forEach(function (r, i) {
-      var base = 'https://path.jx-cancer.cn/reports/' + r.id.toLowerCase();
-      /* 报告原文：绝大多数有，个别缺失 */
-      if (i % 7 !== 3) out.push(mkAtt(seq++, r.id, 'report', base + '.pdf', i % 9 === 5 ? '失效' : '有效'));
-      /* 显微图像：约 3/4 有 */
-      if (i % 4 !== 2) out.push(mkAtt(seq++, r.id, 'micro', base + '/micro.jpg', i % 11 === 7 ? '失效' : '有效'));
-      /* 染色图谱：约一半有 */
-      if (i % 2 === 0) out.push(mkAtt(seq++, r.id, 'stain', base + '/ihc.png', '有效'));
-    });
-    /* 重复链接样本（同一报告同一类型两条） */
-    out.push(mkAtt(seq++, reports[0].id, 'micro', 'https://path.jx-cancer.cn/reports/' + reports[0].id.toLowerCase() + '/micro.jpg', '有效'));
-    /* 无效链接样本（格式错误） */
-    out.push(mkAtt(seq++, reports[1].id, 'report', 'not-a-valid-url', '失效'));
-    return out;
+  /* 把派生记录的扩展字段写回覆盖层（修正/补录后持久化） */
+  function writeBackQC(rep) {
+    var o = cardQCOverlay();
+    o[rep.cardId] = {
+      cardId: rep.cardId, histo: rep.histo, diff: rep.diff, margin: rep.margin, surgery: rep.surgery,
+      lnp: rep.lnp, lnt: rep.lnt, vascular: rep.vascular, neural: rep.neural,
+      ihc: rep.ihc, markers: (rep.markers || []).slice(), qcState: rep.qcState, ver: rep.ver,
+      verLog: (rep.verLog || []).slice(), source: '报告卡',
+      receivedAt: (o[rep.cardId] || {}).receivedAt || rep.signAt
+    };
+    saveOverlay(o);
   }
+  /* 同步修正报告卡原生字段（尽力而为；列表重绘会重建，覆盖层仍保留最终值） */
+  function syncCardField(cardId, field, value) {
+    var card = cardList().filter(function (c) { return c.id === cardId; })[0];
+    if (card) card[field] = value;
+  }
+
+  /* ==================== 附件（按 cardId 关联） ==================== */
   function mkAtt(n, reportId, type, url, status) {
     return { id: 'ATT-' + String(n).padStart(3, '0'), reportId: reportId, type: type,
              url: url, status: status || '有效', linkedAt: addDays(today(), -Math.floor(rnd01(reportId + type + n) * 30)) + ' 10:00',
@@ -225,7 +266,6 @@
     if (!u) return { ok: false, reason: 'URL 为空' };
     if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(u)) return { ok: false, reason: 'URL 格式不合法（应为 http(s):// 开头）' };
     if (/\.(pdf|html?|jpg|jpeg|png|gif|tif|tiff|svs)(\?|$)/i.test(u) === false) return { ok: false, reason: '链接未指向 PDF/HTML/图像文件' };
-    /* 原型阶段用确定性规则模拟可访问性：带 /404/ 或含 expired 视为失效 */
     if (/\/404\/|expired|invalid/i.test(u)) return { ok: false, reason: '远端返回 404 / 链接已过期' };
     return { ok: true, reason: '' };
   }
@@ -332,7 +372,9 @@
     return { created: created, closed: closed, total: probs.filter(function (p) { return p.status === '待修复'; }).length };
   }
 
-  /* ==================== 存储读写 ==================== */
+  /* ==================== 存储读写 ====================
+     reports 不再存数组：K.reports 是 cardQC 覆盖层（对象），MEM.reports 只作
+     派生缓存（每次 reportsArr() 从当前报告卡列表重算）。其余四类仍是数组。 */
   var MEM = { reports: null, attachments: null, rules: null, problems: null, logs: null };
   function metaOk() { var m = lsGet(K.meta, null); return !!(m && m.schema === SCHEMA); }
   function resetAll() {
@@ -340,45 +382,75 @@
     try { Object.keys(K).forEach(function (k) { localStorage.removeItem(K[k]); }); } catch (e) {}
   }
   function seedAll() {
-    var reps = seedReports.map(mkReport);
-    reps.forEach(function (r) { r.score = scoreOf(r).total; });
-    var atts = seedAttachments(reps);
+    /* 主数据从报告卡列表派生，这里只播种规则 / 异常 / 附件 / 日志 */
+    var cards = cardList();
+    cards.forEach(function (c) { ensureQC(c.id); });          /* 初始化覆盖层 */
+    var reps = reportsArr();
     var rules = clone(seedRules);
+    var atts = [], seq = 1;
+    reps.forEach(function (r, i) {
+      var base = 'https://path.jx-cancer.cn/cards/' + r.cardId.toLowerCase();
+      if (i % 7 !== 3) atts.push(mkAtt(seq++, r.cardId, 'report', base + '.pdf', i % 9 === 5 ? '失效' : '有效'));
+      if (i % 4 !== 2) atts.push(mkAtt(seq++, r.cardId, 'micro', base + '/micro.jpg', i % 11 === 7 ? '失效' : '有效'));
+      if (i % 2 === 0) atts.push(mkAtt(seq++, r.cardId, 'stain', base + '/ihc.png', '有效'));
+    });
+    if (reps.length) atts.push(mkAtt(seq++, reps[0].cardId, 'micro', 'https://path.jx-cancer.cn/cards/' + reps[0].cardId.toLowerCase() + '/micro.jpg', '有效'));
+    if (reps.length > 1) atts.push(mkAtt(seq++, reps[1].cardId, 'report', 'not-a-valid-url', '失效'));
     var problems = [
-      { id: 'PQP-F01', ruleId: 'PQR-02', reportId: 'BL-20260825-0011', field: 'histo', value: '腺癌,非特指',
+      { id: 'PQP-F01', ruleId: 'PQR-02', reportId: reps.length ? reps[0].cardId : '', field: 'histo', value: '腺癌,非特指',
         detail: '「腺癌,非特指」为非标准术语', suggest: '8140/3', status: '已修复', foundAt: '2026-09-01 10:12',
         fixer: '陈质控', fixAt: '2026-09-02 09:40', fixContent: '按 WHO 标准改为 8140/3 腺癌' },
-      { id: 'PQP-F02', ruleId: 'PQR-01', reportId: 'BL-20260816-0008', field: 'diff', value: '',
+      { id: 'PQP-F02', ruleId: 'PQR-01', reportId: reps.length ? reps[0].cardId : '', field: 'diff', value: '',
         detail: '强制填报字段「分化程度」为空', suggest: '', status: '已修复', foundAt: '2026-08-18 14:02',
         fixer: ACTOR, fixAt: '2026-08-19 11:20', fixContent: '补录分化程度：中分化' }
     ];
-    var logs = [];
-    reps.forEach(function (r) { logs.push({ at: r.signAt, reportId: r.id, patientId: r.patientId, actor: '系统', action: '接收病理核心诊断信息', note: '来源：' + r.source }); });
+    var logs = reps.map(function (r) { return { at: r.signAt, reportId: r.cardId, patientId: r.patientId, actor: '系统', action: '从报告卡接收病理核心诊断信息', note: '报告卡编号：' + r.cardId }; });
     logs.sort(function (a, b) { return a.at < b.at ? 1 : -1; });
-    setReports(reps); setAttachments(atts); setRules(rules); setProblems(problems); setLogs(logs);
+    setAttachments(atts); setRules(rules); setProblems(problems); setLogs(logs);
     try { localStorage.setItem(K.meta, JSON.stringify({ schema: SCHEMA, seededAt: now() })); } catch (e) {}
-    MEM.reports = reps; MEM.attachments = atts; MEM.rules = rules; MEM.problems = problems; MEM.logs = logs;
+    MEM.attachments = atts; MEM.rules = rules; MEM.problems = problems; MEM.logs = logs;
     runRules(reps);
   }
   function boot() {
     if (!metaOk()) { resetAll(); seedAll(); return; }
-    MEM.reports = lsGet(K.reports, null); MEM.attachments = lsGet(K.attachments, null);
+    MEM.attachments = lsGet(K.attachments, null);
     MEM.rules = lsGet(K.rules, null); MEM.problems = lsGet(K.problems, null); MEM.logs = lsGet(K.logs, null);
-    if (!MEM.reports || !MEM.rules || !MEM.problems || !MEM.logs || !MEM.attachments) { resetAll(); seedAll(); return; }
-    MEM.reports.forEach(function (r) { r.score = scoreOf(r).total; }); saveReports();
+    if (!MEM.rules || !MEM.problems || !MEM.logs || !MEM.attachments) { resetAll(); seedAll(); return; }
+    /* 覆盖层缺的卡（报告卡列表新增了卡）补初始化 */
+    cardList().forEach(function (c) { ensureQC(c.id); });
+    MEM.reports = null;
+    runRules(reportsArr());
   }
   boot();
-  function reportsArr() { return MEM.reports || (MEM.reports = lsGet(K.reports, [])); }
+  /* 派生缓存：每次读时按当前报告卡列表重算，列表重绘重建也不会丢覆盖层数据。
+     注意：本脚本在 body 末尾加载时 reportCardListData 可能尚未建立（要等第一次
+     renderPage('datamgmt-card') 才赋值），所以「缓存为空但列表已有卡」也要重算。 */
+  function reportsArr() {
+    var cards = cardList();
+    if (!MEM.reports || !MEM.reports.length || MEM.reports.length !== cards.length) {
+      MEM.reports = cards.map(deriveReport);
+      /* 报告卡列表首次建立 / 新增卡后，补跑一次规则让异常清单同步 */
+      if (MEM.rules && MEM.problems && MEM.logs) {
+        try { runRules(MEM.reports); } catch (e) {}
+      }
+    }
+    return MEM.reports;
+  }
+  function refreshReports() { MEM.reports = null; return reportsArr(); }
   function attachmentsArr() { return MEM.attachments || (MEM.attachments = lsGet(K.attachments, [])); }
   function rulesArr() { return MEM.rules || (MEM.rules = lsGet(K.rules, [])); }
   function problemsArr() { return MEM.problems || (MEM.problems = lsGet(K.problems, [])); }
   function logsArr() { return MEM.logs || (MEM.logs = lsGet(K.logs, [])); }
-  function setReports(v) { MEM.reports = v; lsSet(K.reports, v); }
+  /* 把派生记录数组里的扩展字段写回覆盖层并清缓存 */
+  function setReports(v) {
+    (v || []).forEach(function (r) { if (r && r.cardId) writeBackQC(r); });
+    MEM.reports = null;
+  }
   function setAttachments(v) { MEM.attachments = v; lsSet(K.attachments, v); }
   function setRules(v) { MEM.rules = v; lsSet(K.rules, v); }
   function setProblems(v) { MEM.problems = v; lsSet(K.problems, v); }
   function setLogs(v) { MEM.logs = v; lsSet(K.logs, v); }
-  function saveReports() { lsSet(K.reports, reportsArr()); }
+  function saveReports() { setReports(reportsArr()); }
   function saveAttachments() { lsSet(K.attachments, attachmentsArr()); }
   function saveRules() { lsSet(K.rules, rulesArr()); }
   function saveProblems() { lsSet(K.problems, problemsArr()); }
@@ -392,34 +464,26 @@
   function reportById(id) { return reportsArr().filter(function (r) { return r.id === id; })[0] || null; }
 
   /* ==================== 病理核心信息操作 ==================== */
-  /* 接收病理核心诊断信息（模拟病理系统 / EMR 批次入库） */
+  /* A1 接收病理核心诊断信息：联动版——从报告卡列表取「尚未初始化质控」的卡，
+     或从 HIS/EMR 同步标记后重新接收，不再凭空造新卡（质控对象就是报告卡）。 */
   function receiveBatch(source, count) {
     count = Math.max(1, Math.min(10, count || 3));
-    var reps = reportsArr(), maxNo = 0;
-    reps.forEach(function (r) { var n = parseInt(String(r.id).slice(-4), 10); if (n > maxNo) maxNo = n; });
-    var pool = [
-      { histo: '8140/3', diff: '中分化', margin: '阴性', surgery: '根治性切除', lnp: 0, lnt: 14, hospital: '江西省肿瘤医院', doctor: '李病理', markers: ['EGFR'] },
-      { histo: '8500/3', diff: '高分化', margin: '阴性', surgery: '扩大根治切除', lnp: 1, lnt: 18, hospital: '南昌大学第二附属医院', doctor: '陈镜', markers: ['HER2'] },
-      { histo: '8070/3', diff: '低分化', margin: '阴性', surgery: '根治性切除', lnp: 3, lnt: 20, hospital: '九江市第一人民医院', doctor: '周组织', markers: [] }
-    ];
-    var created = [];
-    for (var i = 0; i < count; i++) {
-      var p = pool[(maxNo + i) % pool.length];
-      var d = addDays(today(), -Math.floor(rnd01(source + maxNo + i) * 25));
-      var id = 'BL-' + d.replace(/-/g, '') + '-' + String(maxNo + i + 1).padStart(4, '0');
-      var rep = mkReport({
-        id: id, patientId: 'P-' + (102500 + maxNo + i + 1), patientName: '新接收病例' + (maxNo + i + 1),
-        histo: p.histo, diff: p.diff, margin: p.margin, surgery: p.surgery, lnp: p.lnp, lnt: p.lnt,
-        vascular: '无', neural: '无', ihc: '未做', markers: p.markers.slice(),
-        hospital: p.hospital, doctor: p.doctor, signAt: d + ' 10:00', source: source
-      });
-      rep.score = scoreOf(rep).total;
-      reps.push(rep); created.push(rep);
-    }
-    setReports(reps);
-    created.forEach(function (r) { addLog(r.id, '接收病理核心诊断信息', '来源：' + source); });
+    var o = cardQCOverlay(), cards = cardList(), created = [];
+    /* 优先接收未初始化的卡；全部已初始化时，按 待质控 状态重新接收 */
+    var pending = cards.filter(function (c) { return !o[c.id]; });
+    if (!pending.length) pending = cards.filter(function (c) { return (o[c.id] || {}).qcState === '待质控'; });
+    if (!pending.length) pending = cards.slice();
+    pending.slice(0, count).forEach(function (c) {
+      var q = defaultQC(c);
+      q.receivedAt = now(); q.source = '报告卡';
+      o[c.id] = q;
+      created.push(c.id);
+    });
+    saveOverlay(o);
+    var reps = refreshReports();
+    created.forEach(function (id) { addLog(id, '接收病理核心诊断信息', '来源：' + (source || '报告卡列表') + '（报告卡 ' + id + '）'); });
     runRules(reps);
-    return created;
+    return created.map(function (id) { return reportById(id); }).filter(Boolean);
   }
   /* 补录缺失的分子标志物 → 版本号 +1 + 留痕 */
   function supplementMarkers(id, markers, note) {
@@ -434,28 +498,45 @@
     runRules(reportsArr());
     return true;
   }
-  /* 修正字段 → 版本号 +1 */
+  /* 修正字段 → 版本号 +1；若修正的是报告卡原生字段，同步回写报告卡 */
   function fixField(id, field, value) {
     var r = reportById(id); if (!r) return false;
     var old = r[field] == null ? '' : r[field];
     r[field] = value; r.ver += 1;
     r.verLog.unshift({ at: now(), who: ACTOR, what: '修正字段「' + field + '」（' + (old || '空') + ' → ' + (value || '空') + '），版本升为 v' + r.ver });
+    if (field === 'histo') syncCardField(id, 'pathology', value);   /* 组织学 ↔ 报告卡病理类型 */
     r.score = scoreOf(r).total; saveReports();
     addLog(id, '修正病理核心信息', field + '：' + (old || '空') + ' → ' + (value || '空'));
     runRules(reportsArr());
     return true;
   }
   function runChecks() {
-    var reps = reportsArr();
+    var reps = refreshReports();
     reps.forEach(function (r) { r.score = scoreOf(r).total; }); saveReports();
     var res = runRules(reps);
     return { reports: reps.length, problems: res.total, created: res.created, closed: res.closed };
   }
   function setState(id, st) {
-    var r = reportById(id); if (!r) return { ok: false, msg: '病理报告不存在' };
+    var r = reportById(id); if (!r) return { ok: false, msg: '报告卡不存在' };
     var old = r.qcState; r.qcState = st; saveReports();
     addLog(id, '更新质控状态', old + ' → ' + st);
     return { ok: true, msg: '质控状态已更新：' + st };
+  }
+  /* 把该卡待修复的质控问题回写到报告卡 card.errors，供 cardListEdit 带出问题清单 */
+  function syncCardErrors(cardId) {
+    var card = cardList().filter(function (c) { return c.id === cardId; })[0];
+    if (!card) return { ok: false, msg: '报告卡不存在', added: 0 };
+    var ps = problemsArr().filter(function (p) { return p.reportId === cardId && p.status === '待修复'; });
+    card.errors = card.errors || [];
+    var added = 0;
+    ps.forEach(function (p) {
+      var msg = '【病理质控】' + p.detail + (p.suggest ? '（建议：' + p.suggest + '）' : '');
+      if (card.errors.some(function (e) { return String(e.msg || '').indexOf('【病理质控】' + p.detail) === 0; })) return;
+      card.errors.push({ step: 1, field: p.field, msg: msg });
+      added++;
+    });
+    saveReports();
+    return { ok: true, msg: '已回写 ' + added + ' 条病理质控问题到报告卡', added: added };
   }
 
   /* ==================== 附件操作 ==================== */
@@ -610,6 +691,10 @@
     ACTOR: ACTOR, QC_STATES: QC_STATES, HISTO_STD: HISTO_STD, CORE_FIELDS: CORE_FIELDS,
     reports: reportsArr, reportById: reportById, attachments: attachmentsOf, rules: rulesArr, ruleById: ruleById,
     problems: problemsOf, logs: logsArr, stats: stats, executionLog: executionLog,
+    /* 报告卡联动出口 */
+    cardList: cardList, cardQC: cardQCOverlay, refreshReports: refreshReports,
+    ensureQC: ensureQC, syncCardErrors: syncCardErrors, derivedReportNo: derivedReportNo,
+    cardIdOf: function (rep) { return rep ? (rep.cardId || rep.id) : ''; },
     validateHisto: validateHisto, validateMarginLogic: validateMarginLogic, validateUrl: validateUrl,
     scoreOf: scoreOf, completeness: completeness, maskValue: maskValue, effectiveMaskMode: effectiveMaskMode,
     receiveBatch: receiveBatch, supplementMarkers: supplementMarkers, fixField: fixField, runChecks: runChecks, setState: setState,

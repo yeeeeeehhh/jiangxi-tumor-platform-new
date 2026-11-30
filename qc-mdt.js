@@ -16,16 +16,16 @@
  *   qc-mdt-detail 从「无入口死页」改为有入口的隐藏页。
  *
  * 页面：
- *   qc-mdt        MDT 质控（唯一菜单页，两指标同屏）
+ *   qc-mdt        MDT 质控（唯一菜单页「MDT指标统计」，页内三页签）
  *   qc-mdt-detail 被质控数据（隐藏页：按指标 + 判定筛选）
  *   qc-mdt-case   病例质控详情（隐藏页）
  *
  * 页面结构（沿用六大绩效的筛选条 / 下钻 / 隐藏页范式）：
- *   [页头] MDT 质控 + 查看判定规则
+ *   [页签] 指标统计（主视图）/ 待办处理 / 质控报表（后两个由 window.MDTC 渲染，
+ *          数据/规则在 qc-mdt-workflow.js，2026-11-26 原「MDT质控」工作台并入本页）
+ *   [指标统计页签] 页头 + KPI 带 + 筛选条 + 下钻指示条 + 指标切换 + 自动下钻表
  *   [KPI 带] 讨论率 / 结论执行率 / 结论明确率（前置）/ 应讨论未讨论 / 统计期
  *   [筛选条] 统计年度 / 所属地区（五级级联）/ 医疗机构 / 癌种 + 重置 / 查询
- *   [下钻指示条] 当前范围 + 返回上一级 + 回到全省 + 被质控数据明细入口
- *   [指标切换] 讨论率 / 结论执行率（决定下表与下钻的列，不切页面）
  *   [自动下钻表] 全省→行设区市×列癌种；市→行机构×列癌种；机构→行癌种
  *   [被质控数据] 判定页签 + 病例表 + 分页
  *   [病例详情] 基础信息 / 入组判定 / 诊疗过程 / 质控判定 / MDT 记录
@@ -42,6 +42,9 @@
 
   var P = {
     year: '2026',
+    /* 一级页签：stats 指标统计（主视图）/ todo 待办处理 / report 质控报表。
+       todo/report 由 window.MDTC 工作台渲染（数据在 qc-mdt-workflow.js）。 */
+    tab: 'stats',
     /* 当前展示哪个指标：MDT-01 讨论率 / MDT-02 结论执行率。
        这是页内切换，不是页面切换（两个指标共用一个导航入口）。 */
     ind: 'MDT-01',
@@ -605,6 +608,8 @@
 
     if (pageId === 'qc-mdt-detail') return renderDetailPage();
     if (pageId === 'qc-mdt-case') return renderCasePage();
+    /* 2026-11-26 合并：MDT质控工作台并入本页，指标统计仍为默认主视图 */
+    if (pageId === 'qc-mdt' && P.tab !== 'stats' && window.MDTC) return renderWorkbench();
 
     var i = curInd();
     var ofs = effOrgIds(), cfs = cancerFilter();
@@ -639,11 +644,31 @@
     return '<div class="qc-page">' +
       U.head('MDT 多学科诊疗质控', '', '', false,
         '<button class="btn btn-ghost btn-sm" data-qc="mdt:toRules">查看判定规则</button>') +
+      mdtTabs() +
       kpi +
       scopeBar() +
       drillBar() +
       indSeg() +
       table +
+      '</div>';
+  }
+
+  /* ==================== 一级页签：指标统计 / 待办处理 / 质控报表 ==================== */
+  function mdtTabs() {
+    var t = P.tab || 'stats';
+    return '<div class="qc-tabs">' +
+      [['stats', '指标统计'], ['todo', '待办处理'], ['report', '质控报表']].map(function (x) {
+        return '<button role="tab" aria-selected="' + (t === x[0]) + '" class="' + (t === x[0] ? 'on' : '') + '" data-qc="mdt:tab:' + x[0] + '">' + x[1] + '</button>';
+      }).join('') + '</div>';
+  }
+  /* 页签②③：申请与结论闭环工作台（window.MDTC；数据/规则在 qc-mdt-workflow.js） */
+  function renderWorkbench() {
+    var isTodo = P.tab !== 'report';
+    if (window.MDTC.state.tab !== P.tab) window.MDTC.state.tab = P.tab;
+    return '<div class="qc-page mdt-qc-page">' +
+      U.head('MDT 多学科诊疗质控', isTodo ? '申请与结论闭环质控 · 待办处理' : '申请与结论闭环质控 · 质控报表', '', false, window.MDTC.toolbarHtml()) +
+      mdtTabs() +
+      (isTodo ? window.MDTC.todoHtml() : window.MDTC.reportHtml()) +
       '</div>';
   }
 
@@ -676,6 +701,15 @@
        只有点击落在本模块筛选条（data-qcmdtfilter）里才接管，
        否则六大绩效页一点「查询」就会把页面重绘成 MDT 总览。 */
     if (a.indexOf('filter:') === 0 && !el.closest('[data-qcmdtfilter]')) return;
+
+    /* 一级页签切换：指标统计 / 待办处理 / 质控报表（后两个由 MDTC 工作台渲染） */
+    if (a.indexOf('mdt:tab:') === 0) {
+      P.tab = a.slice('mdt:tab:'.length);
+      if (window.MDTC && P.tab !== 'stats') window.MDTC.state.tab = P.tab;
+      U.closeModal();
+      rerender('qc-mdt');
+      return;
+    }
 
     if (a.indexOf('filter:') === 0) {
       if (a.indexOf('reset') > 0) {
@@ -824,12 +858,29 @@
     pageIds: PAGE_IDS,
     render: render,
     state: P,
+    /* 供 MDTC 工作台与外部切换一级页签（stats / todo / report） */
+    setTab: function (tab) {
+      P.tab = tab === 'report' ? 'report' : tab === 'todo' ? 'todo' : 'stats';
+      if (window.MDTC && P.tab !== 'stats') window.MDTC.state.tab = P.tab;
+      U.closeModal();
+      rerender('qc-mdt');
+    },
     /* 隐藏页的面包屑锚点：都挂到唯一的菜单页 qc-mdt 下 */
     crumb: function (id) {
       if (id === 'qc-mdt-detail') return { menuId: 'qc-mdt', extra: dLabel() };
       if (id === 'qc-mdt-case') {
         var r = M.byKey(P.caseKey);
         return { menuId: 'qc-mdt', extra: r ? r.name + ' · 病例详情' : '病例详情' };
+      }
+      /* 申请/结论质控的病例详情（mdt-qc-case|kind|id）也挂回本页 */
+      if (id && id.indexOf('mdt-qc-case|') === 0) {
+        var parts = id.split('|'), pid = '';
+        try {
+          var wf = window.qcMdt && window.qcMdt.workflow;
+          var row = wf && wf.get(parts[1], parts[2]);
+          pid = row && row.data.patientId;
+        } catch (err) {}
+        return { menuId: 'qc-mdt', extra: '病例质控详情' + (pid ? ' · ' + pid : '') };
       }
       return null;
     }

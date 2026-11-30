@@ -728,8 +728,36 @@ button,input,select,textarea{font-family:inherit}
     @media(max-width:760px){.entry-guide-row{grid-template-columns:1fr;gap:6px}}
     /* 安全网：强制隐藏 KPI 钻取提示行（查看明细 →），即便旧缓存 JS 仍渲染该元素 */
     .wa-kpi-hint{display:none !important}
+    /* ===== 人口趋势（人口基数管理 · 第 4 页签）===== */
+    .pt-kv{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;color:#475569;margin-bottom:10px}
+    .pt-kv b{color:#0f172a;font-size:15px}
+    .pt-pyramid{display:flex;flex-direction:column;gap:3px;max-width:720px}
+    .pt-pyr-row{display:grid;grid-template-columns:1fr 60px 1fr;align-items:center;gap:6px}
+    .pt-pyr-side{display:flex;min-width:0}
+    .pt-pyr-side.male{justify-content:flex-end}
+    .pt-pyr-bar{height:13px;border-radius:2px;min-width:1px}
+    .pt-pyr-bar.m{background:#4a7fb5}
+    .pt-pyr-bar.f{background:#c178a0}
+    .pt-pyr-label{font-size:11px;color:#64748b;text-align:center;white-space:nowrap}
+    .pt-pyr-pct{font-size:10px;color:#94a3b8}
+    .pt-pyr-val{font-size:10px;color:#475569;white-space:nowrap;min-width:64px}
+    .pt-pyr-side{align-items:center}
+    .pt-pyr-side.male .pt-pyr-val{text-align:right;padding-right:4px}
+    .pt-pyr-side.female .pt-pyr-val{text-align:left;padding-left:4px}
+    .pt-pyr-track{flex:1;display:flex;min-width:0}
+    .pt-pyr-side.male .pt-pyr-track{justify-content:flex-end}
+    .pt-pyr-side.female .pt-pyr-track{justify-content:flex-start}
+    .pt-svg{width:100%;height:auto;display:block;max-width:440px}
+    .pt-sec{margin-top:18px}
+    .pt-sec-h{font-size:14px;font-weight:600;color:#0f172a;margin:0 0 10px;padding-left:9px;border-left:3px solid var(--primary)}
+    .pt-empty{padding:24px 16px;text-align:center;color:#94a3b8;font-size:13px;line-height:1.9}
+    .pt-scroll{max-height:400px;overflow:auto;border:1px solid var(--border);border-radius:6px}
+    .pt-scroll .data-table{margin:0}
+    .pt-scroll .data-table thead th{position:sticky;top:0;background:#f8fafc;z-index:2}
+    .pt-row2{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+    .pt-row2 .pt-sec{margin-top:0}
+    @media (max-width:960px){.pt-row2{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="monitor-fusion.css?v=20261026a">
 <link rel="stylesheet" href="portrait-cost.css?v=20261030v17">
 <link rel="stylesheet" href="portrait-overview.css?v=20261106-report2">
 <link rel="stylesheet" href="ocr-assist.css?v=20261106h">
@@ -768,7 +796,9 @@ button,input,select,textarea{font-family:inherit}
 const menuData=[
   {id:'dashboard',label:'首页',icon:'●'},
   {id:'collection',label:'报告卡管理',icon:'●',children:[/* 报告卡录入入口暂时隐藏（页面保留，只能经「批量登记」collection-batch 及首页快捷入口进入；报告卡列表 / 上报数据管理已移除「+ 添加」「批量添加」按钮） */{id:'collection-batch',label:'批量登记'},{id:'datamgmt-card',label:'报告卡列表'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
-  {id:'followup',label:'随访结局管理',icon:'●',children:[{id:'followup-tasks',label:'随访任务列表'},{id:'followup',label:'随访信息管理'},{id:'followup-cycle',label:'随访周期管理'},{id:'death-info',label:'死亡信息列表'}]},
+  {id:'followup',label:'随访结局管理',icon:'●',children:[{id:'followup-tasks',label:'随访任务列表'},{id:'followup',label:'随访信息管理'},{id:'postop-followup',label:'术后随访'},{id:'followup-cycle',label:'随访周期管理'}]},
+  /* 2026-11-18 死亡信息管理：死亡信息列表从随访结局管理迁出。 */
+  {id:'death-management',label:'死亡信息管理',icon:'●',children:[{id:'death-info',label:'死亡信息列表'},{id:'link-analysis-v2',label:'对照分析（V2）'},{id:'death-consistency',label:'一致性核验日志'}]},
   {id:'analysis',label:'数据中心',icon:'●',children:[
     /* 「数据看板」原名「预警总览」，原挂「预警监测」下，2026-10-10 按需求迁到「数据统计」并排第一位，
        2026-10-12 更名（页面 id 仍为 cockpit）；2026-10-20 一级菜单「数据统计」更名为「数据中心」。
@@ -779,6 +809,8 @@ const menuData=[
     {id:'analysis-site',label:'综合部位数据分析'},
     {id:'analysis-progress',label:'报卡工作量'},
     {id:'analysis-quality',label:'报卡质量监测'},
+    /* 「统计指标管理」2026-11-24 新增（analysis-indicator.js）。 */
+    {id:'analysis-indicator',label:'统计指标管理'},
     /* 「登记运营监测」2026-10-10 按需求删除整页（菜单项 + registry-ops.js）。 */
     {id:'report-files',label:'报表文件库'},
   ]},
@@ -803,11 +835,11 @@ const menuData=[
   // 审核质控入口暂时隐藏
   // {id:'quality',label:'审核质控',icon:'●',children:[{id:'quality-todo',label:'待办工作台'},{id:'quality-rules',label:'质控规则'},{id:'quality-log',label:'质控审计日志'}]},
   {id:'content-news-survey',label:'资讯与问卷',icon:'📰',children:[{id:'notice-center',label:'公告通知'},{id:'publish-news',label:'资讯管理'},{id:'content-display',label:'展示配置'},{id:'survey-group',label:'问卷管理',children:[{id:'survey-list',label:'问卷列表'},{id:'survey-responses',label:'答卷管理'},{id:'survey-stats',label:'统计分析'}]}]},
-  {id:'system',label:'系统管理',icon:'●',children:[{id:'master',label:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},{id:'dict',label:'字典管理',icon:'●',children:[{id:'dict-common',label:'常规字典'},{id:'dict-anatomy',label:'解剖部位'},{id:'dict-pathology',label:'病理类型'},{id:'dict-logic',label:'逻辑字典'},{id:'dict-condition',label:'自定义条件'},{id:'dict-change-log',label:'码表变更记录'}]},{id:'dup-params',label:'查重参数配置',icon:'●',children:[{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'}]},{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-menu',label:'菜单栏管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'audit',label:'系统审计',icon:'●',children:[{id:'audit-card',label:'报卡记录日志'},{id:'audit-address',label:'空间地址日志'},{id:'audit-followup',label:'随访记录日志'},{id:'audit-system',label:'系统操作日志'}]}]},
+  {id:'system',label:'系统管理',icon:'●',children:[{id:'master',label:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},{id:'dict',label:'字典管理',icon:'●',children:[{id:'dict-common',label:'常规字典'},{id:'dict-anatomy',label:'解剖部位'},{id:'dict-pathology',label:'病理类型'},{id:'dict-logic',label:'逻辑字典'},{id:'dict-condition',label:'自定义条件'},{id:'dict-change-log',label:'码表变更记录'}]},{id:'dup-params',label:'查重参数配置',icon:'●',children:[{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'}]},{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-perm',label:'权限扩展',icon:'●',children:[{id:'system-role-change-log',label:'权限变更记录'},{id:'system-role-ext-config',label:'权限扩展配置'}]},{id:'system-menu',label:'菜单栏管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'audit',label:'系统审计',icon:'●',children:[{id:'audit-card',label:'报卡记录日志'},{id:'audit-address',label:'空间地址日志'},{id:'audit-followup',label:'随访记录日志'},{id:'audit-system',label:'系统操作日志'}]}]},
   {id:'annual-report',label:'年报',icon:'●',children:[{id:'ar-tasks',label:'年报任务'},{id:'ar-workbench',label:'编制工作台'},{id:'ar-templates',label:'模板管理'},{id:'ar-archives',label:'归档记录'}]},
   /* 2026-10-28 按用户要求先隐藏「预警监测」(旧引擎 monitor) 与「监测预警2」(monitor2) 两个侧栏入口。
      页面与 js 全部保留，只从侧栏撤掉；旧 hash 或他处跳转（warning-records / m2-hall 等）仍可直达。
-     要恢复入口：把下面两段以 // 开头的注释打开即可。统一版入口「监测预警」(monitor-fusion) 不受影响。 */
+     要恢复入口：把下面两段以 // 开头的注释打开即可。 */
   // {id:'monitor',label:'预警监测',icon:'●',children:[
   //   「预警总览」已迁到「数据统计」下（2026-10-10），本菜单不再保留该入口。
   //   {id:'warning-records',label:'预警记录'},
@@ -831,15 +863,27 @@ const menuData=[
   // ]},
   /* 监测预警（统一查看版 V2.1）：所有用户同一套页面与默认范围，不设角色切换或机构专用工作台。
      旧页 id（warning-records / mdl-* / warning-tickets / warning-rules）仍保留在原方案中，融合视图不再暴露。 */
-  {id:'warning-v2',label:'预警检测V2',icon:'●',children:[
+  {id:'warning-v2',label:'预警检测',icon:'●',children:[
     {id:'wv2-overview',label:'监管总览'},
     {id:'wv2-records',label:'预警记录'},
-    {id:'wv2-rules',label:'规则中心'}
-  ]},
-  {id:'monitor-fusion',label:'监测预警',icon:'●',children:[
-    {id:'mf-records',label:'预警记录'},
-    {id:'mf-stats',label:'预警统计'},
-    {id:'mf-rules',label:'规则配置'}
+    {id:'wv2-rules',label:'规则中心'},
+    {id:'ca-workbench',label:'专科能力评估预警'},
+    /* 2026-11-13 新增：模型智能预警子菜单（承载用户 6 组 29 项功能点）。按三层流水线
+       自构信息架构：特征数据→模型资产→预警执行，而非功能点直排。
+       内部 3 页签 + 2 组二级导航由 wv2-model.js 渲染，数据层 wv2-model-data.js（jx.mw.*）。 */
+    {id:'wv2-model',label:'模型智能预警',icon:'●'},
+    /* 2026-11-18 新增：发病监测工作台。承载 tumor-monitor 工程（提示词测试1 下的
+       React + antd + echarts 版本，批次级接入/统计分析/异常预警）。
+       外壳由本页统一：tumor-monitor.js 用 iframe 承载，内部已拆除 React 自带侧栏与面包屑，
+       配色/字号/表格行高按宿主 token 对齐（src/theme.ts + src/host-skin.css）。 */
+    {id:'tumor-surv',label:'发病监测工作台',icon:'●'},
+    /* 2026-11-18 新增：死亡监测工作台。与「发病监测工作台」同一套工程结构
+       （death-monitor/，React + antd + echarts），只把业务口径从发病换成死亡：
+       死亡卡批次接入 / 死亡趋势分析 / 异常预警处置；预警规则为系统内置，
+       不提供「预警规则」管理页。
+       页面 id（death-surv）、holder（#dsvHolder）、localStorage 键
+       （death-monitor-db-v1）均与发病版独立，两个工作台可同时使用互不覆盖。 */
+    {id:'death-surv',label:'死亡监测工作台',icon:'●'}
   ]},
   /* 科普与培训 = 内容知识库（科普 / 培训 / 我的内容 / 使用统计 / 分类维护）+ 社区咨询。
      社区咨询是二级菜单，三级页面按「在线咨询 / 咨询问题分析 / 互动社区」三组排，
@@ -863,8 +907,12 @@ const menuData=[
       {id:'hc-recommend',label:'社区优质内容推荐配置'}
     ]}
   ]},
-  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-patients',label:'患者专科画像'},{id:'sp-overview',label:'画像指标汇总'},{id:'sp-config',label:'画像配置'},{id:'cap-group',label:'肿瘤专科能力分析',children:[{id:'cap-catalog',label:'肿瘤诊疗技术目录'},{id:'cap-records',label:'机构技术开展记录'},{id:'cap-quality',label:'医疗质量核心指标明细'},{id:'cap-complex',label:'疑难病例收治特征库'}]}]},
+  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-patients',label:'患者专科画像'},{id:'sp-overview',label:'画像指标汇总'},{id:'sp-config',label:'画像配置'},{id:'cap-group',label:'肿瘤专科能力分析',children:[{id:'cap-catalog',label:'肿瘤诊疗技术目录'},{id:'cap-records',label:'机构技术开展记录'},{id:'cap-quality',label:'医疗质量核心指标明细'},{id:'cap-complex',label:'疑难病例收治特征库'},{id:'cap-assessment',label:'肿瘤专科综合评估管理'}]}]},
   {id:'quality-control',label:'质控管理',icon:'●',children:[
+    /* 2026-11-24 多源数据对账日志：对照 14 项功能点，与「一致性核验日志」同构的单页 3 视图
+       （对账日志工作台 / 冲突分析 / 对账配置）。放在本组最前，避免 15 个子项时藏到侧栏滚动区以外；
+       multi-source-recon-log.js 的 injectMenu 会做一次位置校正（不在前 3 位则提到最前）。 */
+    /* 多源数据对账日志 2026-11-26 起并入「登记质控」的两个页签，不再单独占位（脚本已同步移入）。 */
     /* 2026-10-12 六大绩效质控改为三级菜单：六个维度各算一个页面，无总览。
        pageId qc-pf-nq01…nq06 与 qc-performance.js 的 PAGEMAP 一一对应。 */
     {id:'qc-performance',label:'六大绩效质控',icon:'●',children:[
@@ -875,20 +923,20 @@ const menuData=[
       {id:'qc-pf-nq05',label:'分子病理检测率'},
       {id:'qc-pf-nq06',label:'淋巴结清扫规范率'}
     ]},
-    /* 2026-10-26 MDT 精简：一页两指标（讨论率 + 结论执行率），不拆两个导航入口。
-       国家层面对肿瘤 MDT 只有一个可对标的量化要求（III 期及以上肿瘤初诊
-       MDT 率 >50%），尚无专项质控指标体系，两个指标同屏即可。
-       「应讨论未讨论」= 明细页「数据缺失」判定；「结论明确率」= 第二指标的
-       前置判定；入组规则并入「质控规则配置」。 */
-    {id:'qc-mdt',label:'MDT质控'},
+    /* 2026-11-26 MDT 合并：原「MDT质控」工作台并入本页，页内三页签
+       （指标统计 / 待办处理 / 质控报表）——指标统计为主视图，申请与结论闭环质控
+       由 qc-mdt-workflow.js（数据/规则）+ mdt-qc.js（视图）承载，菜单只保留本入口；
+       旧 id qc-tnm / mdt-qc 由 LEGACY_MAP 重定向到本页。 */
+    {id:'qc-mdt',label:'MDT指标统计'},
     {id:'qc-rules',label:'质控规则配置'},
     {id:'qc-issues',label:'整改问题'},
     /* 确诊病例质控：单页 4 页签（主数据 / 审核流程 / 规则与修复 / 生命周期分析），
        另有隐藏详情页 cq-case|<主数据ID>（diagnosis-qc.js）。 */
     {id:'cq-workbench',label:'确诊病例质控'},
-    /* 病理信息质控：单页 3 页签（核心信息 / 附件索引 / 规则配置），
-       另有隐藏详情页 pq-case|<病理报告号>（pathology-qc.js）。 */
-    {id:'pq-workbench',label:'病理信息质控'},
+    /* 报告卡病理质控：单页 3 页签（核心信息 / 附件索引 / 规则配置），
+       与「报告卡管理」联动——质控对象就是报告卡，结果回写列表与详情页，
+       另有隐藏详情页 pq-case|<报告卡编号>（pathology-qc.js）。 */
+    {id:'pq-workbench',label:'报告卡病理质控'},
     /* 2026-11-12 专病病程质控：对照《专病病程质控》3 张信息表 / 21 个功能点
        单页 3 页签（病程记录 / 模板配置 / 关联索引），全部小实现（course-qc.js）。
        病程记录 ⇄ 模板配置 ⇄ TNM/病理/用药关联索引联动，另有隐藏详情页 dcq-case|<病程ID>。 */
@@ -896,7 +944,27 @@ const menuData=[
     /* 2026-11-12 肿瘤病案首页质控（自独立菜单组迁入，同日删除「数据采集元信息」页签）：
        对照 4 张信息表 / 30 个功能点，单页 4 页签工作台（基础临床信息 / 报告编号索引 /
        质控结果明细 / 存储与脱敏），另有隐藏详情页 mrqc-case|<采集ID>（medical-record-qc.js）。 */
-    {id:'mrqc-workbench',label:'病案首页质控'}
+    {id:'mrqc-workbench',label:'病案首页质控'},
+    /* 2026-11-13 人群纳管与分组质控：
+       对照 3 张信息表 / 24 个功能点，单页 3 页签工作台（高危人群纳管质控 / 健康档案质控 /
+       分组与干预策略质控），另有隐藏详情页 pg-case|<enroll|archive|group>|<ID>
+       （population-group-qc-data.js + population-group-qc.js）。 */
+    {id:'pg-workbench',label:'人群纳管与分组质控'},
+    /* 2026-11-16 远程会诊质控：按「一次会诊」组织而非按 3 张信息表分页——起点是
+       「发起远程会诊」，主视图是会诊台账（会诊名称 / 患者姓名 / 会诊时间筛选 +
+       新建 + 分页，列与登记系统台账页一致），第二页签是按处置优先级分桶的质控待处置
+       队列，第三页签是统计与报表；从台账行或队列进入会诊质控处置单 rcq-case|<会诊ID>
+       （三段台账：申请 / 专家反馈 / 归档 + 审计流水）。
+       24 个功能点全部落在对应任务上下文中，处置意见统一挂在会诊上并带阶段字段
+       （remote-consult-qc-data.js + remote-consult-qc.js）。 */
+    {id:'rcq-workbench',label:'远程会诊质控'},
+    /* MDT申请与结论闭环工作台已并入「MDT指标统计」页签（2026-11-26），不再单独占菜单；
+       mdt-qc 作为旧入口仅保留重定向。 */
+    {id:'qc-monitor',label:'全域数据质控与绩效监测'},
+    /* 2026-11-13 TNM分期质控：对照 3 张信息表 / 22 个功能点，单页 3 页签工作台
+       （TNM分期主记录 / 分期佐证材料索引 / TNM分期模板配置），另有隐藏详情页
+       tq-case|<分期ID>（tnm-qc-data.js + tnm-qc.js）。 */
+    {id:'tq-workbench',label:'TNM分期质控'}
   ]},
   {id:'integration',label:'集成管理',icon:'●',children:[{id:'int-app',label:'第三方集成应用'},{id:'int-entry',label:'集成入口展示配置'},{id:'int-security',label:'集成安全与参数映射'}]}
 ];
@@ -914,12 +982,11 @@ function buildMenu(items,parent){items.forEach(item=>{const li=document.createEl
 function findPath(items,id,path=[]){for(const item of items){const next=[...path,item];if(item.id===id)return next;if(item.children){const found=findPath(item.children,id,next);if(found)return found}}return null}
 function setActiveMenu(id){document.querySelectorAll('.menu-item').forEach(el=>el.classList.toggle('active',el.dataset.id===id));var node=(document.querySelector('.menu-item[data-id="'+id+'"]')||{}).parentElement;while(node){if(node.tagName==='LI'){var head=node.querySelector(':scope > .menu-item'),sub=node.querySelector(':scope > ul.submenu');if(head&&sub){head.classList.add('expanded');sub.classList.add('open')}}node=node.parentElement}}
 function updateBreadcrumb(id,extra){const path=findPath(menuData,id)||[];let html='<span class="crumb-home" onclick="navigateTo(\'dashboard\')">⌂ 首页</span>';path.forEach((p,i)=>{html+='<span class="crumb-sep">▸</span>';if(p.id==='hc-service'&&i<path.length-1)html+='<span>'+p.label+'</span>';else if(i===path.length-1&&!extra)html+='<span class="crumb-current">'+p.label+'</span>';else html+='<span class="crumb-link" onclick="navigateTo(\''+p.id+'\')">'+p.label+'</span>'});if(extra){html+='<span class="crumb-sep">▸</span><span class="crumb-current">'+extra+'</span>'}document.getElementById('breadcrumb').innerHTML=html}
-function navigateTo(id){if(id==='publish-news'){newsState.mode='list';newsState.editingId=null}if(id==='content-display'&&typeof displayConfigState!=='undefined'){displayConfigState.mode='list';displayConfigState.editingId=null;displayConfigState.page=1}if(id==='survey-list'){surveyState.mode='list';surveyState.editingId=null}if(id==='master-address'){addressState.mode='list';addressState.editingId=null;addressState.path=[]}if(id==='master-hospital'){hospitalState.mode='list';hospitalState.editingId=null;hospitalState.page=1;hospitalCascaderState.filter.region=[regionData[0]]}if(id==='master-pop'){popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popState.popType='region';popState.page=1;popState.filters={year:'',gender:''};popCascaderState.filter.region=[regionData[0]]}
+function navigateTo(id){if(id==='publish-news'){newsState.mode='list';newsState.editingId=null}if(id==='content-display'&&typeof displayConfigState!=='undefined'){displayConfigState.mode='list';displayConfigState.editingId=null;displayConfigState.page=1}if(id==='survey-list'){surveyState.mode='list';surveyState.editingId=null}if(id==='master-address'){addressState.mode='list';addressState.editingId=null;addressState.path=[]}if(id==='master-hospital'){hospitalState.mode='list';hospitalState.editingId=null;hospitalState.page=1;hospitalCascaderState.filter.region=[regionData[0]]}if(id==='master-pop'){popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popState.popType='region';popState.page=1;popState.filters={year:'',gender:''};popCascaderState.filter.region=[regionData[0]];popTplState.mode='list';popTplState.editingId=null;popTplState.filters={kw:'',scenario:'',status:''}}
+if(id==='sp-config-check'){if(typeof window.renderSpecialtyPortrait==='function'){setActiveMenu('sp-config');renderPage('sp-config');if(typeof window._spCfgTabSwitch==='function')window._spCfgTabSwitch('check');updateBreadcrumb('sp-config','画像配置 · 采集核验')}return}
 if(id==='notice-center'){noticeCenterState.selectedId=null;setActiveMenu(id);document.getElementById('pageContainer').innerHTML=renderNoticeCenter();autoSizeSelects();const noticeMain=document.getElementById('mainContent');if(noticeMain)noticeMain.scrollTop=0;updateBreadcrumb(id);return}
 if(id==='notice-center-detail'){const noticeItem=newsData.find(r=>r.id===noticeCenterState.selectedId);if(noticeItem){setActiveMenu('notice-center');document.getElementById('pageContainer').innerHTML=renderNoticeCenter();autoSizeSelects();const noticeDetailMain=document.getElementById('mainContent');if(noticeDetailMain)noticeDetailMain.scrollTop=0;updateBreadcrumb('notice-center',noticeItem.title);return}}
 if(id==='collection-batch'&&!window.entryFlowKeepPicked)window.entryFlowPicked=false;else if(id!=='collection-batch')window.entryFlowKeepPicked=false;
- if(typeof id==='string'&&id.indexOf('mf-record|')===0){
-  setActiveMenu('mf-records');renderPage(id);updateBreadcrumb('mf-records','预警详情');return}
  /* 内容详情页（kb-detail|<内容编号>）：不在侧导航里，菜单高亮与面包屑按所属内容线补，页面本体由 kb-module.js → kb-detail.js 渲染 */
  if(typeof id==='string'&&id.indexOf('kb-detail|')===0){var kbDid=id.slice(id.indexOf('|')+1);var kbAsset=(window.KB&&window.KB.assets||[]).filter(function(x){return x.id===kbDid})[0];var kbHome=kbAsset&&kbAsset.track==='培训'?'kb-train':'kb-sci';
   /* 地址栏同步成详情页（replaceState，不堆历史）：刷新、复制链接都能回到这条内容 */
@@ -935,6 +1002,8 @@ if(id==='collection-batch'&&!window.entryFlowKeepPicked)window.entryFlowPicked=f
  if(typeof id==='string'&&id.indexOf('kb-collection|')===0){var kbCid=id.slice(id.indexOf('|')+1);var kbCol=(window.KB&&window.KB.collections||[]).filter(function(x){return x.id===kbCid})[0];var kbColHome=kbCol&&kbCol.track==='培训'?'kb-train':'kb-sci';
   try{history.replaceState(null,'','#'+id)}catch(e){}
   setActiveMenu(kbColHome);renderPage(id);updateBreadcrumb(kbColHome,kbCol?kbCol.name:'合集详情');var kbColMain=document.getElementById('mainContent');if(kbColMain)kbColMain.scrollTop=0;return}
+ /* 随访分析（followup-analysis.js）：已并入「术后随访」子视图，不在左侧导航——菜单高亮与面包屑落在术后随访 */
+ if(id==='followup-analysis'){setActiveMenu('postop-followup');renderPage(id);updateBreadcrumb('postop-followup','随访分析');var faMain=document.getElementById('mainContent');if(faMain)faMain.scrollTop=0;return}
  /* 社区咨询（科普与培训下的二级菜单）：节点本身不是页面——落地给 10 个三级页的入口表 */
  if(id==='hc-service'){setActiveMenu(id);renderPage(id);updateBreadcrumb(id);var hcMain=document.getElementById('mainContent');if(hcMain)hcMain.scrollTop=0;return}
  /* 10 个三级页：菜单高亮、面包屑（科普与培训 ▸ 社区咨询 ▸ 当前页）与 5 个知识库页同一形制；
@@ -1828,7 +1897,7 @@ function backToEntryModeChoice(){
 }
 
 function renderHisUploadManagement(){const visible=getVisibleHisRecords();const checkedCount=hisRecords.filter(r=>r.checked).length;/* 工具栏三按钮（添加 / 批量登记 / 模板下载）已下线：录入入口统一走上方「请选择录入方式」选择屏，模板下载移至该屏「填写 / 上传说明」第 3 项。 */
-return `<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter"><label>过滤行政区划</label>${renderRegionCascader()}</div><div class="form-group"><label>重卡状态</label><select id="hisDuplicateFilter" onchange="queryHisRecords()"><option>全部</option><option>无重卡</option><option>疑似重卡</option></select></div><div class="form-group"><label>校验状态</label><select id="hisValidationFilter" onchange="queryHisRecords()"><option>全部</option><option>通过</option><option>警告</option><option>错误</option></select></div><div class="form-group"><label>日期类型</label><select id="hisDateType" onchange="queryHisRecords()"><option>确诊日期</option><option>报告日期</option><option>上传日期</option></select></div><div class="form-group date-group"><label>日期</label>${renderDateRangePicker('dr_his',hisFilters.dateStart,hisFilters.dateStart)}</div><div class="form-group search-group"><label>检索内容</label><input id="hisKeyword" placeholder="姓名 / 身份证号 / 登记编号" value="${hisFilters.keyword}" oninput="autoQuery(queryHisRecords)"></div><div class="filter-actions"><button class="btn btn-import btn-sm" onclick="openBatchImportDialog(window.entryFlowMode==='mrms'?'病案首页导入':'批量登记')">导入新文件</button><button class="btn btn-ghost btn-sm" onclick="resetHisFilters()">重置</button></div></div>${checkedCount>0?`<div class="void-batch-bar"><div class="void-batch-info">已选择 <strong>${checkedCount}</strong> 条记录（仅校验"通过"的可上传至报告卡列表）</div><div class="void-batch-actions"><button class="btn btn-outline btn-sm" onclick="exportSelectedHisExcel()">导出 Excel</button><button class="btn btn-primary btn-sm" onclick="hisBatchUpload()">批量上传</button><button class="btn btn-danger btn-sm" onclick="hisBatchDelete()">批量删除</button></div></div>`:''}${renderHisTable(visible)}</div></div>`}
+return `<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter"><label>过滤行政区划</label>${renderRegionCascader()}</div><div class="form-group"><label>重卡状态</label><select id="hisDuplicateFilter" onchange="queryHisRecords()"><option>全部</option><option>无重卡</option><option>疑似重卡</option></select></div><div class="form-group"><label>校验状态</label><select id="hisValidationFilter" onchange="queryHisRecords()"><option>全部</option><option>通过</option><option>警告</option><option>错误</option></select></div><div class="form-group"><label>日期类型</label><select id="hisDateType" onchange="queryHisRecords()"><option>确诊日期</option><option>报告日期</option><option>上传日期</option></select></div><div class="form-group date-group"><label>日期</label>${renderDateRangePicker('dr_his',hisFilters.dateStart,hisFilters.dateStart)}</div><div class="form-group search-group"><label>检索内容</label><input id="hisKeyword" placeholder="姓名 / 身份证号 / 登记编号" value="${hisFilters.keyword}" oninput="autoQuery(queryHisRecords)"></div><div class="filter-actions"><button class="btn btn-import btn-sm" onclick="openBatchImportDialog(window.entryFlowMode==='mrms'?'病案首页导入':'批量登记')">导入新文件</button><button class="btn btn-outline btn-sm" onclick="hisQcReport()" title="基于当前临时表校验结果自动生成结构化质控报告">生成质控报告</button><button class="btn btn-ghost btn-sm" onclick="resetHisFilters()">重置</button></div></div>${checkedCount>0?`<div class="void-batch-bar"><div class="void-batch-info">已选择 <strong>${checkedCount}</strong> 条记录（仅校验"通过"的可上传至报告卡列表）</div><div class="void-batch-actions"><button class="btn btn-outline btn-sm" onclick="exportSelectedHisExcel()">导出 Excel</button><button class="btn btn-primary btn-sm" onclick="hisBatchUpload()">批量上传</button><button class="btn btn-danger btn-sm" onclick="hisBatchDelete()">批量删除</button></div></div>`:''}${renderHisTable(visible)}</div></div>`}
 function downloadTemplate(){toast('模板文件下载中...')}
 function exportSelectedHisExcel(){const rows=getSelectedHis();if(!rows.length){toast('请先选择要导出的记录','error');return}const headers=['校验状态','重卡状态','姓名','性别','出生日期','身份证号码','发病部位','病理类型','ICD10编号','确诊日期','报告日期','报告单位'];const body=rows.map(r=>[r.validation,r.duplicate,r.name,r.sex,r.birth,r.idNo,r.site,r.pathology,r.icd10||'',r.diagnosisDate,r.reportDate,r.reportUnit]);const html='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(value=>'<td>'+String(value||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';const blob=new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='报告卡登记_已选记录.xls';link.click();URL.revokeObjectURL(url);toast('已导出 '+rows.length+' 条记录')}
 function hisAddFile(){navigateTo('collection-entry')}
@@ -1865,6 +1934,329 @@ if(failed.length>0)msg+='；'+failed.length+' 条未通过校验已保留';
 toast(msg)
 }
 function hisBatchDelete(){const checked=hisRecords.filter(r=>r.checked);if(checked.length===0){toast('请先选择要删除的记录','error');return}showConfirm('批量删除','确定要删除选中的 '+checked.length+' 条记录吗？删除后不可恢复。',()=>{const ids=checked.map(r=>r.id);for(let i=hisRecords.length-1;i>=0;i--){if(ids.includes(hisRecords[i].id))hisRecords.splice(i,1)}renderPage('collection-batch');toast('已删除 '+checked.length+' 条记录')})}
+
+/* ===== 病案首页导入 / 批量登记：基于校验结果自动生成结构化质控报告 =====
+   固定模板：报告头 / 报告说明 / 结果摘要（通过率 + 问题分布） / 高风险病例标识 /
+   按来源文件质量统计 / 综合结论与处置意见。
+   统计数值全部来自当前临时表（validation ≠ 已处理）的校验结果；
+   预览、Word 导出与打印版共用 hisQcReportData() + hqcDocHtml()，保证界面与上报件一致。 */
+var HQC_ISSUE_TYPES=['必填字段缺失','编码问题','逻辑冲突','身份证或基础信息','重复报告','其他'];
+var HQC_RULE_VER='v3.2';
+var HQC_THRESHOLD={excellent:90,qualified:70};
+function hqcEsc(v){if(v===undefined||v===null||v==='')return '—';return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function hqcRateOf(ok,n){return n?Math.round(ok/n*1000)/10:0}
+function hqcPct(rate){return rate.toFixed(1)+'%'}
+function hqcLevelOf(rate){
+  if(rate>=HQC_THRESHOLD.excellent)return{label:'优良',advice:'整体数据质量达到上报要求，建议按现有节奏完成上传并持续监测重点字段。'};
+  if(rate>=HQC_THRESHOLD.qualified)return{label:'合格（需整改）',advice:'数据质量基本可控，建议完成错误记录修正与重卡比对后再行批量上传。'};
+  return{label:'未达标',advice:'当前通过率低于管理阈值，建议暂缓批量上传，优先组织专项核查与集中补正。'};
+}
+function hqcIssueClauses(r){
+  var out=[];
+  String(r.error||'').split(/[；;]/).forEach(function(s){s=s.trim();if(s)out.push(s)});
+  if(r.duplicate==='疑似重卡')out.push('与已有报告卡疑似重复，需查重比对后合并或驳回');
+  return out;
+}
+function hqcIssueType(text){
+  var t=String(text||'');
+  if(/为空|缺失|未填|必填/.test(t))return '必填字段缺失';
+  if(/身份证/.test(t))return '身份证或基础信息';
+  if(/ICD|编码/.test(t))return '编码问题';
+  if(/重复|重卡/.test(t))return '重复报告';
+  if(/不一致|不匹配|未能匹配|冲突|逻辑/.test(t))return '逻辑冲突';
+  return '其他';
+}
+/* 风险口径：高风险=校验错误；中风险=疑似重卡或逻辑冲突类警告；低风险=其余警告；校验通过不列示 */
+function hqcRiskOf(r){
+  var clauses=hqcIssueClauses(r);
+  var hasLogic=clauses.some(function(c){return hqcIssueType(c)==='逻辑冲突'});
+  if(r.validation==='错误')return{level:'高风险',reasons:clauses.concat(['校验错误，暂不可上传']),advice:'退回修正：按问题清单补正后重新上传'};
+  if(r.duplicate==='疑似重卡')return{level:'中风险',reasons:clauses,advice:'人工查重比对：确认重复来源后合并或驳回'};
+  if(r.validation==='警告'&&hasLogic)return{level:'中风险',reasons:clauses,advice:'重点复核：核实诊断依据与部位编码一致性后再上传'};
+  if(r.validation==='警告')return{level:'低风险',reasons:clauses,advice:'一般复核：确认警告项后即可上传'};
+  return null;
+}
+function hqcPad(n){return ('000'+n).slice(-4)}
+function hqcNow(){var d=new Date();function p2(x){return ('0'+x).slice(-2)}return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())}
+function hqcReportNo(){
+  var ym=hqcNow().slice(0,7).replace('-',''),key='jx.his.qc.reportSeq.v1',seq=0;
+  try{seq=Number(localStorage.getItem(key))||0}catch(e){}
+  seq++;
+  try{localStorage.setItem(key,String(seq))}catch(e){}
+  return 'HQC-'+ym+'-'+hqcPad(seq);
+}
+function hqcStatusChip(v){
+  if(v==='通过')return '<span class="st-ok">通过</span>';
+  if(v==='警告')return '<span class="st-warn">警告</span>';
+  if(v==='错误')return '<span class="st-err">错误</span>';
+  return hqcEsc(v);
+}
+function hqcRiskChip(level){
+  if(level==='高风险')return '<span class="rpt-flag">高风险</span>';
+  if(level==='中风险')return '<span class="st-warn">中风险</span>';
+  return '<span class="st-ok">低风险</span>';
+}
+function hqcReportData(){
+  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'});
+  var n=scope.length,ok=0,warn=0,err=0,dup=0,importable=0;
+  var issueCounts={},examples={},problemCount=0,issueCases=0;
+  HQC_ISSUE_TYPES.forEach(function(t){issueCounts[t]=0});
+  var risk=[],byFile={},byOrg={},bySys={},byMonth={};
+  scope.forEach(function(r){
+    if(r.validation==='通过')ok++;else if(r.validation==='警告')warn++;else if(r.validation==='错误')err++;
+    if(r.duplicate==='疑似重卡')dup++;
+    if((r.validation==='通过'||r.validation==='警告')&&r.duplicate==='无重卡')importable++;
+    var clauses=hqcIssueClauses(r);
+    if(clauses.length){issueCases++;problemCount+=clauses.length}
+    clauses.forEach(function(c){
+      var t=hqcIssueType(c);
+      if(!issueCounts[t])issueCounts[t]=0;
+      issueCounts[t]++;if(!examples[t])examples[t]=c;
+    });
+    var rk=hqcRiskOf(r);
+    if(rk)risk.push({r:r,level:rk.level,reasons:rk.reasons,advice:rk.advice});
+    var fk=r.fileName||'（未标注文件）';
+    var f=byFile[fk]||(byFile[fk]={file:fk,n:0,ok:0,warn:0,err:0,types:{}});
+    f.n++;if(r.validation==='通过')f.ok++;else if(r.validation==='警告')f.warn++;else if(r.validation==='错误')f.err++;
+    clauses.forEach(function(c){var t=hqcIssueType(c);f.types[t]=(f.types[t]||0)+1});
+    /* 机构（报告单位）维度 */
+    var on=r.reportUnit||'（未标注机构）';
+    var g0=byOrg[on]||(byOrg[on]={org:on,n:0,ok:0,warn:0,err:0,types:{}});
+    g0.n++;if(r.validation==='通过')g0.ok++;else if(r.validation==='警告')g0.warn++;else if(r.validation==='错误')g0.err++;
+    clauses.forEach(function(c){var t=hqcIssueType(c);g0.types[t]=(g0.types[t]||0)+1});
+    /* 系统（上传来源类型）维度 */
+    var sn=r.uploadType||'未标注来源';
+    var g1=bySys[sn]||(bySys[sn]={org:sn,n:0,ok:0,warn:0,err:0,types:{}});
+    g1.n++;if(r.validation==='通过')g1.ok++;else if(r.validation==='警告')g1.warn++;else if(r.validation==='错误')g1.err++;
+    clauses.forEach(function(c){var t=hqcIssueType(c);g1.types[t]=(g1.types[t]||0)+1});
+    /* 月份（按上传时间）维度：月度质控评估 */
+    var mn=(r.uploadTime||'').slice(0,7)||'（未知月份）';
+    var g2=byMonth[mn]||(byMonth[mn]={month:mn,n:0,ok:0,warn:0,err:0,dup:0,importable:0,types:{}});
+    g2.n++;if(r.validation==='通过')g2.ok++;else if(r.validation==='警告')g2.warn++;else if(r.validation==='错误')g2.err++;
+    if(r.duplicate==='疑似重卡')g2.dup++;
+    if((r.validation==='通过'||r.validation==='警告')&&r.duplicate==='无重卡')g2.importable++;
+    clauses.forEach(function(c){var t=hqcIssueType(c);g2.types[t]=(g2.types[t]||0)+1});
+  });
+  var rate=hqcRateOf(ok,n),importableRate=hqcRateOf(importable,n),level=hqcLevelOf(rate);
+  var fileList=Object.keys(byFile).sort().map(function(k){return byFile[k]});
+  /* 分组行构造：记录数 / 通过 / 警告 / 错误 / 合格率 / 主要错误类型（按命中数取前 2） */
+  function hqcGrpRows(map){
+    return Object.keys(map).sort().map(function(k){
+      var g=map[k];
+      var main=Object.keys(g.types).sort(function(a,b){return g.types[b]-g.types[a]}).slice(0,2).map(function(t){return t+' '+g.types[t]}).join('；');
+      return {org:g.org,n:g.n,ok:g.ok,warn:g.warn,err:g.err,rate:hqcRateOf(g.ok,g.n),main:main||'无'};
+    });
+  }
+  var orgRows=hqcGrpRows(byOrg),sysRows=hqcGrpRows(bySys);
+  var monthRows=Object.keys(byMonth).sort().map(function(k){return byMonth[k]}).map(function(g,i,arr){
+    var main=Object.keys(g.types).sort(function(a,b){return g.types[b]-g.types[a]}).slice(0,2).map(function(t){return t+' '+g.types[t]}).join('；');
+    var prev=i>0?arr[i-1]:null;
+    var rate0=hqcRateOf(g.ok,g.n);
+    return {month:g.month,n:g.n,ok:g.ok,warn:g.warn,err:g.err,dup:g.dup,importable:g.importable,
+      rate:rate0,importableRate:hqcRateOf(g.importable,g.n),level:hqcLevelOf(rate0),
+      delta:prev?Math.round((rate0-hqcRateOf(prev.ok,prev.n))*10)/10:null,main:main||'无'};
+  });
+  var weakestOrg=orgRows.slice().sort(function(a,b){return a.rate-b.rate})[0];
+  var weakest=fileList.slice().sort(function(a,b){return hqcRateOf(a.ok,a.n)-hqcRateOf(b.ok,b.n)})[0];
+  var topType=HQC_ISSUE_TYPES.filter(function(t){return issueCounts[t]>0}).sort(function(a,b){return issueCounts[b]-issueCounts[a]})[0];
+  var riskHigh=risk.filter(function(x){return x.level==='高风险'}).length;
+  var riskMid=risk.filter(function(x){return x.level==='中风险'}).length;
+  var entry=window.entryFlowMode==='mrms'?'病案首页导入':'批量登记';
+  var sourcePath='报告卡管理 ▸ 批量登记'+(window.entryFlowMode==='mrms'?' ▸ 病案首页导入':'');
+  var filesText=fileList.map(function(f){return f.file}).join('、')||'—';
+  var conclusion='本次对「'+entry+'」临时表 '+n+' 条待处理记录开展校验结果统计，校验通过 '+ok+' 条，通过率 '+hqcPct(rate)+'，质量等级「'+level.label+'」；可上传记录 '+importable+' 条（可导入率 '+hqcPct(importableRate)+'）。'+
+    '共检出问题 '+problemCount+' 项，涉及 '+issueCases+' 条记录；识别高风险记录 '+riskHigh+' 条、中风险 '+riskMid+' 条，疑似重卡 '+dup+' 条。'+
+    (topType?'问题主要集中在「'+topType+'」（'+issueCounts[topType]+' 项）。':'本次未检出校验问题条目。')+
+    (weakest&&fileList.length>1?'来源文件中「'+weakest.file+'」合格率最低（'+hqcPct(hqcRateOf(weakest.ok,weakest.n))+'），应纳入重点跟踪。':'')+
+    (weakestOrg&&orgRows.length>1?'机构来源中「'+weakestOrg.org+'」合格率最低（'+hqcPct(weakestOrg.rate)+'），应纳入重点跟踪。':'')+
+    (monthRows.length>1?'月度趋势：'+monthRows[monthRows.length-1].month+'通过率 '+hqcPct(monthRows[monthRows.length-1].rate)+'，较上月'+(monthRows[monthRows.length-1].delta>=0?'上升':'下降')+' '+Math.abs(monthRows[monthRows.length-1].delta)+' 个百分点。':'')+
+    level.advice;
+  var actions=[
+    '1. 对校验「错误」记录，按问题清单回填缺失字段、修正 ICD-10 编码与日期逻辑，修正后重新上传；',
+    '2. 对疑似重卡实行逐组人工比对，确认合并或驳回后再行上报，避免重复统计；',
+    '3. 对问题集中的来源文件，联系报送机构开展上报模板与编码规范培训，下一批次复查整改成效；',
+    '4. 本报告由系统基于当前临时表校验结果自动生成，供数据上报与管理决策参考；后续修正或新增数据请重新生成报告。'
+  ];
+  return {no:hqcReportNo(),title:'病案首页导入数据结构化质控报告',generatedAt:hqcNow(),entry:entry,sourcePath:sourcePath,filesText:filesText,
+    ruleVer:HQC_RULE_VER,n:n,ok:ok,warn:warn,err:err,dup:dup,importable:importable,rate:rate,importableRate:importableRate,level:level,
+    issueCounts:issueCounts,examples:examples,problemCount:problemCount,issueCases:issueCases,
+    risk:risk,riskHigh:riskHigh,riskMid:riskMid,fileList:fileList,orgRows:orgRows,sysRows:sysRows,monthRows:monthRows,
+    period:hqcNow().slice(0,7),conclusion:conclusion,actions:actions};
+}
+function hqcTable(headers,rows,numCols){
+  return '<table><thead><tr>'+headers.map(function(h,i){return '<th'+(numCols&&numCols.indexOf(i)>=0?' class="num"':'')+'>'+h+'</th>'}).join('')+'</tr></thead><tbody>'+
+    (rows.length?rows.map(function(cols){return '<tr>'+cols.map(function(v,i){return '<td'+(numCols&&numCols.indexOf(i)>=0?' class="num"':'')+'>'+v+'</td>'}).join('')+'</tr>'}).join('')
+      :'<tr><td colspan="'+headers.length+'" style="text-align:center;color:#64748b">无记录</td></tr>')+'</tbody></table>';
+}
+function hqcDocHtml(r){
+  var meta=[['报告编号',hqcEsc(r.no)],['生成时间',hqcEsc(r.generatedAt)],['统计周期',hqcEsc(r.period)+'（按上传月份汇总）'],['数据来源',hqcEsc(r.sourcePath)+'（临时表）'],
+    ['涉及来源文件',hqcEsc(r.filesText)],['统计规则版本',hqcEsc(r.ruleVer)],['生成方式','系统基于校验结果自动生成']].map(function(x){return '<div><b>'+x[0]+'：</b>'+x[1]+'</div>'}).join('');
+  var kpis=[[r.n,'待处理记录'],[r.ok,'校验通过'],[r.warn,'警告'],[r.err,'校验错误'],[r.dup,'疑似重卡']].map(function(x){return '<div class="rpt-kpi"><b>'+x[0]+'</b><span>'+hqcEsc(x[1])+'</span></div>'}).join('');
+  var distRows=HQC_ISSUE_TYPES.map(function(t){
+    var cnt=r.issueCounts[t]||0,ratio=r.problemCount?hqcRateOf(cnt,r.problemCount):0;
+    return [hqcEsc(t),String(cnt),hqcPct(ratio)+'<div class="rpt-meter"><i style="width:'+ratio+'%"></i></div>',hqcEsc(r.examples[t]||'—')];
+  });
+  var riskRows=r.risk.map(function(x){
+    var c=x.r;
+    return [hqcEsc(c.id),hqcEsc(c.name),hqcEsc(c.idNo),hqcEsc(c.site),hqcEsc(c.icd10),hqcStatusChip(c.validation),hqcRiskChip(x.level),
+      hqcEsc(x.reasons.join('；'))+'<br><span class="rpt-note">建议：'+hqcEsc(x.advice)+'</span>'];
+  });
+  var fileRows=r.fileList.map(function(f){
+    var main=Object.keys(f.types).sort(function(a,b){return f.types[b]-f.types[a]}).slice(0,2).map(function(t){return t+' '+f.types[t]}).join('；');
+    return [hqcEsc(f.file),String(f.n),String(f.ok),String(f.warn),String(f.err),hqcPct(hqcRateOf(f.ok,f.n)),hqcEsc(main||'无')];
+  });
+  var grpTableRows=function(rows){
+    return rows.map(function(g){return [hqcEsc(g.org),String(g.n),String(g.ok),String(g.warn),String(g.err),hqcPct(g.rate),hqcEsc(g.main)]});
+  };
+  var orgTableRows=grpTableRows(r.orgRows),sysTableRows=grpTableRows(r.sysRows);
+  var monthTableRows=r.monthRows.map(function(m){
+    var d=m.delta==null?'—':(m.delta>0?'+':'')+m.delta+' 个百分点';
+    return [hqcEsc(m.month),String(m.n),hqcPct(m.rate),hqcPct(m.importableRate),d,String(m.dup),hqcEsc(m.level.label),hqcEsc(m.main)];
+  });
+  var monthNote;
+  if(r.monthRows.length>1){
+    var best=r.monthRows.slice().sort(function(a,b){return b.rate-a.rate})[0];
+    var worst=r.monthRows.slice().sort(function(a,b){return a.rate-b.rate})[0];
+    var last=r.monthRows[r.monthRows.length-1];
+    monthNote='本期共覆盖 '+r.monthRows.length+' 个月份：'+hqcEsc(best.month)+' 通过率最高（'+hqcPct(best.rate)+'），'+hqcEsc(worst.month)+' 最低（'+hqcPct(worst.rate)+'）；最近月份 '+hqcEsc(last.month)+' 通过率 '+hqcPct(last.rate)+'，环比 '+(last.delta==null?'—':(last.delta>=0?'+':'')+last.delta+' 个百分点')+'，质量等级「'+hqcEsc(last.level.label)+'」。'+(worst.rate<HQC_THRESHOLD.qualified?'最低月份低于合格阈值，建议列为下一周期重点整改对象。':'');
+  }else{
+    monthNote='本期数据仅覆盖 '+(r.monthRows.length?1:0)+' 个月份'+(r.monthRows[0]?'（'+hqcEsc(r.monthRows[0].month)+'）':'')+'，暂无环比趋势；数据按月积累后，此处将自动形成逐月评估序列。';
+  }
+  return '<div class="hqc-rpt-doc">'+
+    '<h1>'+hqcEsc(r.title)+'</h1>'+
+    '<div class="rpt-sub">报告编号 '+hqcEsc(r.no)+' ｜ 生成方式：基于校验结果自动生成 ｜ 用途：数据上报 / 管理决策</div>'+
+    '<div class="rpt-meta">'+meta+'</div>'+
+    '<h2>一、报告说明</h2>'+
+    '<p>本报告面向 '+hqcEsc(r.sourcePath)+' 临时表，统计对象为报告生成时点全部待处理记录共 <b>'+r.n+'</b> 条（不含「已处理 / 已上传」）。通过率 = 校验通过记录 ÷ 待处理总数（「警告」不计入通过）；可导入率 = 可上传记录（通过或警告且无重卡）÷ 待处理总数；问题分布按校验命中问题条目计数，同一记录可计入多项；高风险口径见第三节。机构与系统来源质量按报告单位、上传来源类型分组统计合格率与主要错误类型；月度质控评估按记录上传月份汇总生成，支持逐月环比。</p>'+
+    '<h2>二、质控结果摘要</h2>'+
+    '<div class="rpt-hero"><div><div class="rate">'+hqcPct(r.rate)+'</div><div class="desc">校验通过率（'+r.ok+' / '+r.n+' 条）</div></div>'+
+      '<div><div class="level">质量等级：'+hqcEsc(r.level.label)+'</div><div class="desc">判定阈值：≥ '+HQC_THRESHOLD.excellent+'% 优良；'+HQC_THRESHOLD.qualified+'%–'+HQC_THRESHOLD.excellent+'% 合格（需整改）；＜ '+HQC_THRESHOLD.qualified+'% 未达标</div></div>'+
+      '<div><div class="level">可导入率：'+hqcPct(r.importableRate)+'</div><div class="desc">可上传 '+r.importable+' 条（通过或警告且无重卡）</div></div></div>'+
+    '<div class="rpt-kpis">'+kpis+'</div>'+
+    '<h3>2.1 问题类型分布</h3>'+hqcTable(['问题类型','问题数','占全部问题比例','典型示例'],distRows,[1,2])+
+    '<p class="rpt-note">说明：占比以本次检出问题总数 '+r.problemCount+' 项为分母；同一记录存在多项问题时分别计入。'+(r.problemCount?'':'本次校验未检出问题条目。')+'</p>'+
+    '<h2>三、高风险病例标识</h2>'+
+    '<p>共识别需重点处置记录 <b>'+r.risk.length+'</b> 条：高风险（校验错误）'+r.riskHigh+' 条、中风险（疑似重卡或逻辑冲突类警告）'+r.riskMid+' 条、低风险（一般警告）'+(r.risk.length-r.riskHigh-r.riskMid)+' 条。高风险记录暂不可上传，须退回修正；中风险记录须人工比对或重点复核后方可进入报告卡列表。</p>'+
+    hqcTable(['临时ID','姓名','身份证号','发病部位','ICD-10','校验状态','风险等级','识别依据 / 处理建议'],riskRows,[])+
+    '<h2>四、按机构与系统来源质量统计</h2>'+
+    '<p>按报告单位（机构）、系统来源（上传类型）与导入文件三个维度分组统计合格率与主要错误类型，用于定位数据质量责任方，支撑对报送机构的定向反馈、培训与考核。</p>'+
+    '<h3>4.1 按报告单位（机构）</h3>'+hqcTable(['报告单位','记录数','通过','警告','错误','合格率','主要错误类型'],orgTableRows,[1,2,3,4,5])+
+    '<h3>4.2 按系统来源</h3>'+hqcTable(['系统来源','记录数','通过','警告','错误','合格率','主要错误类型'],sysTableRows,[1,2,3,4,5])+
+    '<h3>4.3 按导入文件</h3>'+hqcTable(['来源文件','记录数','通过','警告','错误','合格率','主要问题类型'],fileRows,[1,2,3,4,5])+
+    '<h2>五、月度质控评估</h2>'+
+    '<p>按上传月份汇总生成月度质控评估：逐月统计通过率、可导入率、疑似重卡与环比变化，并按统一阈值（≥ '+HQC_THRESHOLD.excellent+'% 优良；'+HQC_THRESHOLD.qualified+'%–'+HQC_THRESHOLD.excellent+'% 合格；＜ '+HQC_THRESHOLD.qualified+'% 未达标）评定当月质量等级，形成可归档、可比对的月度评估序列。</p>'+
+    hqcTable(['月份','记录数','通过率','可导入率','环比','疑似重卡','质量等级','主要问题类型'],monthTableRows,[1,2,3,6])+
+    '<p class="rpt-note">'+monthNote+'</p>'+
+    '<h2>六、综合结论与处置意见</h2>'+
+    '<div class="rpt-conclusion">'+hqcEsc(r.conclusion)+'</div>'+
+    r.actions.map(function(a){return '<p>'+hqcEsc(a)+'</p>'}).join('')+
+    '<div class="rpt-actions">数据边界：本报告仅反映生成时点临时表校验结果；后续修正、上传或新增数据请重新生成报告。报告编号按统计月份递增，签署栏由上报或纸质流转补齐。</div>'+
+    '<div class="rpt-sign"><div>质控人签字：____________</div><div>审核人签字：____________</div><div>日期：____ 年 __ 月 __ 日</div></div>'+
+    '</div>';
+}
+function hqcDocCss(){
+  return [
+  '.hqc-rpt-doc{background:#fff;color:#1f2937;font-family:"Microsoft YaHei",sans-serif;font-size:13px;line-height:1.75;padding:32px 38px;margin:20px auto;max-width:820px;box-shadow:0 4px 18px rgba(15,23,42,.12)}',
+  '.hqc-rpt-doc h1{font-size:22px;text-align:center;margin:0 0 8px;color:#111827;letter-spacing:1px}',
+  '.hqc-rpt-doc .rpt-sub{text-align:center;font-size:12px;color:#64748b;margin-bottom:20px}',
+  '.hqc-rpt-doc .rpt-meta{display:grid;grid-template-columns:repeat(3,1fr);gap:5px 20px;border-top:2px solid #1e3a5f;border-bottom:1px solid #cbd5e1;padding:10px 0;margin-bottom:16px;font-size:12px}',
+  '.hqc-rpt-doc .rpt-meta b{color:#475569;font-weight:600;margin-right:5px}',
+  '.hqc-rpt-doc h2{font-size:15px;color:#1e3a5f;border-left:4px solid #1e3a5f;padding-left:9px;margin:20px 0 9px}',
+  '.hqc-rpt-doc h3{font-size:13px;color:#334155;margin:13px 0 6px}',
+  '.hqc-rpt-doc p{margin:5px 0}',
+  '.hqc-rpt-doc .rpt-hero{display:flex;align-items:center;gap:18px;border:1px solid #dbe3ee;background:#f8fafc;border-radius:6px;padding:12px 18px;margin-bottom:12px}',
+  '.hqc-rpt-doc .rpt-hero .rate{font-size:34px;font-weight:700;line-height:1;color:#0b65c2}',
+  '.hqc-rpt-doc .rpt-hero .level{font-size:14px;font-weight:700;color:#334155}',
+  '.hqc-rpt-doc .rpt-hero .desc{font-size:12px;color:#64748b;margin-top:3px}',
+  '.hqc-rpt-doc .rpt-kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:10px 0 14px}',
+  '.hqc-rpt-doc .rpt-kpi{border:1px solid #dbe3ee;border-radius:5px;padding:8px;text-align:center;background:#fff}',
+  '.hqc-rpt-doc .rpt-kpi b{display:block;font-size:19px;color:#1f2937;line-height:1.35}',
+  '.hqc-rpt-doc .rpt-kpi span{font-size:11px;color:#64748b}',
+  '.hqc-rpt-doc table{width:100%;border-collapse:collapse;font-size:12px;margin:7px 0 13px;table-layout:fixed}',
+  '.hqc-rpt-doc th,.hqc-rpt-doc td{border:1px solid #b8c4d2;padding:5px 7px;word-break:break-all;vertical-align:top}',
+  '.hqc-rpt-doc th{background:#edf2f7;color:#334155;font-weight:700;text-align:left}',
+  '.hqc-rpt-doc td.num,.hqc-rpt-doc th.num{text-align:right;font-variant-numeric:tabular-nums}',
+  '.hqc-rpt-doc .rpt-meter{height:8px;background:#dbeafe;border-radius:4px;overflow:hidden;margin-top:3px}',
+  '.hqc-rpt-doc .rpt-meter i{display:block;height:100%;background:#0b65c2;border-radius:4px}',
+  '.hqc-rpt-doc .rpt-flag{display:inline-block;padding:0 7px;border:1px solid #f0b4b4;border-radius:10px;background:#fff1f1;color:#b91c1c;font-size:11px;font-weight:700}',
+  '.hqc-rpt-doc .st-ok{display:inline-block;padding:0 7px;border:1px solid #b7e1c5;border-radius:10px;background:#f0fdf4;color:#15803d;font-size:11px;font-weight:600}',
+  '.hqc-rpt-doc .st-warn{display:inline-block;padding:0 7px;border:1px solid #f2d48b;border-radius:10px;background:#fefce8;color:#a16207;font-size:11px;font-weight:600}',
+  '.hqc-rpt-doc .st-err{display:inline-block;padding:0 7px;border:1px solid #f0b4b4;border-radius:10px;background:#fff1f1;color:#b91c1c;font-size:11px;font-weight:600}',
+  '.hqc-rpt-doc .rpt-conclusion{border:1px solid #cbd5e1;border-left:4px solid #1e3a5f;background:#f8fafc;padding:9px 13px;margin:8px 0 12px}',
+  '.hqc-rpt-doc .rpt-actions{border-top:1px solid #e2e8f0;margin-top:18px;padding-top:9px;font-size:11.5px;color:#64748b}',
+  '.hqc-rpt-doc .rpt-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:16px;font-size:12px;color:#475569}',
+  '.hqc-rpt-doc .rpt-sign div{border-top:1px solid #94a3b8;padding-top:5px}',
+  '.hqc-rpt-doc .rpt-note{font-size:11px;color:#64748b;line-height:1.6;margin-top:4px}',
+  '@media(max-width:720px){.hqc-rpt-doc{padding:20px 16px;margin:8px}.hqc-rpt-doc .rpt-meta,.hqc-rpt-doc .rpt-kpis,.hqc-rpt-doc .rpt-sign{grid-template-columns:repeat(2,1fr)}}'
+  ].join('\n');
+}
+function hqcPrintCss(){
+  return ['.hqc-rpt-doc{box-shadow:none!important;margin:0!important;padding:0!important;max-width:none!important}',
+  '.hqc-rpt-doc h2{break-after:avoid}.hqc-rpt-doc table,.hqc-rpt-doc .rpt-conclusion{break-inside:avoid}',
+  '@page{size:A4;margin:16mm}'].join('\n');
+}
+function hqcFullHtml(r,forPrint){
+  return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>'+hqcEsc(r.title)+'</title><style>'+
+    'body{font-family:"Microsoft YaHei",sans-serif;color:#1f2937;margin:0;background:#fff;font-size:13px;line-height:1.75}'+
+    hqcDocCss()+'\n'+hqcPrintCss()+
+    (forPrint?'.print-tip{background:#eef4fd;border:1px solid #bcd2f0;color:#2f5fa6;padding:8px 12px;margin:12px 0;font-size:12px}':'')+
+    '</style></head><body>'+
+    (forPrint?'<div class="print-tip">打印 / PDF 导出口径：按 Ctrl+P，目标打印机选择「另存为 PDF」；本提示不会打印。</div>':'')+
+    hqcDocHtml(r)+'</body></html>';
+}
+function hqcEnsureStyle(){
+  if(document.getElementById('hqcReportStyle'))return;
+  var st=document.createElement('style');st.id='hqcReportStyle';
+  st.textContent=[
+  '.hqc-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:210;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:28px 0}',
+  '.hqc-dialog{background:#fff;border-radius:8px;width:940px;max-width:94vw;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2);max-height:calc(100vh - 56px)}',
+  '.hqc-header{padding:14px 20px;border-bottom:1px solid var(--border,#e2e8f0);display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:16px;gap:12px}',
+  '.hqc-header .hqc-sub{font-weight:400;font-size:12px;color:#64748b}',
+  '.hqc-close{cursor:pointer;color:#94a3b8;font-size:20px}.hqc-close:hover{color:#475569}',
+  '.hqc-body{padding:0;overflow:auto;flex:1;background:#f1f5f9}',
+  '.hqc-footer{padding:12px 20px;border-top:1px solid var(--border,#e2e8f0);display:flex;justify-content:flex-end;gap:8px}',
+  '.hqc-rpt-actions-bar{max-width:820px;margin:14px auto -8px;display:flex;justify-content:flex-end}',
+  hqcDocCss()
+  ].join('\n');
+  document.head.appendChild(st);
+}
+/* 入口：基于当前临时表校验结果生成结构化质控报告（预览弹窗） */
+function hisQcReport(){
+  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'});
+  if(!scope.length){toast('临时表当前没有待处理记录，无法生成质控报告','error');return}
+  hqcEnsureStyle();
+  document.querySelectorAll('.hqc-overlay').forEach(function(o){o.remove()});
+  var r=window._hqcReport=hqcReportData();
+  var ov=document.createElement('div');ov.className='hqc-overlay';
+  ov.innerHTML='<div class="hqc-dialog">'+
+    '<div class="hqc-header"><div><span>质控报告预览 · '+hqcEsc(r.no)+'</span><span class="hqc-sub">　固定模板：报告头 / 结果摘要（通过率 + 问题分布）/ 高风险病例标识 / 机构·系统·文件来源质量 / 月度质控评估 / 结论与处置；数值来自当前校验结果</span></div><span class="hqc-close" onclick="hqcReportClose(this)">×</span></div>'+
+    '<div class="hqc-body"><div class="hqc-rpt-actions-bar"><button class="btn btn-ghost btn-xs" onclick="hisQcReport()">重新生成</button></div>'+hqcDocHtml(r)+'</div>'+
+    '<div class="hqc-footer"><button class="btn btn-ghost btn-sm" onclick="hqcReportClose(this)">关闭</button><button class="btn btn-outline btn-sm" onclick="hisQcReportPrint()">打印 / 导出 PDF</button><button class="btn btn-primary btn-sm" onclick="hisQcReportExport()">导出 Word 文档</button></div>'+
+    '</div>';
+  ov.addEventListener('click',function(e){if(e.target===ov)ov.remove()});
+  document.body.appendChild(ov);
+  toast('已生成结构化质控报告：'+r.no);
+}
+function hqcReportClose(btn){var m=btn&&btn.closest?btn.closest('.hqc-overlay'):null;if(m)m.remove()}
+function hisQcReportExport(){
+  var r=window._hqcReport||hqcReportData();
+  var name=r.no+'_病案首页导入结构化质控报告.doc';
+  try{
+    var blob=new Blob(['\ufeff'+hqcFullHtml(r,false)],{type:'application/msword'});
+    var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},200);
+    toast('已导出 Word 文档：'+name);
+  }catch(e){toast('报告导出失败，请重试','error')}
+}
+function hisQcReportPrint(){
+  var r=window._hqcReport||hqcReportData();
+  var w=window.open('','_blank');
+  if(!w){toast('浏览器拦截了打印窗口，请允许弹窗后重试','error');return}
+  try{
+    w.document.open();w.document.write(hqcFullHtml(r,true));w.document.close();
+    setTimeout(function(){try{w.focus();w.print()}catch(e){}},350);
+  }catch(e){toast('打印窗口打开失败，请重试','error')}
+}
 
 function renderCardEntryForm(){const errors=window.editCardErrors||[];const isEdit=!!window.editCardId;const backBar=(window.entryFlowPicked&&!isEdit)?'<div class="entry-back-bar"><button class="btn btn-ghost btn-sm" onclick="backToEntryModeChoice()">← 返回</button><span>单条录入：填写单张报告卡并提交入库</span></div>':'';const errorBlock=errors.length?'<div class="entry-alert" style="background:#fee2e2;border-color:#fca5a5;margin-bottom:14px"><div class="entry-alert-title" style="color:#b91c1c">⚠ 校验错误：'+(isEdit?window.editCardId+' - '+window.editCardData.name:'当前报告卡')+'</div><ol style="margin:8px 0 0 18px;color:#7f1d1d;font-size:13px;line-height:1.8">'+errors.map(e=>'<li><strong style="color:#b91c1c">['+stepName(e.step)+'] '+e.field+'：</strong>'+e.msg+(e.field&&e.field!=='系统校验'?' <a href="javascript:void(0)" onclick="jumpToErrorField('+e.step+',this)" data-field="'+e.field+'" style="color:var(--primary);text-decoration:underline">→ 立即定位</a>':'')+'</li>').join('')+'</ol></div>':'';return backBar+errorBlock+`<div class="entry-alert"><div class="entry-alert-title">⚠ 提示！</div><ol><li>表单界面标题中带红色 <span class="required">*</span> 的提示为必填 / 选项，黄色 <span class="conditional-required">*</span> 为条件触发必填；</li><li>"身份证号码 中"性别、出生年月" 必须任填 / 选其一，二者不能同时为空；</li><li>三个 Tab 标签（发病基本信息、肿瘤报告信息与随访报告信息）必须同时完成填写才允许提交。</li></ol></div><div class="panel entry-form-panel${isEdit?' ocr-entry-panel':''}"><div class="panel-body"><div class="entry-step-tabs" id="cardEntryTabs"><div class="step-tabs-inner"><button class="step-btn active" onclick="goEntryStep(0)"><span class="step-index">1</span><span>发病人口信息</span></button><button class="step-btn" onclick="goEntryStep(1)"><span class="step-index">2</span><span>肿瘤报告信息</span></button><button class="step-btn" onclick="goEntryStep(2)"><span class="step-index">3</span><span>随访报告信息</span></button></div></div>${renderEntryStepOne()}${renderEntryStepTwo()}${renderEntryStepThree()}${isEdit?'<button type="button" class="btn btn-outline ocr-open-btn" onclick="openOcrDialog()" title="上传病案首页或检查报告图片"><span class="ocr-open-icon" aria-hidden="true">🖼</span><span class="ocr-open-label">补充图片素材</span></button>':''}<div class="form-actions"><button class="btn btn-ghost" id="entryPrevBtn" onclick="goEntryStep(entryStep - 1)">上一步</button><button class="btn btn-primary" id="entryNextBtn" onclick="nextEntryStep()">下一步</button><button class="btn btn-primary" id="entrySubmitBtn" style="display:none" onclick="submitEntryForm()">`+(isEdit?'保存修改':'提交')+`</button><button class="btn btn-ghost" onclick="`+(isEdit?'cancelCardEdit()':'resetEntryForm()')+`">`+(isEdit?'取消编辑':'重置')+`</button></div><div class="entry-note"><span class="required">*</span> 必填项。点击“下一步”会先校验当前步骤，通过后再进入下一模块。`+(isEdit?' <span style="margin-left:12px;color:var(--primary);font-weight:600">● 正在编辑：'+window.editCardId+'</span>':'')+`</div></div></div>`}
 function renderEntryStepOne(){return `<section class="entry-section active" id="entry-population" data-step="0"><div class="entry-section-title">发病人口信息</div><div class="form-grid"><div class="form-group"><label>姓名 ${requiredMark()}</label><input placeholder="请输入姓名" data-required="姓名"></div><div class="form-group"><label>身份证号 ${requiredMark()}</label><input placeholder="请输入身份证号" data-required="身份证号"></div><div class="form-group"><label>其他证件</label><select id="otherCertType" onchange="toggleOtherCertInput(this)"><option value="">请选择</option><option value="护照">护照</option><option value="军官证">军官证</option><option value="其他">其他</option></select></div><div class="form-group"><label>性别 ${requiredMark()}</label><select data-required="性别"><option>请选择</option><option>男</option><option>女</option><option>不详</option></select></div><div class="form-group"><label>出生日期 ${requiredMark()}</label><input type="date" data-required="出生日期"></div><div class="form-group"><label>联系电话 ${requiredMark()}</label><input placeholder="请输入联系电话" data-required="联系电话"></div><div class="form-group" id="otherCertInputGroup" style="display:none"><label>其他证件号码</label><input placeholder="请输入其他证件号码" id="otherCertNo"></div><div class="form-group"><label>联系人关系</label><select><option>选择联系人关系</option><option>配偶</option><option>子女</option><option>父母</option><option>其他</option></select></div><div class="form-group"><label>联系人</label><input placeholder="联系人"></div><div class="form-group"><label>联系人电话</label><input placeholder="联系人电话"></div><div class="form-group"><label>民族 ${requiredMark()}</label><select data-required="民族"><option>汉族</option><option>回族</option><option>其他</option></select></div><div class="form-group"><label>婚姻状况 ${requiredMark()}</label><select data-required="婚姻状况"><option>请选择</option><option>未婚</option><option>已婚</option><option>离异</option><option>丧偶</option></select></div><div class="form-group"><label>职业 ${requiredMark()}</label><select data-required="职业"><option>请选择</option><option>农民</option><option>工人</option><option>干部</option><option>退休</option><option>其他</option></select></div><div class="form-group full"><label>工作单位 ${requiredMark()}</label><input placeholder="请输入工作单位" data-required="工作单位"></div><div class="form-group full"><label>户籍地址 ${requiredMark()}</label><div class="cascader-row"><select data-required="户籍省"><option>省</option><option>江西省</option></select><select data-required="户籍市"><option>市</option><option>南昌市</option></select><select data-required="户籍区县"><option>区县</option><option>东湖区</option></select><select><option>乡镇</option><option>董家窑街道</option></select><select><option>村/社区</option><option>民巷社区</option></select></div></div><div class="form-group full"><label>户籍详细地址 ${requiredMark()}</label><input placeholder="请输入详细地址" data-required="户籍详细地址"></div><div class="form-group full"><label>常住地址</label><div class="cascader-row"><select><option>省</option><option>江西省</option></select><select><option>市</option><option>南昌市</option></select><select><option>区县</option><option>东湖区</option></select><select><option>乡镇</option><option>董家窑街道</option></select><select><option>村/社区</option><option>民巷社区</option></select></div></div><div class="form-group full"><label>常驻详细地址</label><input placeholder="请输入常驻详细地址" id="residenceDetail"></div></div></section>`}
@@ -2445,13 +2837,33 @@ function hospitalToggleMergeField(){const field=document.getElementById('hospita
 function hospitalSave(){const code=document.getElementById('hospitalInputCode')?.value.trim();const name=document.getElementById('hospitalInputName')?.value.trim();const order=parseInt(document.getElementById('hospitalInputOrder')?.value)||0;const phone=document.getElementById('hospitalInputPhone')?.value.trim()||'';const address=document.getElementById('hospitalInputAddress')?.value.trim()||'';const level=document.getElementById('hospitalInputLevel')?.value;const type=document.getElementById('hospitalInputType')?.value;const status=document.querySelector('input[name="hospitalStatus"]:checked')?.value||'enabled';const mergeStatus=document.querySelector('input[name="hospitalMergeStatus"]:checked')?.value||'none';const mergeCode=document.getElementById('hospitalInputMergeCode')?.value.trim()||'';const desc=document.getElementById('hospitalInputDesc')?.value.trim()||'';const regionPath=hospitalCascaderState.form.region.map(r=>r.label);if(!code){toast('请先选择隶属区划以生成机构编码','error');return}if(!name){toast('请填写机构名称','error');return}if(!order){toast('请填写排列顺序','error');return}if(!regionPath.length){toast('请选择隶属区划','error');return}if(!level){toast('请选择机构等级','error');return}if(!type){toast('请选择机构类型','error');return}if(mergeStatus==='merged'&&!mergeCode){toast('已撤并状态下必须填写并入编码','error');return}if(type==='登记中心'){const existing=hospitalData.find(h=>h.type==='登记中心'&&h.id!==(hospitalState.editingId||0)&&h.regionPath.length===regionPath.length&&h.regionPath.every((v,i)=>v===regionPath[i]));if(existing){toast('同一行政区划下仅可创建1个登记中心类型机构','error');return}}const isEdit=!!hospitalState.editingId;if(isEdit){const node=hospitalData.find(r=>r.id===hospitalState.editingId);if(node){Object.assign(node,{name,order,phone,address,regionPath,level,type,status,mergeStatus,mergeCode,desc})}}else{const newId=Math.max(0,...hospitalData.map(r=>r.id))+1;hospitalData.push({id:newId,code,name,order,phone,address,regionPath,level,type,status,mergeStatus,mergeCode,desc})}hospitalState.mode='list';hospitalState.editingId=null;renderPage('master-hospital');toast(isEdit?'机构修改成功':'机构新增成功')}
 function hospitalCancel(){hospitalState.mode='list';hospitalState.editingId=null;renderPage('master-hospital')}
 const popAgeGroups=['0岁','1-4岁','5-9岁','10-14岁','15-19岁','20-24岁','25-29岁','30-34岁','35-39岁','40-44岁','45-49岁','50-54岁','55-59岁','60-64岁'];
+/* 人口基数 · 区域人口（2026-11-19 校订为真实口径）
+   来源：江西省第七次全国人口普查公报第一/二/三号（省统计局 2021-05-26，2020 年省/市总量·性别·年龄构成）、
+        2023年江西省常住人口主要数据公报（2023 年末总量/性别/年龄）、
+        江西省2024年国民经济和社会发展统计公报（2024 年末总量 4502.01 万）、
+        2022 年末由 2023 公报「比 2022 年末减少 12.97 万」推出、
+        2026 年取 DKH_DATA 全站事实源（与其他模块同口径）。
+   说明：分年龄 14 组仅覆盖 0-64 岁；0-14/15-59/60-64 组段合计对齐公报实数，
+        组内分布为平滑示意（公报未公布分五岁组明细）；65+ 未采。
+        精度按公报口径（0.01 万=百人级）。 */
 let populationData=[
-{id:1,region:'江西省',year:2026,gender:'男',ages:[42000,168000,210000,230000,245000,260000,255000,248000,240000,232000,225000,218000,195000,168000]},
-{id:2,region:'江西省',year:2026,gender:'女',ages:[39500,160000,200000,220000,235000,250000,248000,242000,236000,228000,222000,216000,198000,182000]},
-{id:3,region:'江西省',year:2025,gender:'男',ages:[41800,167000,208000,228000,243000,258000,253000,246000,238000,230000,223000,216000,193000,166000]},
-{id:4,region:'江西省',year:2025,gender:'女',ages:[39300,159000,199000,219000,234000,249000,247000,241000,235000,227000,221000,215000,197000,181000]},
-{id:5,region:'江西省',year:2024,gender:'男',ages:[41600,166000,206000,226000,241000,256000,251000,244000,236000,228000,221000,214000,191000,164000]},
-{id:6,region:'江西省',year:2024,gender:'女',ages:[39100,158000,198000,218000,233000,248000,246000,240000,234000,226000,220000,214000,196000,180000]}
+{'id':1,'region':'江西省','year':2020,'gender':'男','ages':[768031,1484859,1459258,1408056,1426374,1569012,1711649,1711649,1711649,1711649,1569012,1426374,1426374,1163000]},
+{'id':2,'region':'江西省','year':2020,'gender':'女','ages':[720324,1392626,1368616,1320594,1337775,1471552,1605329,1605330,1605330,1605330,1471552,1337775,1337775,1090760]},
+{'id':3,'region':'江西省','year':2020,'gender':'合计','ages':[],'pop':45188635},
+{'id':4,'region':'江西省','year':2022,'gender':'合计','ages':[],'pop':45279800},
+{'id':5,'region':'江西省','year':2023,'gender':'男','ages':[659426,1274891,1252910,1208948,1455601,1601161,1746721,1746721,1746721,1746721,1601161,1455601,1455601,1229943]},
+{'id':6,'region':'江西省','year':2023,'gender':'女','ages':[616864,1192603,1172041,1130917,1361649,1497814,1633979,1633979,1633979,1633979,1497814,1361649,1361649,1150557]},
+{'id':7,'region':'江西省','year':2023,'gender':'合计','ages':[],'pop':45150100},
+{'id':8,'region':'江西省','year':2024,'gender':'合计','ages':[],'pop':45020100},
+{'id':9,'region':'江西省','year':2026,'gender':'合计','ages':[],'pop':45244000},
+{'id':10,'region':'南昌市','year':2020,'gender':'男','ages':[85656,165601,162746,157036,221310,243441,265573,265572,265572,265572,243441,221310,221310,145052]},
+{'id':11,'region':'南昌市','year':2020,'gender':'女','ages':[77975,150752,148153,142954,201466,221612,241759,241759,241759,241759,221612,201466,201466,132045]},
+{'id':12,'region':'南昌市','year':2020,'gender':'合计','ages':[],'pop':6255007},
+{'id':13,'region':'南昌市','year':2026,'gender':'合计','ages':[],'pop':6570000},
+{'id':14,'region':'赣州市','year':2020,'gender':'男','ages':[160315,309943,304599,293911,283554,311910,340265,340265,340265,340265,311910,283554,283554,211069]},
+{'id':15,'region':'赣州市','year':2020,'gender':'女','ages':[150361,290699,285686,275662,265949,292543,319139,319139,319139,319139,292543,265949,265949,197964]},
+{'id':16,'region':'赣州市','year':2020,'gender':'合计','ages':[],'pop':8970014},
+{'id':17,'region':'赣州市','year':2026,'gender':'合计','ages':[],'pop':8970000}
 ];
 let standardPopData=[
 {id:1,year:2020,ages:[55000,220000,275000,302500,330000,357500,385000,357500,330000,302500,275000,247500,220000,192500]}
@@ -2463,30 +2875,70 @@ let deathPopData=[
 {id:4,region:'江西省',year:2025,gender:'女',ages:[155,370,230,270,370,510,670,900,1250,1590,1950,2540,3570,4610]}
 ];
 let popState={mode:'list',editingId:null,page:1,pageSize:5,filters:{year:'',gender:''},popType:'region',editingStandardId:null,editingDeathId:null};
+/* ========== 标准人口结构模板 ==========
+   功能清单：模板定义 / 权重值配置 / 启用状态配置 / 应用场景配置 / 查询 / 导出（表格或CSV） / 模板应用支持（计算中调用指定模板）。
+   内置「中国2000标准人口」「Segi世界标准人口」两条，与 stats-module.js / analysis.js / annual-report.js
+   原有硬编码口径同值，登记为模板后作为唯一权重来源（各计算方从本注册表取数）。 */
+const STD_TPL_AGES=['0-4','5-9','10-14','15-19','20-24','25-29','30-34','35-39','40-44','45-49','50-54','55-59','60-64','65-69','70-74','75-79','80-84','85+'];
+const STD_TPL_SCENARIOS=['疾病负担评估','流行病学研究'];
+const STD_TPL_CN2000_W=[7015,7523,8491,8559,7598,7559,8212,8870,8120,7302,5911,4578,3388,2657,1948,1328,712,345];
+const STD_TPL_SEGI_W=[12000,10000,9000,9000,8000,8000,6000,6000,6000,6000,5000,4000,4000,3000,2000,1000,500,500];
+let stdPopTplData=[
+{id:'cn',name:'中国2000标准人口（中标率）',scenarios:['疾病负担评估','流行病学研究'],enabled:true,builtin:true,weights:STD_TPL_CN2000_W.slice(),updatedAt:'内置',updatedBy:'系统'},
+{id:'world',name:'Segi世界标准人口（世标率）',scenarios:['疾病负担评估','流行病学研究'],enabled:true,builtin:true,weights:STD_TPL_SEGI_W.slice(),updatedAt:'内置',updatedBy:'系统'}
+];
+let popTplState={mode:'list',editingId:null,filters:{kw:'',scenario:'',status:''}};
+window.StdPopTpl={
+  list(){return stdPopTplData},
+  byId(id){return stdPopTplData.find(t=>t.id===id)||null},
+  name(id){const t=this.byId(id);return t?t.name:''},
+  weights(id){const t=this.byId(id);return t?t.weights.slice():null},
+  /* 供计算点取可选模板：启用 + 应用场景匹配 */
+  optionsFor(scenario){return stdPopTplData.filter(t=>t.enabled&&(!scenario||t.scenarios.indexOf(scenario)>=0))}
+};
 let popCascaderState={filter:{region:[regionData[0]]},form:{region:[]}};
 const currentUserRole='county';
 function getPopFiltered(){const filterPath=popCascaderState.filter.region.map(r=>r.label);const data=popState.popType==='standard'?standardPopData:(popState.popType==='death'?deathPopData:populationData);return data.filter(p=>{if(popState.popType!=='standard'&&filterPath.length>0){if(p.region!==filterPath[filterPath.length-1])return false}if(popState.filters.year&&String(p.year)!==popState.filters.year)return false;if(popState.popType!=='standard'&&popState.filters.gender&&p.gender!==popState.filters.gender)return false;return true})}
-function renderPopulationList(){const filtered=getPopFiltered();const total=filtered.length;const totalPages=Math.max(1,Math.ceil(total/popState.pageSize));if(popState.page>totalPages)popState.page=totalPages;const start=(popState.page-1)*popState.pageSize;const pageRows=filtered.slice(start,start+popState.pageSize);const canEdit=currentUserRole==='county';const editBtn=(id)=>canEdit?'<button class="btn btn-primary btn-xs" onclick="popEdit('+id+')">编辑</button>':'<button class="btn btn-primary btn-xs" disabled title="仅县区级账号可操作">编辑</button>';const delBtn=(id)=>canEdit?'<button class="btn btn-danger btn-xs" onclick="popDelete('+id+')">删除</button>':'<button class="btn btn-danger btn-xs" disabled title="仅县区级账号可操作">删除</button>';
+/* 人口基数管理页签（4 个视图共用一份声明） */
+function renderPopTypeTabs(){return '<div class="pop-type-tabs">'+'<button class="pop-type-tab'+(popState.popType==='region'?' active':'')+'" onclick="popSwitchType(\'region\')">区域人口</button>'+'<button class="pop-type-tab'+(popState.popType==='standard'?' active':'')+'" onclick="popSwitchType(\'standard\')">标准人口</button>'+'<button class="pop-type-tab'+(popState.popType==='death'?' active':'')+'" onclick="popSwitchType(\'death\')">死亡人口</button>'+'<button class="pop-type-tab'+(popState.popType==='analysis'?' active':'')+'" onclick="popSwitchType(\'analysis\')">人口趋势</button>'+'</div>'}
+
+function renderPopulationList(){if(popState.popType==='analysis')return renderPopTrendList();const filtered=getPopFiltered();const total=filtered.length;const totalPages=Math.max(1,Math.ceil(total/popState.pageSize));if(popState.page>totalPages)popState.page=totalPages;const start=(popState.page-1)*popState.pageSize;const pageRows=filtered.slice(start,start+popState.pageSize);const canEdit=currentUserRole==='county';const editBtn=(id)=>canEdit?'<button class="btn btn-primary btn-xs" onclick="popEdit('+id+')">编辑</button>':'<button class="btn btn-primary btn-xs" disabled title="仅县区级账号可操作">编辑</button>';const delBtn=(id)=>canEdit?'<button class="btn btn-danger btn-xs" onclick="popDelete('+id+')">删除</button>':'<button class="btn btn-danger btn-xs" disabled title="仅县区级账号可操作">删除</button>';
 const isStd=popState.popType==='standard';
 let ageHeaders=popAgeGroups.map(a=>'<th>'+a+'</th>').join('');
-const rows=pageRows.map((r,i)=>{const ageCells=r.ages.map(a=>'<td style="text-align:right">'+a.toLocaleString()+'</td>').join('');return '<tr><td>'+(start+i+1)+'</td>'+(isStd?'':'<td>'+r.year+'</td><td>'+r.region+'</td><td>'+(r.gender==='男'?'<span class="badge badge-info">男</span>':'<span class="badge badge-danger">女</span>')+'</td>')+ageCells+'<td>'+editBtn(r.id)+' '+delBtn(r.id)+'</td></tr>'}).join('');
-const tabHtml='<div class="pop-type-tabs">'+
-'<button class="pop-type-tab'+(popState.popType==='region'?' active':'')+'" onclick="popSwitchType(\'region\')">区域人口</button>'+
-'<button class="pop-type-tab'+(popState.popType==='standard'?' active':'')+'" onclick="popSwitchType(\'standard\')">标准人口</button>'+
-'<button class="pop-type-tab'+(popState.popType==='death'?' active':'')+'" onclick="popSwitchType(\'death\')">死亡人口</button>'+
-'</div>';
-return '<div class="page-toolbar"><div class="toolbar-actions"></div></div>'+
-'<div class="panel"><div class="panel-header">'+(isStd?'标准人口列表':(popState.popType==='death'?'死亡人口列表':'区域人口列表'))+'</div><div class="panel-body"><div class="filter-toolbar">'+
+const rows=pageRows.map((r,i)=>{const ageCells=(r.ages&&r.ages.length)?r.ages.map(a=>'<td style="text-align:right">'+a.toLocaleString()+'</td>').join(''):'<td colspan="'+popAgeGroups.length+'" style="text-align:center;color:#94a3b8">仅总人口（未采分年龄）</td>';return '<tr><td>'+(start+i+1)+'</td>'+(isStd?'':'<td>'+r.year+'</td><td>'+r.region+'</td><td>'+(r.gender==='男'?'<span class="badge badge-info">男</span>':(r.gender==='女'?'<span class="badge badge-danger">女</span>':'<span class="badge">'+r.gender+'</span>'))+'</td>')+ageCells+'<td>'+editBtn(r.id)+' '+delBtn(r.id)+'</td></tr>'}).join('');
+const tabHtml=renderPopTypeTabs();
+return '<div class="page-toolbar"><div class="page-toolbar-title" style="display:flex;align-items:center"><span class="icon">\u25cf</span>'+(isStd?'标准人口列表':(popState.popType==='death'?'死亡人口列表':'区域人口列表'))+tabHtml+'</div><div class="toolbar-actions"></div></div>'+
+'<div class="panel"><div class="panel-body"><div class="filter-toolbar">'+
 (isStd?'<div class="form-group"><label>年度</label><select id="popFilterYear" onchange="popFilterChange()"><option value="">全部</option><option'+(popState.filters.year==='2020'?' selected':'')+'>2020</option><option'+(popState.filters.year==='2010'?' selected':'')+'>2010</option><option'+(popState.filters.year==='2000'?' selected':'')+'>2000</option></select></div>':
 '<div class="form-group region-filter"><label>区划筛选</label>'+renderPopCascader('filter','请选择行政区划')+'</div><div class="form-group"><label>年度</label><select id="popFilterYear" onchange="popFilterChange()"><option value="">全部</option><option'+(popState.filters.year==='2026'?' selected':'')+'>2026</option><option'+(popState.filters.year==='2025'?' selected':'')+'>2025</option><option'+(popState.filters.year==='2024'?' selected':'')+'>2024</option><option'+(popState.filters.year==='2023'?' selected':'')+'>2023</option></select></div><div class="form-group"><label>性别</label><select id="popFilterGender" onchange="popFilterChange()"><option value="">全部</option><option'+(popState.filters.gender==='男'?' selected':'')+'>男</option><option'+(popState.filters.gender==='女'?' selected':'')+'>女</option></select></div>')+
 '<div class="filter-actions"><button class="btn btn-ghost btn-sm" onclick="popResetFilter()">重置</button><button class="btn btn-primary btn-sm" onclick="popAdd()" '+(canEdit?'':'disabled')+'>+ 添加</button></div></div>'+
 '<div class="pop-table-scroll"><table class="data-table"><thead><tr><th>序号</th>'+(isStd?'':'<th>年度</th><th>区域</th><th>性别</th>')+ageHeaders+'<th>操作</th></tr></thead><tbody>'+(pageRows.length?rows:'<tr><td colspan="'+(popAgeGroups.length+(isStd?3:6))+'" style="text-align:center;padding:40px;color:#94a3b8">暂无人口数据</td></tr>')+'</tbody></table></div>'+
 '<div class="void-pagination"><span class="void-pagination-info">共 '+total+' 条记录，第 '+popState.page+'/'+totalPages+' 页</span><div class="void-pagination-controls"><button onclick="popGoPage(1)" '+(popState.page===1?'disabled':'')+'>首页</button><button onclick="popGoPage('+(popState.page-1)+')" '+(popState.page===1?'disabled':'')+'>‹</button><input type="text" value="'+popState.page+'" onchange="popGoPage(parseInt(this.value))"><button onclick="popGoPage('+(popState.page+1)+')" '+(popState.page>=totalPages?'disabled':'')+'>›</button><button onclick="popGoPage('+totalPages+')" '+(popState.page>=totalPages?'disabled':'')+'>尾页</button></div></div>'+
+'</div></div>'+(isStd?renderPopTplList():'')}
+
+function getPopTplFiltered(){const f=popTplState.filters;return stdPopTplData.filter(t=>{if(f.kw&&t.name.indexOf(f.kw)<0&&t.id.indexOf(f.kw)<0)return false;if(f.scenario&&t.scenarios.indexOf(f.scenario)<0)return false;if(f.status&&(f.status==='启用')!==t.enabled)return false;return true})}
+function getPopTplRefs(id){if(typeof window.arGetTasks!=='function')return[];try{return window.arGetTasks().filter(t=>t.stdPop===id)}catch(e){return[]}}
+function renderPopTplList(){const rows=getPopTplFiltered();const canEdit=currentUserRole==='county';
+const scenarioOptions=STD_TPL_SCENARIOS.map(s=>'<option value="'+s+'"'+(popTplState.filters.scenario===s?' selected':'')+'>'+s+'</option>').join('');
+const trs=rows.map((t,i)=>{const refs=getPopTplRefs(t.id);return '<tr><td>'+(i+1)+'</td><td>'+t.id+'</td><td>'+t.name+(t.builtin?' <span class="badge badge-info">内置</span>':'')+'</td><td>'+(t.scenarios.join('、')||'—')+'</td><td>'+(t.enabled?'<span class="badge badge-success">启用</span>':'<span class="badge">禁用</span>')+'</td><td>'+t.updatedAt+'</td><td>'+(canEdit?
+'<button class="btn btn-primary btn-xs" onclick="popTplEdit(\''+t.id+'\')">编辑</button> '+
+'<button class="btn btn-ghost btn-xs" onclick="popTplToggle(\''+t.id+'\')">'+(t.enabled?'禁用':'启用')+'</button> '+
+(t.builtin?'<button class="btn btn-danger btn-xs" disabled title="系统内置模板不可删除">删除</button>':'<button class="btn btn-danger btn-xs" onclick="popTplDelete(\''+t.id+'\')">删除</button>'):
+'<button class="btn btn-primary btn-xs" disabled title="仅县区级账号可操作">编辑</button>')+
+' <button class="btn btn-ghost btn-xs" onclick="popTplExport(\''+t.id+'\')">导出</button>'+(refs.length?' <span class="badge badge-warn" title="被 '+refs.length+' 个年报任务引用">引用 '+refs.length+'</span>':'')+'</td></tr>'}).join('');
+return '<div class="panel" style="margin-top:14px"><div class="panel-header">标准人口结构模板</div><div class="panel-body">'+
+'<div class="filter-toolbar">'+
+'<div class="form-group"><label>名称 / 编号</label><input type="text" id="popTplFilterKw" value="'+popTplState.filters.kw+'" placeholder="输入模板名称或编号" onchange="popTplFilterChange()"></div>'+
+'<div class="form-group"><label>应用场景</label><select id="popTplFilterScenario" onchange="popTplFilterChange()"><option value="">全部</option>'+scenarioOptions+'</select></div>'+
+'<div class="form-group"><label>状态</label><select id="popTplFilterStatus" onchange="popTplFilterChange()"><option value="">全部</option><option value="启用"'+(popTplState.filters.status==='启用'?' selected':'')+'>启用</option><option value="禁用"'+(popTplState.filters.status==='禁用'?' selected':'')+'>禁用</option></select></div>'+
+'<div class="filter-actions"><button class="btn btn-ghost btn-sm" onclick="popTplResetFilter()">重置</button><button class="btn btn-ghost btn-sm" onclick="popTplExportFiltered()" '+(rows.length?'':'disabled')+' title="'+(rows.length?'导出当前筛选下的 '+rows.length+' 个模板（CSV）':'当前筛选下无模板可导出')+'">导出筛选结果</button><button class="btn btn-primary btn-sm" onclick="popTplAdd()" '+(canEdit?'':'disabled')+'>+ 添加模板</button></div></div>'+
+'<div class="pop-table-scroll"><table class="data-table"><thead><tr><th>序号</th><th>编号</th><th>模板名称</th><th>应用场景</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>'+(rows.length?trs:'<tr><td colspan="7" style="text-align:center;padding:40px;color:#94a3b8">无匹配模板</td></tr>')+'</tbody></table></div>'+
+'<div style="color:#94a3b8;font-size:12px;margin-top:8px">模板用于标化计算口径；「启用」且场景含「疾病负担评估」的模板会出现在年报编制基准的「标准人口」下拉中。内置模板（中国2000 / Segi世界）不可修改权重与删除，仅可调整启用状态和应用场景。</div>'+
 '</div></div>'}
 function popFilterChange(){popState.filters.year=(document.getElementById('popFilterYear')?.value)||'';if(popState.popType!=='standard'){popState.filters.gender=(document.getElementById('popFilterGender')?.value)||''}popState.page=1;renderPage('master-pop')}
 function popResetFilter(){popState.filters={year:'',gender:''};popCascaderState.filter.region=[regionData[0]];popState.page=1;renderPage('master-pop');toast('筛选条件已重置')}
 function popGoPage(page){const total=getPopFiltered().length;const totalPages=Math.max(1,Math.ceil(total/popState.pageSize));if(isNaN(page)||page<1||page>totalPages)return;popState.page=page;renderPage('master-pop')}
-function popSwitchType(type){popState.popType=type;popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popState.page=1;renderPage('master-pop')}
+function popSwitchType(type){popState.popType=type;popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popState.page=1;popTplState.mode='list';popTplState.editingId=null;renderPage('master-pop')}
 function popAdd(){popState.mode='form';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popCascaderState.form.region=[];renderPage('master-pop')}
 function popEdit(id){popState.mode='form';if(popState.popType==='standard'){popState.editingStandardId=id;popState.editingId=null;popState.editingDeathId=null}else if(popState.popType==='death'){popState.editingDeathId=id;popState.editingId=null;popState.editingStandardId=null}else{popState.editingId=id;popState.editingStandardId=null;popState.editingDeathId=null}renderPage('master-pop')}
 function popDelete(id){const data=popState.popType==='standard'?standardPopData:(popState.popType==='death'?deathPopData:populationData);const item=data.find(r=>r.id===id);if(!item)return;const name=popState.popType==='standard'?(''+item.year+'年标准人口'):(popState.popType==='death'?(''+item.year+'年'+item.region+item.gender+'死亡人口'):(''+item.year+'年'+item.region+item.gender+'人口'));const modal=document.createElement('div');modal.className='news-confirm-modal';modal.innerHTML='<div class="news-confirm-box"><div class="news-confirm-title">确认删除</div><div class="news-confirm-body">确定要删除「<strong>'+name+'</strong>」记录吗？<br>删除后数据无法恢复。</div><div class="news-confirm-actions"><button class="btn btn-ghost" onclick="this.closest(\'.news-confirm-modal\').remove()">取消</button><button class="btn btn-danger" onclick="popConfirmDelete('+id+')">确认删除</button></div></div>';document.body.appendChild(modal);modal.addEventListener('click',e=>{if(e.target===modal)modal.remove()})}
@@ -2524,10 +2976,201 @@ popAgeGroups.map((g,i)=>'<div class="pop-age-row"><label>'+g+'</label><input typ
 '</div></div></div><div class="pop-chart-preview" id="popChartPreview"><div class="pop-chart-title">'+(isDeath?'死亡人口分布':'人口分布')+'对比预览</div><div id="popChartBars"></div></div></div>'+
 '<div class="address-form-group"><label>描述说明</label><textarea id="popInputDesc" placeholder="填写备注信息">'+(editing?(editing.desc||''):'')+'</textarea></div>'+
 '</div></div></div>'}
+/* ========== 人口趋势（人口基数管理 · 第 4 个页签）==========
+   三件事各一段：① 按地区看人口结构 ② 按时间看人口变化 ③ 查各级行政区人口总数。
+   口径：结构与趋势取 populationData；各级总数取 DKH_DATA；年龄组只到 60-64 岁；缺数显示「—」，不估算。
+   人口数据是跳年的：分年龄结构只有普查/抽样年才有，非普查年可能只有总人口。 */
+let popTrendState={year:0};
+function ptNum(v){return v==null?'—':Number(v).toLocaleString('zh-CN')}
+function ptN(v,d){return v==null?'—':Number(v).toFixed(d==null?1:d)}
+function ptPct(v){return v==null?'—':Number(v).toFixed(1)+'%'}
+function ptCsv(rows){return rows.map(function(r){return r.map(function(c){return '"'+String(c==null?'':c).replace(/"/g,'""')+'"'}).join(',')}).join('\r\n')}
+function popTrendRegion(){const p=popCascaderState.filter.region;return p.length?p[p.length-1].label:'江西省'}
+function popTrendPickYear(v){popTrendState.year=parseInt(v)||0;renderPage('master-pop')}
+function popTrendYears(region){const recs=populationData.filter(function(r){return r.region===region});
+const ys=[];recs.forEach(function(r){if(ys.indexOf(r.year)<0)ys.push(r.year)});
+return ys.sort(function(a,b){return a-b}).map(function(y){
+const mr=recs.filter(function(r){return r.year===y&&r.gender==='男'})[0];
+const fr=recs.filter(function(r){return r.year===y&&r.gender==='女'})[0];
+const m=(mr&&mr.ages)||[],f=(fr&&fr.ages)||[];
+let M=0,F=0;m.forEach(function(v){M+=v||0});f.forEach(function(v){F+=v||0});
+const hasAge=(m.length>0||f.length>0);
+const popRec=(recs.filter(function(r){return r.year===y&&r.pop!=null})[0]||{}).pop;
+const total=popRec!=null?popRec:(M+F);
+const sum=function(arr,a,b){let s=0;for(let k=a;k<=b;k++)s+=(arr[k]||0);return s};
+const child=sum(m,0,3)+sum(f,0,3),e60=sum(m,13,13)+sum(f,13,13);
+return{year:y,m:m,f:f,total:total,hasAge:hasAge,
+childPct:(hasAge&&total>0)?child/total*100:null,
+e60Pct:(hasAge&&total>0)?e60/total*100:null}})}
+function popTrendLine(ys){if(ys.length<2)return '';
+const W=340,H=150,PL=42,PR=12,PT=12,PB=24,iw=W-PL-PR,ih=H-PT-PB;
+const vals=ys.map(function(x){return x.total/10000});
+let mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals);
+if(mn===mx){mn-=1;mx+=1}
+const pad=(mx-mn)*0.15;mn=Math.max(0,mn-pad);mx=mx+pad;
+const y0=ys[0].year,ySpan=(ys[ys.length-1].year-y0)||1;
+const X=function(i){return PL+iw*(ys[i].year-y0)/ySpan};
+const Y=function(v){return PT+ih*(1-(v-mn)/(mx-mn))};
+let g='';
+for(let t=0;t<=2;t++){const v=mn+(mx-mn)*t/2,y=Y(v);
+g+='<line x1="'+PL+'" y1="'+y.toFixed(1)+'" x2="'+(PL+iw)+'" y2="'+y.toFixed(1)+'" stroke="#e8edf3"/>';
+g+='<text x="'+(PL-5)+'" y="'+(y+3.5).toFixed(1)+'" font-size="9" fill="#94a3b8" text-anchor="end">'+v.toFixed(0)+'</text>'}
+g+='<line x1="'+PL+'" y1="'+PT+'" x2="'+PL+'" y2="'+(PT+ih)+'" stroke="#cbd5e1" stroke-width="1"/>';
+g+='<line x1="'+PL+'" y1="'+(PT+ih)+'" x2="'+(PL+iw)+'" y2="'+(PT+ih)+'" stroke="#cbd5e1" stroke-width="1"/>';
+ys.forEach(function(x,i){
+g+='<text x="'+X(i).toFixed(1)+'" y="'+(PT+ih+15)+'" font-size="10" fill="#64748b" text-anchor="middle">'+x.year+'</text>'});
+const pts=vals.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)});
+g+='<polyline points="'+pts.join(' ')+'" fill="none" stroke="#2f6feb" stroke-width="2"/>';
+vals.forEach(function(v,i){
+g+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(v).toFixed(1)+'" r="2.8" fill="#2f6feb"/>'+
+'<text x="'+X(i).toFixed(1)+'" y="'+(Y(v)-6).toFixed(1)+'" font-size="9" fill="#2f6feb" text-anchor="middle">'+v.toFixed(1)+'</text>'})
+return '<svg class="pt-svg" viewBox="0 0 '+W+' '+H+'">'+g+'</svg>'}
+function popTrendGoEntry(){popState.popType='region';popState.mode='form';popState.editingId=null;
+popState.editingStandardId=null;popState.editingDeathId=null;
+popCascaderState.form.region=popCascaderState.filter.region.slice();renderPage('master-pop')}
+function renderPopTrendStructure(cur,region){
+if(!cur)return '<div class="pt-sec"><div class="pt-sec-h">人口结构 · '+region+'</div>'+
+'<div class="pt-empty">未录入分年龄人口数据。'+
+'<button class="btn btn-primary btn-sm" style="margin-left:10px" onclick="popTrendGoEntry()">去录入</button></div></div>';
+if(!cur.hasAge)return '<div class="pt-sec"><div class="pt-sec-h">人口结构 · '+region+' · '+cur.year+' 年</div>'+
+'<div class="pt-kv"><span>总人口 <b>'+(cur.total/10000).toFixed(2)+'</b> 万人</span></div>'+
+'<div class="pt-empty">该年度只有总人口，无分年龄结构。</div></div>';
+const mx=Math.max.apply(null,cur.m.concat(cur.f).concat([1]));
+const pyr=popAgeGroups.map(function(g,i){
+const m=cur.m[i]||0,f=cur.f[i]||0,pct=cur.total>0?(m+f)/cur.total*100:null;
+return '<div class="pt-pyr-row">'+
+'<div class="pt-pyr-side male"><span class="pt-pyr-val">'+ptNum(m)+'</span><div class="pt-pyr-track"><div class="pt-pyr-bar m" style="width:'+((m/mx)*100).toFixed(1)+'%" title="男 '+ptNum(m)+' 人"></div></div></div>'+
+'<div class="pt-pyr-label"><div>'+g+'</div><div class="pt-pyr-pct">'+(pct==null?'—':pct.toFixed(1)+'%')+'</div></div>'+
+'<div class="pt-pyr-side female"><div class="pt-pyr-track"><div class="pt-pyr-bar f" style="width:'+((f/mx)*100).toFixed(1)+'%" title="女 '+ptNum(f)+' 人"></div></div><span class="pt-pyr-val">'+ptNum(f)+'</span></div>'+
+'</div>'}).join('');
+return '<div class="pt-sec"><div class="pt-sec-h">人口结构 · '+region+' · '+cur.year+' 年</div>'+
+'<div class="pt-kv">'+
+'<span>总人口 <b>'+(cur.total/10000).toFixed(2)+'</b> 万人</span>'+
+'<span>少儿 0-14 岁 <b>'+ptPct(cur.childPct)+'</b></span>'+
+'<span>60 岁及以上 <b>'+ptPct(cur.e60Pct)+'</b>（仅 60-64 组）</span>'+
+'</div>'+
+'<div class="pt-pyramid">'+pyr+'</div></div>'}
+function renderPopTrendTrend(ys,region){
+if(!ys.length)return '<div class="pt-sec"><div class="pt-sec-h">人口变化趋势 · '+region+'</div>'+
+'<div class="pt-empty">暂无年度数据。</div></div>';
+return '<div class="pt-sec"><div class="pt-sec-h">人口变化趋势 · '+region+'（共 '+ys.length+' 个年度，万人）</div>'+
+popTrendLine(ys)+'</div>'}
+function popTrendRegionRows(){
+const D=(typeof window.DKH_DATA!=='undefined'&&window.DKH_DATA)?window.DKH_DATA:null;
+const sel=popTrendRegion();
+const cityPop=function(name){if(!D||!D.base)return null;const h=D.base.filter(function(x){return x.name===name})[0];return h?h.pop:null};
+const countyPop=function(city,cn){let adcode='';if(D&&D.base){const h=D.base.filter(function(x){return x.name===city.label})[0];if(h)adcode=h.adcode}if(adcode&&D&&D.county){const cty=D.county[adcode];if(cty&&cty.counties){const h=cty.counties.filter(function(x){return x.n===cn.label})[0];if(h)return h.pop}}return null};
+const countyRows=function(city){return (city.children||[]).map(function(cn){return {l:'县',n:cn.label,p:countyPop(city,cn)}})};
+const rows=[];
+/* 省：全量（省+市+县） */
+if(sel===regionData[0].label){
+if(D)rows.push({l:'省',n:sel,p:D.prov.pop});
+if(D&&D.base)D.base.forEach(function(c){rows.push({l:'市',n:c.name,p:c.pop})});
+regionData[0].children.forEach(function(city){Array.prototype.push.apply(rows,countyRows(city))});
+return rows}
+/* 市：该市+下辖区县 */
+const city=(regionData[0].children||[]).filter(function(c){return c.label===sel})[0];
+if(city){rows.push({l:'市',n:city.label,p:cityPop(city.label)});
+Array.prototype.push.apply(rows,countyRows(city));
+return rows}
+/* 县/街道/社区：归并到所属县行 */
+let hit=null;
+(regionData[0].children||[]).forEach(function(city){if(hit)return;(city.children||[]).forEach(function(cn){if(hit)return;
+const inCounty=cn.label===sel||((cn.children||[]).some(function(st){return st.label===sel||((st.children||[]).some(function(q){return q.label===sel}))}));
+if(inCounty)hit={city:city,cn:cn}})});
+if(hit)rows.push({l:'县',n:hit.cn.label,p:countyPop(hit.city,hit.cn)});
+else rows.push({l:'县',n:sel,p:null});
+return rows}
+function renderPopTrendRegionTable(){
+const rows=popTrendRegionRows();
+const trs=rows.map(function(r){
+return '<tr><td>'+r.l+'</td><td>'+r.n+'</td>'+
+'<td style="text-align:right">'+(r.p==null?'—':Number(r.p).toFixed(1))+'</td></tr>'}).join('');
+return '<div class="pt-sec"><div class="pt-sec-h">行政区划人口总数（万人）</div>'+
+'<div class="pt-scroll"><table class="data-table"><thead><tr>'+
+'<th>层级</th><th>区划名称</th><th style="text-align:right">常住人口</th>'+
+'</tr></thead><tbody>'+trs+'</tbody></table></div></div>'}
+function renderPopTrendList(){
+const region=popTrendRegion();
+const ys=popTrendYears(region);
+let year=parseInt(popTrendState.year)||0;
+const allYears=ys.map(function(x){return x.year});
+const ageYears=ys.filter(function(x){return x.hasAge}).map(function(x){return x.year});
+if(allYears.indexOf(year)<0)year=ageYears.length?ageYears[ageYears.length-1]:(allYears.length?allYears[allYears.length-1]:0);
+const cur=ys.filter(function(x){return x.year===year})[0]||null;
+const years=allYears.slice().reverse();
+const head='<div class="page-toolbar"><div class="page-toolbar-title" style="display:flex;align-items:center"><span class="icon">\u25cf</span>人口趋势'+renderPopTypeTabs()+'</div><div class="toolbar-actions"></div></div>';
+const bar='<div class="panel"><div class="panel-body"><div class="filter-toolbar">'+
+'<div class="form-group region-filter"><label>行政区划</label>'+renderPopCascader('filter','请选择行政区划')+'</div>'+
+'<div class="form-group"><label>年度</label><select onchange="popTrendPickYear(this.value)">'+
+(years.length?years.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>'}).join(''):'<option value="">无</option>')+
+'</select></div>'+
+'<div class="filter-actions">'+
+'<button class="btn btn-primary btn-sm" onclick="renderPage(\'master-pop\')">应用</button>'+
+'<button class="btn btn-outline btn-sm" onclick="popTrendExport()">导出 CSV</button></div></div>'+
+'<div class="pt-row2">'+renderPopTrendStructure(cur,region)+renderPopTrendTrend(ys,region)+'</div>'+
+renderPopTrendRegionTable()+
+'</div></div>';
+return head+bar}
+function popTrendExport(){
+const region=popTrendRegion(),ys=popTrendYears(region);
+if(!ys.length){toast('当前区划无人口记录，无可导出','error');return}
+const rows=[];
+rows.push(['人口趋势 · '+region,'导出时间 '+new Date().toLocaleString('zh-CN')]);
+rows.push([]);
+rows.push(['年度','总人口（人）','男（人）','女（人）','少儿0-14占比%','60-64占比%','65+占比%']);
+ys.forEach(function(x){
+let M=0,F=0;x.m.forEach(function(v){M+=v||0});x.f.forEach(function(v){F+=v||0});
+rows.push([x.year,x.total,x.hasAge?M:'—',x.hasAge?F:'—',x.childPct==null?'—':x.childPct.toFixed(2),x.e60Pct==null?'—':x.e60Pct.toFixed(2),'—（未采集）'])});
+rows.push([]);
+rows.push(['行政区划人口总数','单位：万人']);
+rows.push(['层级','区划名称','常住人口（万人）']);
+popTrendRegionRows().forEach(function(r){rows.push([r.l,r.n,r.p==null?'—':Number(r.p).toFixed(1)])});
+popTplDownloadTextFile('人口趋势_'+region+'.csv',ptCsv(rows));
+toast('已导出「'+region+'」人口趋势 CSV')}
 function updatePopChart(){const isStd=popState.popType==='standard';const maleValues=popAgeGroups.map((g,i)=>{const el=document.getElementById('popAgeM_'+i);return parseInt(el?.value)||0});const femaleValues=popAgeGroups.map((g,i)=>{const el=document.getElementById('popAgeF_'+i);return parseInt(el?.value)||0});const max=Math.max(...maleValues,...femaleValues,1);let html='';popAgeGroups.forEach((g,i)=>{const mv=maleValues[i];const fv=femaleValues[i];const mw=max>0?Math.round(mv/max*100):0;const fw=max>0?Math.round(fv/max*100):0;html+='<div class="pop-chart-row"><span class="pop-chart-label">'+g+'</span><div class="pop-chart-bar-wrap"><div class="pop-chart-bar male" style="width:'+mw+'%"></div><div class="pop-chart-bar female" style="width:'+fw+'%"></div></div><span class="pop-chart-value">♂'+mv.toLocaleString()+' ♀'+fv.toLocaleString()+'</span></div>'});const chartBars=document.getElementById('popChartBars');if(chartBars)chartBars.innerHTML=html}
 function popSave(){const isStd=popState.popType==='standard';const isDeath=popState.popType==='death';const year=parseInt(document.getElementById('popInputYear')?.value)||0;if(!year){toast('请选择年度','error');return}
 if(isStd){const ages=popAgeGroups.map((_,i)=>parseInt(document.getElementById('popAgeM_'+i)?.value)||0);if(ages.every(v=>v===0)){toast('请至少填写一个年龄组的数据','error');return}if(popState.editingStandardId){const item=standardPopData.find(r=>r.id===popState.editingStandardId);if(item){item.year=year;item.ages=ages}toast('标准人口修改成功')}else{const newId=Math.max(0,...standardPopData.map(r=>r.id))+1;standardPopData.push({id:newId,year,ages});toast('标准人口新增成功')}}else{const regionPath=popCascaderState.form.region.map(r=>r.label);const region=regionPath.length?regionPath[regionPath.length-1]:'';if(!region){toast('请选择隶属区划','error');return}const data=isDeath?deathPopData:populationData;const editingId=isDeath?popState.editingDeathId:popState.editingId;const maleAges=popAgeGroups.map((_,i)=>parseInt(document.getElementById('popAgeM_'+i)?.value)||0);const femaleAges=popAgeGroups.map((_,i)=>parseInt(document.getElementById('popAgeF_'+i)?.value)||0);if(maleAges.every(v=>v===0)&&femaleAges.every(v=>v===0)){toast('请至少填写一个年龄组的数据','error');return}let savedCount=0;if(editingId){const editingItem=data.find(r=>r.id===editingId);if(editingItem){if(editingItem.gender==='男'){editingItem.ages=maleAges}else{editingItem.ages=femaleAges}editingItem.region=region;editingItem.year=year}toast((isDeath?'死亡人口':'区域人口')+'修改成功')}else{if(!maleAges.every(v=>v===0)){const exMale=data.find(p=>p.region===region&&p.year===year&&p.gender==='男');if(!exMale){const newId=Math.max(0,...data.map(r=>r.id))+1;data.push({id:newId,region,year,gender:'男',ages:maleAges});savedCount++}}if(!femaleAges.every(v=>v===0)){const exFemale=data.find(p=>p.region===region&&p.year===year&&p.gender==='女');if(!exFemale){const newId=Math.max(0,...data.map(r=>r.id))+1;data.push({id:newId,region,year,gender:'女',ages:femaleAges});savedCount++}}toast(savedCount>0?(isDeath?'死亡人口':'区域人口')+'新增成功':'该区划该年度数据已存在，未重复添加')}}popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;renderPage('master-pop')}
 function popCancel(){popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;renderPage('master-pop')}
+/* ---------- 标准人口结构模板：表单与操作 ---------- */
+function renderPopTplForm(){const editing=popTplState.editingId?stdPopTplData.find(t=>t.id===popTplState.editingId):null;if(popTplState.editingId&&!editing){popTplState.mode='list';popTplState.editingId=null;return renderPopTplList()}const canEditW=!(editing&&editing.builtin);
+return '<div class="page-toolbar"><div class="toolbar-actions"><button class="btn btn-ghost btn-sm" onclick="popTplCancel()">取消</button><button class="btn btn-primary btn-sm" onclick="popTplSave()">保存</button></div></div>'+
+'<div class="panel"><div class="panel-header">'+(editing?'编辑标准人口结构模板'+(editing.builtin?'（内置模板，仅可调整启用状态与应用场景）':''):'新增标准人口结构模板')+'</div><div class="panel-body"><div class="address-form-page">'+
+'<div class="pop-form-grid"><div class="address-form-group"><label>模板名称 <span class="required">*</span></label><input type="text" id="popTplName" value="'+(editing?editing.name:'')+'" placeholder="如：江西2020五普结构" '+(canEditW?'':'disabled title="内置模板名称不可修改"')+'></div>'+
+'<div class="address-form-group"><label>启用状态</label><select id="popTplEnabled"><option value="1"'+(!editing||editing.enabled?' selected':'')+'>启用</option><option value="0"'+(editing&&!editing.enabled?' selected':'')+'>禁用</option></select></div></div>'+
+'<div class="address-form-group"><label>应用场景 <span class="required">*</span>（决定哪些计算可选到该模板）</label><div>'+STD_TPL_SCENARIOS.map((s,si)=>'<label style="display:inline-flex;align-items:center;margin-right:18px;cursor:pointer"><input type="checkbox" id="popTplScn_'+si+'" onchange="popTplUpdateSum()" '+(editing&&editing.scenarios.indexOf(s)>=0?'checked':'')+'> '+s+'</label>').join('')+'</div></div>'+
+'<div class="address-form-group"><label>各年龄组权重 <span class="required">*</span>（填写人口数或比例均可，保存时自动归一化为合计 100000）</label></div>'+
+'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px 24px">'+
+STD_TPL_AGES.map((g,i)=>'<div class="pop-age-row" style="display:flex;gap:8px;align-items:center"><label style="min-width:64px">'+g+'岁</label><input type="number" id="popTplW_'+i+'" placeholder="0" value="'+(editing?editing.weights[i]:'')+'" '+(canEditW?'oninput="popTplUpdateSum()"':'disabled')+'>').join('')+'</div>'+
+'</div>'+
+'<div class="address-form-group"><label>权重合计（实时校验）</label><div id="popTplSum" style="font-weight:600">—</div></div>'+
+'</div></div></div>'}
+function popTplSumVal(){const raw=STD_TPL_AGES.map((_,i)=>parseFloat(document.getElementById('popTplW_'+i)?.value)||0);const total=raw.reduce((a,b)=>a+b,0);return{raw,total}}
+function popTplUpdateSum(){const el=document.getElementById('popTplSum');if(!el)return;const s=popTplSumVal();const builtin=popTplState.editingId?(stdPopTplData.find(t=>t.id===popTplState.editingId)||{}).builtin:false;
+if(builtin){el.textContent='内置模板权重合计 '+s.total.toLocaleString()+'（不可修改）';el.style.color='#64748b';return}
+if(s.total<=0){el.textContent='未填写（需至少一个年龄组权重大于 0）';el.style.color='#dc2626'}else{el.textContent=s.total.toLocaleString()+' → 保存时按比例归一化为 100000';el.style.color='#16a34a'}}
+function popTplFilterChange(){popTplState.filters.kw=(document.getElementById('popTplFilterKw')?.value)||'';popTplState.filters.scenario=(document.getElementById('popTplFilterScenario')?.value)||'';popTplState.filters.status=(document.getElementById('popTplFilterStatus')?.value)||'';renderPage('master-pop')}
+function popTplResetFilter(){popTplState.filters={kw:'',scenario:'',status:''};renderPage('master-pop')}
+function popTplAdd(){if(currentUserRole!=='county'){toast('仅县区级账号可操作','error');return}popTplState.mode='form';popTplState.editingId=null;renderPage('master-pop')}
+function popTplEdit(id){if(currentUserRole!=='county'){toast('仅县区级账号可操作','error');return}popTplState.mode='form';popTplState.editingId=id;renderPage('master-pop')}
+function popTplCancel(){popTplState.mode='list';popTplState.editingId=null;renderPage('master-pop')}
+function popTplSave(){const editing=popTplState.editingId?stdPopTplData.find(t=>t.id===popTplState.editingId):null;const builtin=!!(editing&&editing.builtin);
+const name=(document.getElementById('popTplName')?.value||'').trim();const enabled=document.getElementById('popTplEnabled')?.value==='1';
+const scenarios=STD_TPL_SCENARIOS.filter((s,si)=>document.getElementById('popTplScn_'+si)?.checked);
+if(!scenarios.length){toast('请至少选择一个应用场景','error');return}
+if(!builtin){if(!name){toast('请填写模板名称','error');return}if(stdPopTplData.some(t=>t.name===name&&(!editing||t.id!==editing.id))){toast('模板名称已存在','error');return}const s=popTplSumVal();if(s.total<=0){toast('请至少填写一个大于 0 的年龄组权重','error');return}}
+const now=new Date();const pad=n=>String(n).padStart(2,'0');const nowStr=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(now.getDate());
+if(editing){if(!builtin){editing.name=name;const s=popTplSumVal();const weights=s.raw.map(v=>Math.round(v/s.total*100000));const diff=100000-weights.reduce((a,b)=>a+b,0);if(diff!==0){const maxIdx=weights.indexOf(Math.max.apply(null,weights));weights[maxIdx]+=diff}editing.weights=weights}editing.scenarios=scenarios;editing.enabled=enabled;editing.updatedAt=nowStr;editing.updatedBy=((document.getElementById('currentUserName')?.textContent||'').replace(/（[^）]*）|\([^)]*\)/g,'').trim())||'系统管理员';toast('模板修改成功')}
+else{const s=popTplSumVal();const weights=s.raw.map(v=>Math.round(v/s.total*100000));const diff=100000-weights.reduce((a,b)=>a+b,0);if(diff!==0){const maxIdx=weights.indexOf(Math.max.apply(null,weights));weights[maxIdx]+=diff}const newId='spt-'+now.getTime();stdPopTplData.push({id:newId,name,scenarios,enabled,weights,updatedAt:nowStr,updatedBy:'系统管理员'});toast('模板新增成功')}
+popTplState.mode='list';popTplState.editingId=null;renderPage('master-pop')}
+function popTplToggle(id){const t=stdPopTplData.find(x=>x.id===id);if(!t)return;if(currentUserRole!=='county'){toast('仅县区级账号可操作','error');return}t.enabled=!t.enabled;const refs=getPopTplRefs(id);if(!t.enabled&&refs.length){toast('模板已禁用；仍被 '+refs.length+' 个年报任务引用，已建任务的口径与结果不受影响','info')}else{toast(t.enabled?'模板已启用，计算点可选':'模板已禁用，计算点不再可选')}renderPage('master-pop')}
+function popTplDelete(id){if(currentUserRole!=='county'){toast('仅县区级账号可操作','error');return}const t=stdPopTplData.find(x=>x.id===id);if(!t)return;if(t.builtin){toast('系统内置模板不可删除','error');return}const refs=getPopTplRefs(id);if(refs.length){toast('该模板正被 '+refs.length+' 个年报任务引用（如「'+refs[0].title+'」），不可删除','error');return}
+const modal=document.createElement('div');modal.className='news-confirm-modal';modal.innerHTML='<div class="news-confirm-box"><div class="news-confirm-title">确认删除</div><div class="news-confirm-body">确定要删除「<strong>'+t.name+'</strong>」模板吗？删除后无法恢复。</div><div class="news-confirm-actions"><button class="btn btn-ghost" onclick="this.closest(\'.news-confirm-modal\').remove()">取消</button><button class="btn btn-danger" onclick="popTplConfirmDelete(\''+id+'\')">确认删除</button></div></div>';document.body.appendChild(modal);modal.addEventListener('click',e=>{if(e.target===modal)modal.remove()})}
+function popTplConfirmDelete(id){stdPopTplData=stdPopTplData.filter(t=>t.id!==id);document.querySelectorAll('.news-confirm-modal').forEach(m=>m.remove());renderPage('master-pop');toast('模板已删除')}
+function popTplCsv(rows){const header=['模板编号','模板名称','应用场景','启用状态','更新时间'].concat(STD_TPL_AGES.map(a=>a+'岁权重'));const lines=rows.map(t=>[t.id,t.name,t.scenarios.join('、'),t.enabled?'启用':'禁用',t.updatedAt].concat(t.weights));return [header].concat(lines).map(r=>r.map(c=>'"'+String(c==null?'':c).replace(/"/g,'""')+'"').join(',')).join('\r\n')}
+function popTplDownloadTextFile(name,content){const blob=new Blob(['\ufeff'+content],{type:'text/csv;charset=utf-8'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},200)}
+function popTplExport(id){const t=stdPopTplData.find(x=>x.id===id);if(!t){toast('未找到该模板','error');return}popTplDownloadTextFile('标准人口结构模板_'+t.id+'.csv',popTplCsv([t]));toast('已导出「'+t.name+'」')}
+function popTplExportFiltered(){const rows=getPopTplFiltered();if(!rows.length){toast('当前筛选下无模板可导出','error');return}popTplDownloadTextFile('标准人口结构模板_筛选结果_'+rows.length+'条.csv',popTplCsv(rows));toast('已导出当前筛选的 '+rows.length+' 个模板')}
 /* ========== 数据分析模块 ========== */
 const analysisFineAgeGroups=['0岁','1~4岁','5~9岁','10~14岁','15~19岁','20~24岁','25~29岁','30~34岁','35~39岁','40~44岁','45~49岁','50~54岁','55~59岁','60~64岁','65~69岁','70~74岁','75~79岁','80~84岁','85岁及以上'];
 const analysisSites=['C00-14 口腔','C15 食管','C16 胃','C18 结肠','C20 直肠','C22 肝','C25 胰','C33-34 肺','C50 乳房','C53 宫颈','C61 前列腺','C73 甲状腺','C81-96 淋巴/白血病'];
@@ -2933,7 +3576,8 @@ let roleState={mode:'list',editingId:null,permRoleId:null,filters:{keyword:'',st
 const roleMenuTree=[
   {group:'病例上报',icon:'●',children:[{id:'collection-entry',label:'报告卡登记'},{id:'datamgmt-card',label:'报告卡查询'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-batch',label:'批量登记'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
 /* 原「数据查重」分组已拆分：报卡查重并入「病例上报」；两个参数页并入「系统管理」 */
-{group:'随访结局管理',icon:'●',children:[{id:'followup',label:'随访信息上传'},{id:'followup-plan',label:'随访计划'},{id:'death-info',label:'死亡信息列表'}]},
+{group:'随访结局管理',icon:'●',children:[{id:'followup',label:'随访信息上传'},{id:'followup-plan',label:'随访计划'}]},
+{group:'死亡信息管理',icon:'●',children:[{id:'death-info',label:'死亡信息列表'},{id:'link-analysis-v2',label:'对照分析（V2）'},{id:'death-consistency',label:'一致性核验日志'}]},
 {group:'统计报表',icon:'●',children:[{id:'analysis-burden',label:'流行病学分析'},{id:'analysis-progress',label:'报卡工作量'},{id:'analysis-quality',label:'报卡质量监测'},{id:'analysis-cross',label:'交叉统计'},{id:'report-files',label:'报表文件库'}]},
 {group:'审核质控',icon:'●',children:[{id:'quality-todo',label:'待办工作台'},{id:'quality-rules',label:'质控规则'},{id:'quality-log',label:'质控审计日志'}]},
 {group:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},
@@ -2954,7 +3598,7 @@ const rows=pageRows.map((r,i)=>'<tr>'+
 '<td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r.desc||'')+'">'+(r.desc||'-')+'</td>'+
 '<td><button class="btn btn-primary btn-xs" onclick="roleEdit('+r.id+')">编辑</button> <button class="btn btn-outline btn-xs" onclick="rolePermConfig('+r.id+')">权限配置</button> <button class="btn btn-danger btn-xs" onclick="roleDelete('+r.id+')">删除</button></td>'+
 '</tr>').join('');
-return '<div class="page-toolbar"><div class="toolbar-actions"><button class="btn btn-primary btn-sm" onclick="roleAdd()">+ 添加角色</button></div></div>'+
+return '<div class="page-toolbar"><div class="toolbar-actions"><button class="btn btn-primary btn-sm" onclick="roleAdd()">+ 添加角色</button><button class="btn btn-outline btn-sm" onclick="navigateTo(\'system-role-change-log\')">权限变更记录</button><button class="btn btn-outline btn-sm" onclick="navigateTo(\'system-role-ext-config\')">权限扩展配置</button></div></div>'+
 '<div class="panel"><div class="panel-header">角色列表</div><div class="panel-body">'+
 '<div class="filter-toolbar">'+
 '<div class="form-group search-group"><label>检索内容</label><input type="text" id="roleKeyword" placeholder="角色名称 / 编码" value="'+roleState.filters.keyword+'" oninput="autoQuery(roleQuery)"></div>'+
@@ -3136,9 +3780,9 @@ return '<div class="page-toolbar"><div class="toolbar-actions"><button class="bt
 function followupBatchUpdateCount(){const c=document.querySelectorAll('.batch-followup-check:checked').length;const el=document.getElementById('batchCount');if(el)el.textContent=c}
 function followupBatchExecute(){const c=document.querySelectorAll('.batch-followup-check:checked').length;if(c===0){toast('请至少选择一条记录','error');return}showConfirm('批量随访确认','确定要对选中的 '+c+' 条记录执行批量随访吗？',()=>{toast('批量随访已执行，共生成 '+c+' 条随访记录')})}
 
-function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():renderPopulationList());else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-overview'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-overview'?'overview':id==='sp-config'?'config':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
+function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-overview'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-overview'?'overview':id==='sp-config'?'config':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
 function updateTime(){document.getElementById('currentTime').textContent=new Date().toLocaleString('zh-CN')}
-function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('mf-record|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('cq-case|')===0||_h.indexOf('pq-case|')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h==='qc-issues'||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
+function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('cq-case|')===0||_h.indexOf('pq-case|')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('rcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('tq-case|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-issues'||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
 setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initApp);
 </script>
 <script src="modules.js"></script>
@@ -3152,8 +3796,17 @@ setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initAp
 <script src="report-card-detail.js?v=20261016b"></script>
 <script src="report-card-detail-tabs.js"></script>
 <script src="followup-module.js?v=20260910b"></script>
-<script src="followup-death.js?v=20260729f"></script>
-<script src="death-module.js?v=20260729l"></script>
+<script src="followup-death.js?v=20261117a"></script>
+<script src="death-module.js?v=20261130b"></script>
+<!-- 死亡统计报表与分析报告：必须紧跟 death-module.js（它读 window.deathStatsSource）。
+     人口分母取 window.DKH_DATA，但该数据源在本文件更靠后的 decision-kpi-data.js 加载，
+     故 death-stats.js 内部对 DKH_DATA 为惰性读取（渲染时才取），不依赖加载顺序。
+     挂载为「死亡信息列表」工具栏的 view='report'。 -->
+<script src="death-stats.js?v=20261130i"></script>
+<script src="link-analysis-v2.js?v=20261120y"></script>
+<script src="followup-analysis.js?v=20261117c"></script>
+<script src="postop-followup.js?v=20261117c"></script>
+<script src="postop-config.js?v=20261117c"></script>
 <script>
 /* Task-oriented analysis workspaces. Kept separate from the legacy prototype so other modules retain their behavior. */
 const legacyRenderPage = renderPage;
@@ -3535,7 +4188,10 @@ if (false && analysisMenu) analysisMenu.children = analysisWorkspaceNav.map(func
   };
 })();
 </script>
-<script src="analysis.js?v=20261028a"></script>
+<script src="analysis.js?v=20261123a"></script>
+<!-- 数据中心 ▸ 统计指标管理 / 漏报率分析（2026-11-24 新增） -->
+<script src="analysis-indicator.js?v=20261124a"></script>
+<script src="analysis-missed-rate.js?v=20261124a"></script>
 <script src="stats-module.js?v=20260729b"></script>
 <script src="national-report.js?v=20261012f"></script>
 <script>
@@ -3552,11 +4208,11 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
 </script>
   <script src="portrait-transfers.js?v=20261030"></script>
   <script src="portrait-cost.js?v=20261106-report2"></script>
-  <script src="specialty-portrait.js?v=20261106-report2"></script>
+  <script src="specialty-portrait.js?v=20261128-survfix"></script>
   <script src="monitor-module.js?v=20260829b"></script>
 <script src="monitor2-module.js?v=20261022"></script>
 <script src="warning-module.js?v=20261024b"></script>
-<script src="capability-module.js?v=20260910d"></script>
+<script src="capability-module.js?v=20261118y-detailui"></script>
 <script src="model-module.js?v=20261013b"></script>
   <script src="annual-report-stages.js?v=20261010-noprog"></script>
   <script src="annual-report.js?v=20261010-noprog"></script>
@@ -3577,28 +4233,34 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="qc-l4.js?v=20260928qc"></script>
   <script src="qc-l5.js?v=20260928qc"></script>
   <script src="qc-performance.js?v=20261028a"></script>
-  <!-- MDT 多学科诊疗质控：数据层 + 渲染层（一页两指标：讨论率 + 结论执行率）
-       数据层独立于 qc-data.js 主脊，接真实 EMR 会诊模块时只替换 qc-mdt-data.js。 -->
+  <!-- MDT 多学科诊疗质控（2026-11-26 合并版）：唯一菜单入口「MDT指标统计」，
+       页内三页签——指标统计（本文件，数据层 qc-mdt-data.js）/ 待办处理 / 质控报表
+       （window.MDTC，数据/规则在 qc-mdt-workflow.js，渲染层 mdt-qc.js 在文件尾部加载）。 -->
   <script src="qc-mdt-data.js?v=20261026b"></script>
-  <script src="qc-mdt.js?v=20261026c"></script>
+  <script src="qc-mdt.js?v=20261126a"></script>
+  <!-- MDT申请/结论事务质控：唯一workflow数据层（localStorage），渲染层见文件尾部 mdt-qc.js。
+       2026-11-26 起不再依赖服务端（原 mdt-api.js / /api/mdt/* 已下线）。 -->
+  <script src="qc-mdt-workflow.js?v=20261113c"></script>
   <script src="qc-issues.js?v=20261026a"></script>
   <script src="quality-control.js?v=20261012a"></script>
   <script src="data-sharing-module.js?v=20261111f"></script>
   <!-- 2026-11-12 肿瘤病案首页质控：单页 4 页签工作台 + 隐藏详情页（mrqc-workbench / mrqc-case|<采集ID>），
        对照 4 张信息表 / 30 个功能点小实现。数据层内置，接真实病案系统时整体替换本文件。 -->
-  <script src="medical-record-qc.js?v=20261112r"></script>
+  <script src="medical-record-qc.js?v=20261120r"></script>
   <!-- 确诊病例质控：单页 4 页签 + 隐藏详情页（cq-workbench / cq-case|<id>）。
        数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 接口时只替换 diagnosis-qc-data.js。 -->
   <script src="diagnosis-qc-data.js?v=20261112f"></script>
-  <script src="diagnosis-qc.js?v=20261112f"></script>
-  <!-- 病理信息质控：单页 3 页签 + 隐藏详情页（pq-workbench / pq-case|<id>）。
-       数据层独立于 qc-data.js 主脊，接真实病理系统时只替换 pathology-qc-data.js。 -->
-  <script src="pathology-qc-data.js?v=20261112d"></script>
-  <script src="pathology-qc.js?v=20261112d"></script>
+  <script src="diagnosis-qc.js?v=20261113b"></script>
+  <!-- 报告卡病理质控：单页 3 页签 + 隐藏详情页（pq-workbench / pq-case|<报告卡编号>）。
+       与报告卡管理联动，脚本与联动层统一放在 body 末尾（见文件尾部）。 -->
   <!-- 专病病程质控：单页 3 页签 + 隐藏详情页（dcq-workbench / dcq-case|<id>）。
        数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 病程模块时只替换 course-qc-data.js。 -->
   <script src="course-qc-data.js?v=20261112a"></script>
   <script src="course-qc.js?v=20261112a"></script>
+  <!-- 人群纳管与分组质控：单页 3 页签 + 隐藏详情页（pg-workbench / pg-case|<kind>|<id>）。
+       数据层独立于 qc-data.js 主脊，接真实筛查/主数据系统时只替换 population-group-qc-data.js。 -->
+  <script src="population-group-qc-data.js?v=20261113a"></script>
+  <script src="population-group-qc.js?v=20261113a"></script>
   <script>
   /* ===== 质控管理：三大入口（六大绩效质控 / 质控规则配置 / 整改问题）=====
    * 页面实现：qc-performance.js / quality-control.js / qc-issues.js；
@@ -3613,7 +4275,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
      * 目的是旧链接/旧面包屑不 404；不再出现在侧栏。 */
     var MODS = [
       { key: 'qcPerformance', label: '六大绩效质控' },
-      { key: 'qcMdtPage', label: 'MDT质控' },
+      { key: 'qcMdtPage', label: 'MDT指标统计' },
       { key: 'qcIssues', label: '整改问题' },
       { key: 'qcL1', label: '诊疗质控（旧）' },
       { key: 'qcL2', label: '编码质控（旧）' },
@@ -3654,6 +4316,10 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
       'qc-loop-plan': 'qc-issues', 'qc-loop-tasks': 'qc-issues',
       'qc-loop-sampling': 'qc-issues', 'qc-loop-analysis': 'qc-issues',
       'qc-g-rules': 'qc-rules', 'qc-g-audit': 'qc-rules',
+      /* 2026-11-26 MDT 合并：旧菜单 id qc-tnm / mdt-qc（原独立工作台入口）→ qc-mdt
+         （MDT指标统计，页内三页签已承载申请/结论闭环质控）；qc-mdt 指标页保留不重名。 */
+      'qc-tnm': 'qc-mdt',
+      'mdt-qc': 'qc-mdt',
       /* MDT：qc-mdt 本身就是菜单页，不进 LEGACY_MAP（进了会被重定向到自己）。
          旧菜单页 id（qc-mdt-overview / -missing / -quality / -rules / -ind01 / -ind02）
          由 qc-mdt.js 的 PAGEMAP 兜底到唯一菜单页；
@@ -3671,7 +4337,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
       'qc-pf-nq05': '分子病理检测率', 'qc-pf-nq06': '淋巴结清扫规范率',
       'qc-pf-detail': '被质控数据明细', 'qc-pf-case': '病例质控详情',
       'qc-rules': '质控规则配置', 'qc-issues': '整改问题',
-      'qc-mdt': 'MDT质控',
+      'qc-mdt': 'MDT指标统计',
       'qc-mdt-detail': '被质控数据', 'qc-mdt-case': '病例详情'
     };
     /* 隐藏页（不占菜单）的面包屑：被质控数据明细 / 病例质控详情挂在来源指标页下。
@@ -3800,9 +4466,6 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
        该页原先依赖 cockpit-module.js 导出的 CKData，删除后 cockpit 数据层仍保留，
        供其它模块（如决策视图）复用。 -->
   
-  <!-- 融合方案最外层渲染适配：原两套页面保留，数据与原预警模块同源。 -->
-  <script src="monitor-core.js?v=20261026a"></script>
-  <script src="monitor-fusion.js?v=20261026b"></script>
 
   <!-- 区域树对外暴露：regionData 在上面是用 const 声明的全局词法绑定，不是 window 属性，
        凡按 window.regionData 取树的组件（qc-ui.js 的级联选择器）都会取到 undefined。
@@ -3818,9 +4481,82 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   </script>
   <script src="warning-v2-catalog.js?v=20261030"></script>
   <script src="warning-v2-model.js?v=20261030"></script>
-  <script src="warning-v2.js?v=20261030"></script>
+  <script src="warning-v2.js?v=20261118b"></script>
+  <!-- 模型智能预警：单页 3 页签（特征数据/模型资产/预警执行）+ 2 组二级导航；
+       数据层独立（jx.mw.*.v1），模型驱动的 AI 风险预警闭环，与规则中心（规则驱动）错位互补。 -->
+  <script src="wv2-model-data.js?v=20261113a"></script>
+  <script src="wv2-model.js?v=20261113a"></script>
   <script src="ocr-assist.js?v=20261106h"></script>
 <script src="integration-management.js"></script>
+  <!-- 报告卡病理质控联动层：列表「病理质控」列 / 详情「病理质控结果」section / 问题回写。
+       必须放在所有 cardCells / cardListDetail / renderPage 包装之后（最外层）。 -->
+  <script src="pathology-qc-data.js?v=20261113b"></script>
+  <script src="pathology-qc.js?v=20261113b"></script>
+  <script src="card-pathology-qc-link.js?v=20261113b"></script>
+  <!-- 远程会诊质控：从「发起远程会诊」开始，主视图=会诊台账（照登记系统的台账页：
+       会诊名称 / 患者姓名 / 会诊时间筛选 + 新建 + 分页），第二页签=质控待处置队列，
+       第三页签=统计与报表；详情=会诊质控处置单 rcq-case|<会诊ID>（申请 / 专家反馈 / 归档三段）。
+       数据层独立于 qc-data.js 主脊，接真实远程会诊/专家反馈/归档系统时只替换
+       remote-consult-qc-data.js。 -->
+  <script src="remote-consult-qc-data.js?v=20261117h"></script>
+  <script src="remote-consult-qc.js?v=20261117i"></script>
+  <!-- 全域数据质控与绩效监测：单页 3 页签（质控指标定义库 / 机构质控绩效快照 /
+       质控预警与报告生成），对照 3 张信息表 / 24 个功能点小实现（qc-monitor.js）。 -->
+  <script src="qc-monitor.js?v=20261127d"></script>
+  <!-- TNM分期质控：单页 3 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
+       数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。 -->
+  <script src="tnm-qc-data.js?v=20261113a"></script>
+  <script src="tnm-qc.js?v=20261113b"></script>
+  <!-- MDT质控（2026-11-26 架构重构）：纯前端工作台，直连 qc-mdt-workflow.js，
+       详情页 mdt-qc-case|<kind>|<id> 走 hash 深链；与 tq-/rcq- 同构，无服务端依赖。
+       必须放在 tq/rcq 之后加载，作为最外层 renderPage 包装接住自己的路由。 -->
+  <!-- MDT质控工作台（2026-11-26 并入「MDT指标统计」页签）：纯前端模块，直连
+       qc-mdt-workflow.js，病例详情 mdt-qc-case|<kind>|<id> 走 hash 深链；与 tq-/rcq- 同构。
+       必须放在 qc-mdt.js 之后加载（宿主页 render 引用 window.MDTC）。 -->
+  <script src="mdt-qc.js?v=20261126d"></script>
+  <script src="capability-warning-data.js?v=20261118c-profile"></script>
+  <script src="capability-warning.js?v=20261118b"></script>
+  <!-- 权限扩展：权限变更记录 + 权限扩展配置两个页面（配置驱动 CRUD）。
+       置于最后加载，作为最外层 renderPage 包装，避免被后续模块覆盖。 -->
+  <script src="permission-ext.js?v=20261116a"></script>
+  <!-- 临床数据存档：健康云原始数据存档（字段映射/脱敏/版本/查询/导出），报告卡管理下二级菜单 -->
+  <script src="clinical-archive-module.js?v=20261117a"></script>
+  <script src="capability-assessment.js?v=20261118f-final"></script>
+  <!-- 发病监测工作台（肿瘤发病监测）：React + antd + echarts 工程，
+       通过 iframe 载入 tumor-monitor/dist/index.html。本脚本只做路由包装与外壳统一，
+       置于最后加载以接住整条 renderPage 包装链。 -->
+  <script src="tumor-monitor.js?v=20261118j"></script>
+  <!-- 死亡监测工作台（肿瘤死亡监测）：与上一条同架构，iframe 载入
+       death-monitor/dist/index.html。同样置于最后加载以接住整条 renderPage 包装链；
+       与发病版页面 id / holder / 存储键互不冲突，两者可并存。 -->
+  <script src="death-monitor.js?v=20261118i"></script>
+  <!-- 发病登记审核流程：React + antd + echarts 工程，通过 iframe 载入
+       audit-workflow/dist/index.html。4 个页面（工作台/追溯台/效能分析/配置中心）
+       共用同一 iframe 与 store，切换不重建文档以保留上下文。
+       菜单项由本脚本注入到「质控管理 ▸ 发病登记审核」（幂等），置于最后加载。 -->
+  <script src="audit-workflow.js?v=20261119b"></script>
+  <!-- 死亡信息管理 ▸ 一致性核验日志（死亡—发病一致性核验日志产品方案）：
+       原生模块，IIFE + 包装 window.renderPage + 宿主类渲染。
+       单页 3 视图：一致性核验工作台 / 冲突分析 / 核验配置；菜单项脚本幂等注入，
+       此处同时写入 menuData 与 roleMenuTree 以对齐角色权限树。置于最后加载以接住包装链。 -->
+  <script src="death-consistency-log.js?v=20261124w"></script>
+  <!-- 错卡池（2026-11-26）：登记质控与多源对账共用的唯一病例数据源。
+       只收报告卡列表中「警告 / 错误」的卡（干净卡不进本模块），
+       必须先于两个业务模块加载：它们 buildSeed 时读 window.QC_POOL.badCards()。 -->
+  <script src="qc-badcard-pool.js?v=20261127b"></script>
+  <!-- 登记质控（结构 1:1 复刻 death-consistency-log.js，仅替换业务字段）：
+       单页 3 视图（审核流程工作台 / 审核效率分析 / 规则与权限配置），
+       12 列清单、审核弹窗、A4 报告、两级展开统计表、配置 3 页签。
+       入口为「质控管理 ▸ 登记质控」（二级菜单，脚本幂等注入）。自包含数据层。
+       置于最后加载以接住 renderPage 包装链。 -->
+  <script src="registration-qc.js?v=20261128p"></script>
+  <!-- 质控管理 ▸ 多源数据对账（14 项功能点，2026-11-24）：与「一致性核验日志」同构。
+       单页 3 视图：对账日志工作台 / 冲突分析 / 对账配置。
+       2026-11-26 起不再占独立菜单项——由 reg-qc-hub.js 合成「登记质控与数据对账」的页签。 -->
+  <script src="multi-source-recon-log.js?v=20261127g"></script>
+  <!-- 合并外壳（2026-11-26）：把「登记质控」与「多源数据对账」合成一个入口 / 一条页签栏 / 一份权限。
+       必须最后加载：它要改写前两个模块注入的菜单项，并接管 registration-qc 与 multi-source-recon 两条路由。 -->
+  <script src="reg-qc-hub.js?v=20261128b"></script>
 </body>
 </html>
 

@@ -1,8 +1,8 @@
 /* ============================================================================
- * pathology-qc.js — 病理信息质控 · 渲染层（window.PQ）
+ * pathology-qc.js — 报告卡病理质控 · 渲染层（window.PQ）
  *
  * 单页 3 页签：病理核心信息 / 病理附件索引 / 病理质控规则配置
- * 隐藏详情页：pq-case|<病理报告号>（菜单不占位）
+ * 隐藏详情页：pq-case|<报告卡编号>（菜单不占位）
  *
  * 23 个功能点入口：
  *   页签① 核心信息 A1 接收 / A2 补分子标志物 / A3 WHO 编码校验 / A4 质量评分(详情) /
@@ -132,7 +132,7 @@
     }).join('') + '</div>';
   }
   function head(sub) {
-    return U.head('病理信息质控', sub, '', false,
+    return U.head('报告卡病理质控', sub, '', false,
       '<button class="btn btn-ghost btn-sm" data-qc="pq:reset">重置演示数据</button>');
   }
   function qcBadge(s) {
@@ -179,18 +179,18 @@
     ], 6);
 
     var acts = '<div class="pq-bar"><div class="acts">' +
-      '<button class="btn btn-primary btn-sm" data-qc="pq:receive">接收病理核心诊断信息</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="pq:receive">从报告卡接收</button>' +
       '<button class="btn btn-outline btn-sm" data-qc="pq:check">批量校验（必填+WHO+逻辑）</button>' +
-      '<button class="btn btn-ghost btn-sm" data-qc="pq:export:wait">导出待质控病理数据</button>' +
+      '<button class="btn btn-ghost btn-sm" data-qc="pq:export:wait">导出待质控报告卡</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="pq:export:badhisto">导出非标准术语清单</button>' +
-      '</div><span class="pq-hint">共 ' + s.reports + ' 份病理报告 · 完整性合格阈值 ' + s.threshold + '% · 当前脱敏策略：' + E(s.maskMode) + '</span></div>';
+      '</div><span class="pq-hint">共 ' + s.reports + ' 张报告卡 · 完整性合格阈值 ' + s.threshold + '% · 当前脱敏策略：' + E(s.maskMode) + '</span></div>';
 
     var f = ST.filter;
     var filter = filterBar([
-      { key: 'source', label: '数据来源', type: 'select', value: f.source, options: ['全部', '病理科系统', '电子病历', '手工录入'] },
+      { key: 'source', label: '数据来源', type: 'select', value: f.source, options: ['全部', '报告卡'] },
       { key: 'qc', label: '质控状态', type: 'select', value: f.qc, options: ['全部'].concat(D.QC_STATES) },
       { key: 'histo', label: '组织学编码', type: 'select', value: f.histo, options: ['全部', '有效', '无效'] },
-      { key: 'kw', label: '关键字', type: 'text', value: f.kw, ph: '病理报告号 / 患者ID / 姓名 / 编码' }
+      { key: 'kw', label: '关键字', type: 'text', value: f.kw, ph: '报告卡编号 / 患者ID / 姓名 / 编码' }
     ], 'rep');
 
     var list = filteredReports(), pg = U.slice(list, ST.page.rep, PER);
@@ -202,7 +202,8 @@
         U.link('状态', 'pq:state:' + r.id);
       return { cells: [
         { h: '<code>' + E(r.id) + '</code>', cls: 'txt' },
-        { h: E(r.patientId) + '<br><span style="color:#94a3b8;font-size:11px">' + E(maskedName(r.patientName)) + '</span>', cls: 'txt' },
+        { h: E(maskedName(r.patientName)) + '<br><span style="color:#94a3b8;font-size:11px">' + E(D.maskValue(r.patientId, D.effectiveMaskMode())) + '</span>', cls: 'txt' },
+        { h: E((r.cardContext || {}).site || '—') + '<br><span style="color:#94a3b8;font-size:11px">' + E((r.cardContext || {}).icd10 || '') + '</span>', cls: 'txt' },
         { h: histoCell(r), cls: 'txt' },
         { h: E(r.diff || '—'), cls: 'txt' },
         { h: marginCell(r), cls: 'center' },
@@ -216,8 +217,8 @@
       ], cls: r.qcState === '待质控' && r.score < 70 ? 'abn-row' : '' };
     });
     var table = U.table(
-      ['病理报告号', '患者ID', '组织学类型(WHO)', '分化程度', '切缘状态', '手术方式', '#转移/总数', '分子标志物', '#质量评分', '质控状态', '#版本', '操作'],
-      rows, { compact: true, fit: true, empty: '没有符合条件的病理报告' });
+      ['报告卡编号', '患者(脱敏)', '发病部位/ICD10', '组织学类型(WHO)', '分化程度', '切缘状态', '手术方式', '#转移/总数', '分子标志物', '#质量评分', '质控状态', '#版本', '操作'],
+      rows, { compact: true, fit: true, empty: '没有符合条件的报告卡' });
 
     /* 切缘逻辑矛盾清单（A7） */
     var conflicts = D.reports().filter(function (r) { return !D.validateMarginLogic(r).ok; });
@@ -231,7 +232,7 @@
       ] };
     });
     var conflictCard = U.card('切缘状态与手术方式逻辑一致性校验（A7）',
-      U.table(['病理报告号', '患者', '切缘状态', '手术方式', '潜在矛盾', '建议', '操作'], conflictRows,
+      U.table(['报告卡编号', '患者', '切缘状态', '手术方式', '潜在矛盾', '建议', '操作'], conflictRows,
         { compact: true, fit: true, empty: '暂无逻辑矛盾项' }) + U.note('检查切缘状态（阴性/阳性）与手术记录中的切除范围是否匹配，发现矛盾项提示核对。'));
 
     return '<div class="pq-page">' + head('病理核心诊断信息台账 · 质控任务的基础输入') + tabs() + kpi + acts + filter +
@@ -262,7 +263,7 @@
 
     var f = ST.attFilter;
     var filter = filterBar([
-      { key: 'reportId', label: '病理报告号', type: 'select', value: f.reportId, options: ['全部'].concat(D.reports().map(function (r) { return r.id; })) },
+      { key: 'reportId', label: '报告卡编号', type: 'select', value: f.reportId, options: ['全部'].concat(D.reports().map(function (r) { return r.id; })) },
       { key: 'type', label: '附件类型', type: 'select', value: f.type, options: ['全部'].concat(D.ATT_TYPES.map(function (t) { return [t.id, t.name]; })) },
       { key: 'status', label: 'URL 状态', type: 'select', value: f.status, options: ['全部', '有效', '失效'] }
     ], 'att');
@@ -290,7 +291,7 @@
       ], cls: a.status === '失效' ? 'abn-row' : '' };
     });
     var table = U.table(
-      ['附件ID', '病理报告号', '附件类型', 'URL', '状态', '#关联时间', '#校验时间', '校验结果', '操作'],
+      ['附件ID', '报告卡编号', '附件类型', 'URL', '状态', '#关联时间', '#校验时间', '校验结果', '操作'],
       rows, { compact: true, fit: true, empty: '没有符合条件的附件链接' });
 
     /* 附件缺失预警清单（B5） */
@@ -298,14 +299,14 @@
     var mrows = mpg.rows.map(function (m) {
       return { cells: [
         { h: '<code>' + E(m.reportId) + '</code>', cls: 'txt' },
-        { h: E(m.patientId) + '（' + E(maskedName(m.patientName)) + '）', cls: 'txt' },
+        { h: E(maskedName(m.patientName)) + '<br><span style="color:#94a3b8;font-size:11px">' + E(D.maskValue(m.patientId, D.effectiveMaskMode())) + '</span>', cls: 'txt' },
         { h: '<span style="color:#b42335">' + E(m.missing.join('、')) + '</span>', cls: 'txt' },
         { h: m.badCount ? U.badge(m.badCount + ' 条失效', 'danger') : '—', cls: 'center' },
         { h: U.link('去补传', 'pq:att:add:report') + ' ' + U.link('查看全部附件', 'pq:attachments:' + m.reportId), cls: 'act' }
       ] };
     });
     var missCard = U.card('附件缺失预警清单（B5）',
-      U.table(['病理报告号', '患者', '缺失的关键附件', '失效链接', '操作'], mrows,
+      U.table(['报告卡编号', '患者', '缺失的关键附件', '失效链接', '操作'], mrows,
         { compact: true, fit: true, empty: '全部报告关键附件齐全' }) + U.note('列出缺少病理报告原文、显微图像、染色图谱的病理报告，提示补充佐证材料。')) +
       U.pager(miss.length, ST.page.miss, PER, 'pqmiss');
 
@@ -406,14 +407,15 @@
     var atts = D.attachments(r.id);
 
     var acts = '<button class="btn btn-ghost btn-sm" data-qc="pq:back">← 返回核心信息台账</button>' +
+      '<button class="btn btn-outline btn-sm" data-qc="pq:card:detail:' + r.id + '">在报告卡详情中查看</button>' +
       '<button class="btn btn-primary btn-sm" data-qc="pq:markers:' + r.id + '">补录分子标志物</button>' +
       '<button class="btn btn-outline btn-sm" data-qc="pq:fixfield:' + r.id + '">修正主数据（升版本）</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="pq:detail:export:' + r.id + '">导出质控报告</button>';
-    var hd = U.head('病理核心信息详情', r.id + ' · ' + maskedName(r.patientName) + ' · ' + r.hospital, '', false,
+    var hd = U.head('报告卡病理质控详情', r.id + ' · ' + maskedName(r.patientName) + ' · ' + r.hospital, '', false,
       '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' + acts + '</div>');
 
     var base = U.card('病理核心诊断信息（A5 · 查询某病例的全部病理核心信息）', U.kv([
-      ['病理报告号', '<code>' + E(r.id) + '</code>'], ['患者ID', E(r.patientId)], ['患者姓名（脱敏）', E(maskedName(r.patientName))],
+      ['报告卡编号', '<code>' + E(r.id) + '</code>'], ['病理报告号(派生)', E(r.reportNo)], ['患者ID', E(r.patientId)], ['患者姓名（脱敏）', E(maskedName(r.patientName))],
       ['肿瘤组织学类型', histoCell(r)], ['WHO 标准名称/编码', hv.ok ? E(hv.name || hv.code || '—') : '<span style="color:#b42335">' + E(hv.reason) + '</span>'],
       ['分化程度', E(r.diff || '—')], ['切缘状态', marginCell(r)], ['手术方式', E(r.surgery || '—')],
       ['淋巴结转移数', r.lnp == null ? '—' : r.lnp], ['淋巴结总数', r.lnt == null ? '—' : r.lnt],
@@ -478,10 +480,10 @@
   function modal(title, body, footer) { U.modal(title, body, footer || ''); }
 
   function receiveModal() {
-    modal('接收病理核心诊断信息（A1）',
-      '<div class="pq-form">' + formRow('数据来源', sel('pqf-src', ['病理科系统', '电子病历', '手工录入'], '病理科系统')) +
+    modal('从报告卡列表接收病理核心诊断信息（A1）',
+      '<div class="pq-form">' + formRow('数据来源', sel('pqf-src', ['报告卡列表', 'HIS', '电子病历'], '报告卡列表')) +
       formRow('本次接收条数', '<input type="number" id="pqf-cnt" value="3" min="1" max="10">') +
-      '<div class="pq-hint">模拟从病理科信息系统或电子病历系统批量获取病理核心诊断数据（病理报告号、组织学类型、分化程度、切缘状态、淋巴结转移数、脉管/神经侵犯、免疫组化、分子标志物、报告医院/医师、签发时间），接收后自动纳入质控并重跑校验。</div></div>',
+      '<div class="pq-hint">从「报告卡管理」的列表批量接收尚未完成病理质控的卡片（报告卡编号、患者、部位/病理类型、ICD10、报告单位/医师/日期），并关联病理扩展字段（组织学 WHO 编码、分化程度、切缘、淋巴结、免疫组化、分子标志物），接收后自动纳入质控并重跑校验。质控结果会回写到报告卡列表与详情页。</div></div>',
       '<button class="btn btn-primary btn-sm" data-qc="pq:receive:do">确认接收</button>');
   }
   function markersModal(r) {
@@ -513,7 +515,7 @@
     var t = D.ATT_TYPES.filter(function (x) { return x.id === type; })[0];
     var opts = D.reports().map(function (r) { return [r.id, r.id + '（' + maskedName(r.patientName) + '）']; });
     modal('关联' + t.name + 'URL（' + (type === 'report' ? 'B1' : type === 'micro' ? 'B2' : 'B3') + '）',
-      '<div class="pq-form">' + formRow('病理报告', sel('pqf-att-report', opts, D.reports()[0] ? D.reports()[0].id : '')) +
+      '<div class="pq-form">' + formRow('报告卡', sel('pqf-att-report', opts, D.reports()[0] ? D.reports()[0].id : '')) +
       formRow(t.name + ' URL', '<input type="text" id="pqf-att-url" placeholder="' + (type === 'report' ? 'https://path.example.cn/report/xxx.pdf' : 'https://path.example.cn/images/xxx.png') + '">') +
       '<div class="pq-hint">接收并存储 PDF / HTML / 图像链接，确保可追溯原始诊断内容。系统自动校验 URL 格式与可访问性，失效链接会标记并提示重新上传。</div></div>',
       '<button class="btn btn-primary btn-sm" data-qc="pq:att:add:do:' + type + '">确认关联</button>');
@@ -522,7 +524,7 @@
     var t = D.ATT_TYPES.filter(function (x) { return x.id === a.type; })[0] || { name: a.type };
     var v = D.validateUrl(a.url);
     modal('附件详情 · ' + a.id, U.kv([
-      ['附件ID', '<code>' + E(a.id) + '</code>'], ['病理报告号', '<code>' + E(a.reportId) + '</code>'],
+      ['附件ID', '<code>' + E(a.id) + '</code>'], ['报告卡编号', '<code>' + E(a.reportId) + '</code>'],
       ['附件类型', E(t.name)], ['URL', '<a href="' + E(a.url) + '" target="_blank" rel="noopener" style="color:#244765">' + E(a.url) + '</a>'],
       ['状态', attStatusBadge(a.status)], ['校验结果', E(a.checkReason || (v.ok ? '可访问' : v.reason))],
       ['关联时间', E(a.linkedAt)], ['校验时间', E(a.checkedAt || '—')], ['操作人', E(a.operator)]
@@ -601,20 +603,20 @@
   /* ==================== 导出 ==================== */
   function exportWait() {
     var list = D.reports().filter(function (r) { return r.qcState === '待质控'; });
-    D.exportCsv('待质控病理数据', ['病理报告号', '患者ID', '患者姓名', '组织学类型', '分化程度', '切缘状态', '手术方式', '转移数', '总数', '脉管侵犯', '神经侵犯', '免疫组化', '分子标志物', '报告医院', '报告医师', '签发时间', '质量评分', '质控状态', '版本', '数据来源'],
-      list.map(function (r) { return [r.id, r.patientId, r.patientName, r.histo, r.diff, r.margin, r.surgery, r.lnp, r.lnt, r.vascular, r.neural, r.ihc, r.markers.join('/'), r.hospital, r.doctor, r.signAt, r.score, r.qcState, r.ver, r.source]; }));
-    toast('已导出待质控病理数据 ' + list.length + ' 份（CSV，姓名已脱敏）');
+    D.exportCsv('待质控报告卡病理数据', ['报告卡编号', '患者ID', '患者姓名', '身份证号码', '发病部位', '报告卡病理类型', 'ICD10', '确诊日期', '组织学类型(WHO)', '分化程度', '切缘状态', '手术方式', '转移数', '总数', '脉管侵犯', '神经侵犯', '免疫组化', '分子标志物', '报告医院', '报告医师', '签发时间', '质量评分', '质控状态', '版本', '数据来源'],
+      list.map(function (r) { var cx = r.cardContext || {}; return [r.id, r.patientId, r.patientName, cx.idNo || '', cx.site || '', cx.pathology || '', cx.icd10 || '', cx.diagnosisDate || '', r.histo, r.diff, r.margin, r.surgery, r.lnp, r.lnt, r.vascular, r.neural, r.ihc, r.markers.join('/'), r.hospital, r.doctor, r.signAt, r.score, r.qcState, r.ver, r.source]; }));
+    toast('已导出待质控报告卡 ' + list.length + ' 张（CSV，姓名已脱敏）');
   }
   function exportBadHisto() {
     var rows = D.reports().filter(function (r) { return !D.validateHisto(r.histo).ok; }).map(function (r) {
       var v = D.validateHisto(r.histo);
       return [r.id, r.patientId, r.histo, v.reason, v.suggest];
     });
-    D.exportCsv('非标准组织学术语清单', ['病理报告号', '患者ID', '原始组织学类型', '异常原因', 'WHO 建议值'], rows);
+    D.exportCsv('非标准组织学术语清单', ['报告卡编号', '患者ID', '原始组织学类型', '异常原因', 'WHO 建议值'], rows);
     toast('已导出非标准术语 ' + rows.length + ' 项（含建议值）');
   }
   function exportAttachments() {
-    D.exportCsv('病理附件索引配置清单', ['附件ID', '病理报告号', '附件类型', 'URL', '状态', '关联时间', '校验时间', '校验结果', '操作人'],
+    D.exportCsv('病理附件索引配置清单', ['附件ID', '报告卡编号', '附件类型', 'URL', '状态', '关联时间', '校验时间', '校验结果', '操作人'],
       D.attachments().map(function (a) {
         var t = D.ATT_TYPES.filter(function (x) { return x.id === a.type; })[0];
         return [a.id, a.reportId, t ? t.name : a.type, a.url, a.status, a.linkedAt, a.checkedAt, a.checkReason || '', a.operator];
@@ -645,7 +647,7 @@
   function renderPageId(id) {
     if (id.indexOf('pq-case|') === 0) {
       var r = D.reportById(id.slice(8));
-      if (!r) return U.head('病理报告不存在', '', '', false, '<button class="btn btn-ghost btn-sm" data-qc="pq:back">← 返回</button>') + U.note('未找到该病理报告号对应的记录。', true);
+      if (!r) return U.head('报告卡不存在', '', '', false, '<button class="btn btn-ghost btn-sm" data-qc="pq:back">← 返回</button>') + U.note('未找到该报告卡编号对应的记录。', true);
       return renderDetail(r);
     }
     return renderWorkbench();
@@ -674,7 +676,7 @@
     if (has('pq:tab:')) { ST.tab = arg('pq:tab:'); ST.detailId = ''; try { history.replaceState(null, '', '#pq-workbench'); } catch (e) {} refresh(); return; }
     if (a === 'pq:back') { back(); return; }
     if (a === 'pq:reset') {
-      if (typeof showConfirm === 'function') showConfirm('重置演示数据', '确认将「病理信息质控」全部演示数据恢复为初始种子吗？当前会话内的报告、附件、规则与修复记录改动都会丢失。', function () {
+      if (typeof showConfirm === 'function') showConfirm('重置演示数据', '确认将「报告卡病理质控」全部演示数据恢复为初始种子吗？当前会话内的报告、附件、规则与修复记录改动都会丢失。', function () {
         D.reset(); ST.tab = '核心信息'; ST.filter = { source: '全部', qc: '全部', histo: '全部', kw: '' };
         ST.attFilter = { reportId: '全部', type: '全部', status: '全部' }; toast('演示数据已重置'); refresh();
       });
@@ -702,7 +704,7 @@
     if (a === 'pq:receive') { receiveModal(); return; }
     if (a === 'pq:receive:do') {
       var created = D.receiveBatch(val('pqf-src'), parseInt(val('pqf-cnt'), 10) || 3);
-      closeModal(); toast('已从 ' + (val('pqf-src') || '病理科系统') + ' 接收 ' + created.length + ' 份病理报告，并自动完成校验'); refresh(); return;
+      closeModal(); toast('已从 ' + (val('pqf-src') || '报告卡列表') + ' 接收 ' + created.length + ' 张待质控报告卡，并自动完成校验'); refresh(); return;
     }
     if (a === 'pq:check') { var res = D.runChecks(); toast('批量校验完成：' + res.reports + ' 份报告 · 新增异常 ' + res.created + ' 条 · 自动关闭 ' + res.closed + ' 条 · 当前待修复 ' + res.problems + ' 条'); refresh(); return; }
     if (a === 'pq:export:wait') { exportWait(); return; }
@@ -710,6 +712,12 @@
     if (a === 'pq:export:att') { exportAttachments(); return; }
     if (a === 'pq:export:rules') { exportRules(); return; }
     if (has('pq:detail:export:')) { var rde = D.reportById(arg('pq:detail:export:')); if (rde) exportDetailReport(rde); return; }
+    if (has('pq:card:detail:')) {
+      var cid = arg('pq:card:detail:');
+      if (typeof window.cardListDetail === 'function') window.cardListDetail(cid);
+      else toast('报告卡详情模块未加载', true);
+      return;
+    }
     if (has('pq:detail:')) { openCase(arg('pq:detail:')); return; }
     if (has('pq:markers:do:')) {
       var okm = D.supplementMarkers(arg('pq:markers:do:'), val('pqf-markers'), val('pqf-mnote'));

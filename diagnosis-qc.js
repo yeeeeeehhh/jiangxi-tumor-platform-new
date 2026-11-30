@@ -189,14 +189,6 @@
 
   function renderMain() {
     var s = D.stats();
-    var kpi = U.kpis([
-      { l: '待质控', v: s.wait, unit: '条', tone: 'warn', m: '等待校验与审核', action: 'cq:main:state:待质控' },
-      { l: '质控中', v: s.doing, unit: '条', tone: 'info', m: '审核流程在途', action: 'cq:main:state:质控中' },
-      { l: '已归档', v: s.archived, unit: '条', tone: 'up', m: '审核通过并归档', action: 'cq:main:state:已归档' },
-      { l: '平均质量评分', v: s.avgScore.toFixed(1), unit: '分', tone: s.avgScore >= 85 ? 'up' : 'warn', m: '完整性+规范+逻辑' },
-      { l: 'ICD 编码异常', v: s.badIcd, unit: '项', tone: 'bad', m: '部位/形态学编码无效或缺失', action: 'cq:tab:规则与修复' },
-      { l: '待修复异常', v: s.openProblems, unit: '条', tone: 'bad', m: '规则命中未闭环', action: 'cq:tab:规则与修复' }
-    ], 6);
 
     var f = ST.filter;
     var filter = filterBar([
@@ -208,8 +200,6 @@
     ], 'cq');
 
     var acts = '<div class="cq-bar"><div class="acts">' +
-      '<button class="btn btn-primary btn-sm" data-qc="cq:receive">接收主数据</button>' +
-      '<button class="btn btn-outline btn-sm" data-qc="cq:check">批量校验（必填+ICD+逻辑）</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="cq:export:wait">导出待质控列表</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="cq:export:badicd">导出无效编码清单</button>' +
       '</div><span class="cq-hint">共 ' + D.activeCases().length + ' 条在库主数据 · 已逻辑删除 ' + s.deleted + ' 条不参与日常质控</span></div>';
@@ -249,7 +239,7 @@
       ['主数据ID', '患者ID', '#诊断日期', '部位/病理', 'ICD-10 / ICD-O-3', '性别/年龄', '随访状态', '#质量评分', '审核状态', '处理状态', '#版本', '操作'],
       rows, { compact: true, fit: true, empty: '没有符合条件的主数据' });
 
-    return '<div class="cq-page">' + head('病例主数据台账 · 质控任务的基础输入') + tabs() + kpi + acts + filter +
+    return '<div class="cq-page">' + head('病例主数据台账 · 质控任务的基础输入') + tabs() + acts + filter +
       U.card('', table + U.pager(list.length, ST.page.main, PER, 'cqcase')) +
       U.note('质量评分 = 完整性 40 分（8 个关键字段）+ 编码规范性 30 分（ICD-10 / ICD-O-3）+ 逻辑一致性 30 分（年龄、死亡日期、随访状态互证）。评分随主数据修正实时重算，版本历史在病例详情页查看。') +
       '</div>';

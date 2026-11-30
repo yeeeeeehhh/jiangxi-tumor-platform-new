@@ -1,0 +1,13 @@
+{
+  "passed": 16,
+  "failed": 0,
+  "modulePageErrors": [],
+  "allPageErrors": [],
+  "screenshots": [
+    "workbench.png"
+  ],
+  "files": [
+    "list.csv",
+    "report.json"
+  ]
+}

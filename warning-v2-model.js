@@ -1,4 +1,4 @@
-/* 预警检测V2：独立的本地监管演示模型，不读取旧预警数组或旧工单。 */
+/* 预警检测：独立的本地监管演示模型，不读取旧预警数组或旧工单。 */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./warning-v2-catalog.js'));
   else root.WarningV2Model = factory(root.WarningV2Catalog);

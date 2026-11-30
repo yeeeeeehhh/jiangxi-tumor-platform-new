@@ -1,0 +1,323 @@
+{
+  "code": 0,
+  "message": "ok",
+  "scope": {
+    "types": [],
+    "states": [],
+    "deathId": "",
+    "org": "",
+    "region": "上饶市",
+    "cancer": ""
+  },
+  "generatedAt": "2026-11-23 09:52:11",
+  "stats": {
+    "verifiedEvents": 4,
+    "conflictEvents": 4,
+    "conflictRate": 100
+  },
+  "data": {
+    "total": 4,
+    "list": [
+      {
+        "checkId": "DIC-20261123-009",
+        "deathId": "JX-2026-000307",
+        "linkedIncidenceId": "",
+        "linkedBy": "",
+        "name": "黄伟",
+        "org": "上饶市信州区疾控中心",
+        "region": "上饶市",
+        "regionFull": "上饶市信州区",
+        "cancer": "宫颈",
+        "lastFollowupAt": "2026-07-22",
+        "survivalConflict": false,
+        "contradictionTypes": [
+          "association-conflict"
+        ],
+        "contradictionNames": [
+          "关联不一致"
+        ],
+        "contradictionDetail": "死亡事件未关联到发病报告卡",
+        "evidence": {
+          "deathStatus": "死亡",
+          "deathDate": "2026-07-22",
+          "lastContact": "2026-07-22",
+          "cardState": "",
+          "cardLastContact": "",
+          "diagDate": "2024-10-22",
+          "causeIcd": "I21.9",
+          "cardIcd10": ""
+        },
+        "manualIntervention": true,
+        "handlingStatus": "pending",
+        "operator": "系统",
+        "handledAt": "",
+        "handleReason": "",
+        "checkedAt": "2026-11-23 09:52:08",
+        "autoLinked": true,
+        "ruleVersion": "DIC-RULES-7",
+        "ruleSnapshot": [
+          {
+            "ruleId": "DIC-R01",
+            "name": "死亡状态与死亡日期一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R02",
+            "name": "随访快照与死亡主记录一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R03",
+            "name": "死亡日期不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R04",
+            "name": "末次随访不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R05",
+            "name": "末次随访不晚于死亡日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R06",
+            "name": "死亡—发病关联存在",
+            "type": "association-conflict"
+          },
+          {
+            "ruleId": "DIC-R07",
+            "name": "死因与发病癌种编码一致",
+            "type": "cancer-conflict"
+          }
+        ]
+      },
+      {
+        "checkId": "DIC-20261123-021",
+        "deathId": "JX-2026-000319",
+        "linkedIncidenceId": "",
+        "linkedBy": "",
+        "name": "林静",
+        "org": "上饶市信州区疾控中心",
+        "region": "上饶市",
+        "regionFull": "上饶市信州区",
+        "cancer": "宫颈",
+        "lastFollowupAt": "2026-05-01",
+        "survivalConflict": false,
+        "contradictionTypes": [
+          "association-conflict"
+        ],
+        "contradictionNames": [
+          "关联不一致"
+        ],
+        "contradictionDetail": "死亡事件未关联到发病报告卡",
+        "evidence": {
+          "deathStatus": "死亡",
+          "deathDate": "2026-05-01",
+          "lastContact": "2026-05-01",
+          "cardState": "",
+          "cardLastContact": "",
+          "diagDate": "2024-07-01",
+          "causeIcd": "J18.9",
+          "cardIcd10": ""
+        },
+        "manualIntervention": true,
+        "handlingStatus": "pending",
+        "operator": "系统",
+        "handledAt": "",
+        "handleReason": "",
+        "checkedAt": "2026-11-23 09:52:08",
+        "autoLinked": true,
+        "ruleVersion": "DIC-RULES-7",
+        "ruleSnapshot": [
+          {
+            "ruleId": "DIC-R01",
+            "name": "死亡状态与死亡日期一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R02",
+            "name": "随访快照与死亡主记录一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R03",
+            "name": "死亡日期不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R04",
+            "name": "末次随访不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R05",
+            "name": "末次随访不晚于死亡日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R06",
+            "name": "死亡—发病关联存在",
+            "type": "association-conflict"
+          },
+          {
+            "ruleId": "DIC-R07",
+            "name": "死因与发病癌种编码一致",
+            "type": "cancer-conflict"
+          }
+        ]
+      },
+      {
+        "checkId": "DIC-20261123-033",
+        "deathId": "JX-2026-000331",
+        "linkedIncidenceId": "",
+        "linkedBy": "",
+        "name": "彭军",
+        "org": "上饶市信州区疾控中心",
+        "region": "上饶市",
+        "regionFull": "上饶市信州区",
+        "cancer": "宫颈",
+        "lastFollowupAt": "2026-03-01",
+        "survivalConflict": false,
+        "contradictionTypes": [
+          "association-conflict"
+        ],
+        "contradictionNames": [
+          "关联不一致"
+        ],
+        "contradictionDetail": "死亡事件未关联到发病报告卡",
+        "evidence": {
+          "deathStatus": "死亡",
+          "deathDate": "2026-03-01",
+          "lastContact": "2026-03-01",
+          "cardState": "",
+          "cardLastContact": "",
+          "diagDate": "2024-01-01",
+          "causeIcd": "C34.9",
+          "cardIcd10": ""
+        },
+        "manualIntervention": true,
+        "handlingStatus": "pending",
+        "operator": "系统",
+        "handledAt": "",
+        "handleReason": "",
+        "checkedAt": "2026-11-23 09:52:08",
+        "autoLinked": true,
+        "ruleVersion": "DIC-RULES-7",
+        "ruleSnapshot": [
+          {
+            "ruleId": "DIC-R01",
+            "name": "死亡状态与死亡日期一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R02",
+            "name": "随访快照与死亡主记录一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R03",
+            "name": "死亡日期不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R04",
+            "name": "末次随访不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R05",
+            "name": "末次随访不晚于死亡日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R06",
+            "name": "死亡—发病关联存在",
+            "type": "association-conflict"
+          },
+          {
+            "ruleId": "DIC-R07",
+            "name": "死因与发病癌种编码一致",
+            "type": "cancer-conflict"
+          }
+        ]
+      },
+      {
+        "checkId": "DIC-20261123-045",
+        "deathId": "JX-2026-000343",
+        "linkedIncidenceId": "",
+        "linkedBy": "",
+        "name": "叶杰",
+        "org": "上饶市信州区疾控中心",
+        "region": "上饶市",
+        "regionFull": "上饶市信州区",
+        "cancer": "宫颈",
+        "lastFollowupAt": "2026-01-07",
+        "survivalConflict": false,
+        "contradictionTypes": [
+          "association-conflict"
+        ],
+        "contradictionNames": [
+          "关联不一致"
+        ],
+        "contradictionDetail": "死亡事件未关联到发病报告卡",
+        "evidence": {
+          "deathStatus": "死亡",
+          "deathDate": "2026-01-07",
+          "lastContact": "2026-01-07",
+          "cardState": "",
+          "cardLastContact": "",
+          "diagDate": "2024-10-07",
+          "causeIcd": "I21.9",
+          "cardIcd10": ""
+        },
+        "manualIntervention": true,
+        "handlingStatus": "pending",
+        "operator": "系统",
+        "handledAt": "",
+        "handleReason": "",
+        "checkedAt": "2026-11-23 09:52:08",
+        "autoLinked": true,
+        "ruleVersion": "DIC-RULES-7",
+        "ruleSnapshot": [
+          {
+            "ruleId": "DIC-R01",
+            "name": "死亡状态与死亡日期一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R02",
+            "name": "随访快照与死亡主记录一致性",
+            "type": "survival-conflict"
+          },
+          {
+            "ruleId": "DIC-R03",
+            "name": "死亡日期不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R04",
+            "name": "末次随访不早于确诊日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R05",
+            "name": "末次随访不晚于死亡日期",
+            "type": "time-order"
+          },
+          {
+            "ruleId": "DIC-R06",
+            "name": "死亡—发病关联存在",
+            "type": "association-conflict"
+          },
+          {
+            "ruleId": "DIC-R07",
+            "name": "死因与发病癌种编码一致",
+            "type": "cancer-conflict"
+          }
+        ]
+      }
+    ]
+  }
+}

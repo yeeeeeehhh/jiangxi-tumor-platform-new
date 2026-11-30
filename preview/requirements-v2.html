@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta charset="utf-8" />
+  <meta name="generator" content="pandoc 3.10.2" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes" />
+  <title>死亡与发病对照分析 V2 需求文档</title>
+  <style>
+    /* Default styles provided by pandoc.
+    ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
+    */
+    html {
+      color: #1a1a1a;
+      background-color: #fdfdfd;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 36em;
+      padding-left: 50px;
+      padding-right: 50px;
+      padding-top: 50px;
+      padding-bottom: 50px;
+      hyphens: auto;
+      overflow-wrap: break-word;
+      text-rendering: optimizeLegibility;
+      font-kerning: normal;
+    }
+    @media (max-width: 600px) {
+      body {
+        font-size: 0.9em;
+        padding: 12px;
+      }
+      h1 {
+        font-size: 1.8em;
+      }
+    }
+    @media print {
+      html {
+        background-color: white;
+      }
+      body {
+        background-color: transparent;
+        color: black;
+      }
+      p, h2, h3 {
+        orphans: 3;
+        widows: 3;
+      }
+      h2, h3, h4 {
+        page-break-after: avoid;
+      }
+    }
+    p {
+      margin: 1em 0;
+    }
+    a {
+      color: #1a1a1a;
+    }
+    a:visited {
+      color: #1a1a1a;
+    }
+    img {
+      max-width: 100%;
+    }
+    svg {
+      height: auto;
+      max-width: 100%;
+    }
+    h1, h2, h3, h4, h5, h6 {
+      margin-top: 1.4em;
+    }
+    h5, h6 {
+      font-size: 1em;
+      font-style: italic;
+    }
+    h6 {
+      font-weight: normal;
+    }
+    ol, ul {
+      padding-left: 1.7em;
+      margin-top: 1em;
+    }
+    li > ol, li > ul {
+      margin-top: 0;
+    }
+    blockquote {
+      margin: 1em 0 1em 1.7em;
+      padding-left: 1em;
+      border-left: 2px solid #e6e6e6;
+      color: #606060;
+    }
+    code {
+      white-space: pre-wrap;
+      font-family: Menlo, Monaco, Consolas, 'Lucida Console', monospace;
+      font-size: 85%;
+      margin: 0;
+      hyphens: manual;
+    }
+    pre {
+      margin: 1em 0;
+      overflow: auto;
+    }
+    pre code {
+      padding: 0;
+      overflow: visible;
+      overflow-wrap: normal;
+    }
+    .sourceCode {
+     background-color: transparent;
+     overflow: visible;
+    }
+    hr {
+      border: none;
+      border-top: 1px solid #1a1a1a;
+      height: 1px;
+      margin: 1em 0;
+    }
+    table {
+      margin: 1em 0;
+      border-collapse: collapse;
+      width: 100%;
+      overflow-x: auto;
+      display: block;
+      font-variant-numeric: lining-nums tabular-nums;
+    }
+    table caption {
+      margin-bottom: 0.75em;
+    }
+    tbody {
+      margin-top: 0.5em;
+      border-top: 1px solid #1a1a1a;
+      border-bottom: 1px solid #1a1a1a;
+    }
+    th {
+      border-top: 1px solid #1a1a1a;
+      padding: 0.25em 0.5em 0.25em 0.5em;
+    }
+    td {
+      padding: 0.125em 0.5em 0.25em 0.5em;
+    }
+    header {
+      margin-bottom: 4em;
+      text-align: center;
+    }
+    #TOC li {
+      list-style: none;
+    }
+    #TOC ul {
+      padding-left: 1.3em;
+    }
+    #TOC > ul {
+      padding-left: 0;
+    }
+    #TOC a:not(:hover) {
+      text-decoration: none;
+    }
+    span.smallcaps{font-variant: small-caps;}
+    div.columns{display: flex; gap: 1.5em;}
+    div.column{flex: auto;}
+    @media screen {
+    div.columns{gap: min(4vw, 1.5em);}
+    div.column{overflow-x: auto;}
+    }
+    div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+    /* The extra [class] is a hack that increases specificity enough to
+       override a similar rule in reveal.js */
+    ul.task-list[class]{list-style: none;}
+    ul.task-list li input[type="checkbox"] {
+      font-size: inherit;
+      width: 0.8em;
+      margin: 0 0.8em 0.2em -1.6em;
+      vertical-align: middle;
+    }
+    .display.math{display: block; text-align: center; margin: 0.5rem auto;}
+  </style>
+</head>
+<body>
+<header id="title-block-header">
+<h1 class="title">死亡与发病对照分析 V2 需求文档</h1>
+</header>
+<h1
+id="死亡与发病对照分析v2需求文档">死亡与发病对照分析（V2）需求文档</h1>
+<h2 id="1-模块目标">1 模块目标</h2>
+<p>基于死亡监测记录与发病报告卡，按可配置的统计时间、统计口径、癌种范围、地区范围、死亡口径生成对照分析结果，输出周期趋势、癌种对照、高风险人群、纳入清单与标准化分析报告，并支持审核与导出。</p>
+<hr />
+<h2 id="2-数据对象">2 数据对象</h2>
+<h3 id="21-死亡记录">2.1 死亡记录</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>死亡ID</td>
+<td>唯一标识，如 DC-001</td>
+</tr>
+<tr>
+<td>身份证号</td>
+<td>与发病记录匹配的唯一键</td>
+</tr>
+<tr>
+<td>姓名</td>
+<td>可空</td>
+</tr>
+<tr>
+<td>性别</td>
+<td>可空</td>
+</tr>
+<tr>
+<td>出生日期</td>
+<td>用于计算年龄，缺失时年龄为空</td>
+</tr>
+<tr>
+<td>地区</td>
+<td>全称，如「南昌市青云谱区」</td>
+</tr>
+<tr>
+<td>死因ICD</td>
+<td>ICD-10，可带亚目，如 C22.0</td>
+</tr>
+<tr>
+<td>死亡日期</td>
+<td>统计锚点之一</td>
+</tr>
+<tr>
+<td>上报时间</td>
+<td>统计锚点之一，可空</td>
+</tr>
+<tr>
+<td>上报时间</td>
+<td>上报时间的备用取值，可空</td>
+</tr>
+<tr>
+<td>疾病类型 / 死因</td>
+<td>取值「肿瘤」时视为肿瘤死亡</td>
+</tr>
+</tbody>
+</table>
+<h3 id="22-发病记录报告卡">2.2 发病记录（报告卡）</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>报告卡号</td>
+<td>唯一标识，如 D096</td>
+</tr>
+<tr>
+<td>身份证号</td>
+<td>与死亡记录匹配的唯一键</td>
+</tr>
+<tr>
+<td>姓名 / 性别 / 出生日期</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>地区</td>
+<td>全称</td>
+</tr>
+<tr>
+<td>ICD-10</td>
+<td>可带亚目，如 C22.0</td>
+</tr>
+<tr>
+<td>确诊日期</td>
+<td>统计锚点之一</td>
+</tr>
+<tr>
+<td>上报时间</td>
+<td>统计锚点之一，可空</td>
+</tr>
+<tr>
+<td>上传时间</td>
+<td>上报时间的备用取值，可空</td>
+</tr>
+<tr>
+<td>部位名称</td>
+<td>ICD 非 C 开头时的癌种取值</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h3 id="23-字段来源与页面可见性">2.3 字段来源与页面可见性</h3>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>所属对象</th>
+<th>页面呈现</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>死亡ID</td>
+<td>死亡记录</td>
+<td>列表、详情、纳入清单</td>
+</tr>
+<tr>
+<td>身份证号</td>
+<td>死亡记录</td>
+<td>仅参与「死于所报癌种」匹配，不展示</td>
+</tr>
+<tr>
+<td>姓名</td>
+<td>死亡记录</td>
+<td>纳入清单</td>
+</tr>
+<tr>
+<td>性别</td>
+<td>死亡记录</td>
+<td>纳入清单、高风险人群</td>
+</tr>
+<tr>
+<td>出生日期</td>
+<td>死亡记录</td>
+<td>仅用于计算年龄，不展示</td>
+</tr>
+<tr>
+<td>地区</td>
+<td>死亡记录</td>
+<td>纳入清单、高风险人群、地区筛选</td>
+</tr>
+<tr>
+<td>死因ICD</td>
+<td>死亡记录</td>
+<td>纳入清单、癌种归类</td>
+</tr>
+<tr>
+<td>死亡日期</td>
+<td>死亡记录</td>
+<td>纳入清单、周期归集</td>
+</tr>
+<tr>
+<td>上报时间</td>
+<td>死亡记录</td>
+<td>仅参与「按上报时间」口径，不展示</td>
+</tr>
+<tr>
+<td>录入时间</td>
+<td>死亡记录</td>
+<td>仅作上报时间的回退值，不展示</td>
+</tr>
+<tr>
+<td>是否作废</td>
+<td>死亡记录</td>
+<td>仅参与过滤，作废记录全程不可见</td>
+</tr>
+<tr>
+<td>疾病类型 / 死因</td>
+<td>死亡记录</td>
+<td>仅参与肿瘤死亡判定，不展示</td>
+</tr>
+<tr>
+<td>报告卡号</td>
+<td>发病记录</td>
+<td>列表、详情、纳入清单</td>
+</tr>
+<tr>
+<td>身份证号</td>
+<td>发病记录</td>
+<td>仅参与「死于所报癌种」匹配，不展示</td>
+</tr>
+<tr>
+<td>姓名</td>
+<td>发病记录</td>
+<td>纳入清单</td>
+</tr>
+<tr>
+<td>性别</td>
+<td>发病记录</td>
+<td>纳入清单、高风险人群</td>
+</tr>
+<tr>
+<td>出生日期</td>
+<td>发病记录</td>
+<td>仅用于计算年龄，不展示</td>
+</tr>
+<tr>
+<td>地区</td>
+<td>发病记录</td>
+<td>纳入清单、高风险人群、地区筛选</td>
+</tr>
+<tr>
+<td>ICD-10</td>
+<td>发病记录</td>
+<td>纳入清单、癌种归类</td>
+</tr>
+<tr>
+<td>确诊日期</td>
+<td>发病记录</td>
+<td>纳入清单、周期归集</td>
+</tr>
+<tr>
+<td>上报时间</td>
+<td>发病记录</td>
+<td>仅参与「按上报时间」口径，不展示</td>
+</tr>
+<tr>
+<td>上传时间</td>
+<td>发病记录</td>
+<td>仅作上报时间的回退值，不展示</td>
+</tr>
+<tr>
+<td>部位名称</td>
+<td>发病记录</td>
+<td>ICD 非 C 开头时作为癌种取值</td>
+</tr>
+</tbody>
+</table>
+<p>未在本节列出的字段不参与本模块任何计算与展示。</p>
+<hr />
+<h2 id="3-计算规则">3 计算规则</h2>
+<h3 id="31-肿瘤死亡判定">3.1 肿瘤死亡判定</h3>
+<p>满足任一条件即为肿瘤死亡：死因 ICD 首位为
+<code>C</code>；疾病类型为「肿瘤」；死因为「肿瘤」。</p>
+<h3 id="32-癌种归类">3.2 癌种归类</h3>
+<p>取 ICD-10 去空格转大写后的前 3 位，按下表映射；死亡记录无有效 ICD
+时癌种取该 3 位原值或「其他」，发病记录无有效 ICD
+时取「部位名称」，再取「其他」。</p>
+<table>
+<thead>
+<tr>
+<th>ICD前3位</th>
+<th>癌种</th>
+<th>ICD前3位</th>
+<th>癌种</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C00–C14</td>
+<td>口腔和咽喉癌</td>
+<td>C50</td>
+<td>乳腺癌</td>
+</tr>
+<tr>
+<td>C15</td>
+<td>食管癌</td>
+<td>C51–C52</td>
+<td>外阴阴道肿瘤</td>
+</tr>
+<tr>
+<td>C16</td>
+<td>胃癌</td>
+<td>C53</td>
+<td>宫颈癌</td>
+</tr>
+<tr>
+<td>C17</td>
+<td>小肠肿瘤</td>
+<td>C54–C55</td>
+<td>子宫体癌</td>
+</tr>
+<tr>
+<td>C18–C21</td>
+<td>结直肠癌</td>
+<td>C56</td>
+<td>卵巢癌</td>
+</tr>
+<tr>
+<td>C22</td>
+<td>肝癌</td>
+<td>C57–C58</td>
+<td>其他女性生殖肿瘤</td>
+</tr>
+<tr>
+<td>C23–C24</td>
+<td>胆囊胆管癌</td>
+<td>C60</td>
+<td>阴茎癌</td>
+</tr>
+<tr>
+<td>C25</td>
+<td>胰腺癌</td>
+<td>C61–C63</td>
+<td>前列腺及其他男性生殖肿瘤</td>
+</tr>
+<tr>
+<td>C30–C31</td>
+<td>鼻腔鼻窦肿瘤</td>
+<td>C64–C66</td>
+<td>肾及上尿路肿瘤</td>
+</tr>
+<tr>
+<td>C32</td>
+<td>喉癌</td>
+<td>C67</td>
+<td>膀胱癌</td>
+</tr>
+<tr>
+<td>C33–C34</td>
+<td>肺癌</td>
+<td>C68–C69</td>
+<td>泌尿器官及眼肿瘤</td>
+</tr>
+<tr>
+<td>C37–C39</td>
+<td>胸腔内器官肿瘤</td>
+<td>C70–C72</td>
+<td>脑及中枢神经系统肿瘤</td>
+</tr>
+<tr>
+<td>C40–C41</td>
+<td>骨肿瘤</td>
+<td>C73</td>
+<td>甲状腺癌</td>
+</tr>
+<tr>
+<td>C43</td>
+<td>皮肤黑色素瘤</td>
+<td>C74–C75</td>
+<td>肾上腺及其他内分泌肿瘤</td>
+</tr>
+<tr>
+<td>C44</td>
+<td>皮肤其他肿瘤</td>
+<td>C76–C80</td>
+<td>部位不明或继发肿瘤</td>
+</tr>
+<tr>
+<td>C45</td>
+<td>间皮瘤</td>
+<td>C81–C96</td>
+<td>淋巴瘤及白血病</td>
+</tr>
+<tr>
+<td>C46–C49</td>
+<td>软组织肿瘤</td>
+<td>C97</td>
+<td>独立多部位肿瘤</td>
+</tr>
+</tbody>
+</table>
+<h3 id="33-年龄与年龄组">3.3 年龄与年龄组</h3>
+<p>年龄 = 事件日期与出生日期的周岁差（未过生日减 1
+岁）。事件日期：死亡记录取死亡日期，发病记录取确诊日期。年龄缺失或不在
+0–129 区间时记为「未知」。</p>
+<table>
+<thead>
+<tr>
+<th>年龄组</th>
+<th>区间</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0-14 岁</td>
+<td>0 ≤ 年龄 &lt; 15</td>
+</tr>
+<tr>
+<td>15-44 岁</td>
+<td>15 ≤ 年龄 &lt; 45</td>
+</tr>
+<tr>
+<td>45-64 岁</td>
+<td>45 ≤ 年龄 &lt; 65</td>
+</tr>
+<tr>
+<td>65 岁及以上</td>
+<td>年龄 ≥ 65</td>
+</tr>
+</tbody>
+</table>
+<h3 id="34-统计时间对齐">3.4 统计时间对齐</h3>
+<ol type="1">
+<li>跨度 = 结束日期 − 开始日期（天）。</li>
+<li>粒度判定：跨度 &gt; 480 天为按年度；&gt; 100
+天为按季度；否则为按月度。</li>
+<li>开始日期吸附：按年度取当年 1 月 1 日；按季度取所在季度首月 1
+日；按月度取当月 1 日。</li>
+<li>结束日期吸附：按年度取当年 12 月 31
+日；按季度取所在季度末月最后一日；按月度取当月最后一日。</li>
+<li>吸附后重新判定粒度并再次吸附，直至粒度不再变化。</li>
+<li>用户改动任一日期后立即执行上述对齐，回填到日期输入框。</li>
+</ol>
+<h3 id="35-统计口径">3.5 统计口径</h3>
+<p>三选一，默认「按死亡时间」。</p>
+<p><strong>按死亡时间</strong>：死亡记录按死亡日期、发病记录按确诊日期落入统计时间。</p>
+<p><strong>按发病时间（登记队列）</strong>：先取统计时间内确诊的发病记录构成队列；死亡记录仅保留身份证号在队列内的记录，队列外死亡不计入。</p>
+<p><strong>按上报时间</strong>：死亡记录按「上报时间 → 录入时间 →
+死亡日期」顺序取首个非空值；发病记录按「上报时间 → 上传时间 →
+确诊日期」顺序取首个非空值。取值统一归一为 <code>YYYY-MM-DD</code>（兼容
+<code>2026/06/28</code>、<code>2026.06.28</code>
+等写法），再与统计时间比较。</p>
+<h3 id="36-死亡口径">3.6 死亡口径</h3>
+<p>二选一，默认「全部肿瘤死亡」。</p>
+<p><strong>全部肿瘤死亡</strong>：统计范围内全部肿瘤死亡记录。</p>
+<p><strong>死于所报癌种</strong>：从发病队列出发，对每张发病卡，存在满足以下全部条件的死亡记录时，该卡记为「死于所报癌种」，该死亡记录纳入死亡数：</p>
+<ul>
+<li>身份证号与发病卡一致；</li>
+<li>死因 ICD 前 3 位与发病卡 ICD 前 3 位一致；</li>
+<li>未作废且为肿瘤死亡；</li>
+<li>死亡记录的统计锚点（按 3.5 口径）落在统计时间内。</li>
+</ul>
+<p>一张发病卡最多匹配一条死亡记录。此口径下死亡数 ⊆ 发病数。</p>
+<h3 id="37-范围过滤">3.7 范围过滤</h3>
+<p><strong>癌种</strong>：未选择时不过滤；选择时记录归一化后的癌种名须在所选列表内。</p>
+<p><strong>地区</strong>：未选择时不过滤；选择时记录的「地区」全称与所选值完全一致，或所选值以「市」结尾且记录地区以该值开头（市级值匹配该市全部区县）。</p>
+<h3 id="38-指标">3.8 指标</h3>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>公式</th>
+<th>边界</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>死亡数</td>
+<td>满足全部条件的死亡记录条数</td>
+<td>—</td>
+</tr>
+<tr>
+<td>发病数</td>
+<td>满足全部条件的发病记录条数</td>
+<td>—</td>
+</tr>
+<tr>
+<td>病死率</td>
+<td>死亡数 ÷ 发病数 × 100%</td>
+<td>发病数为 0 时显示「—」</td>
+</tr>
+<tr>
+<td>死于所报癌种（队列）</td>
+<td>匹配成功的发病卡数</td>
+<td>—</td>
+</tr>
+<tr>
+<td>占队列</td>
+<td>匹配成功的发病卡数 ÷ 发病数 × 100%</td>
+<td>发病数为 0 时显示「—」</td>
+</tr>
+</tbody>
+</table>
+<p>百分比保留 1 位小数，整数不带 <code>.0</code>（如
+<code>42.1%</code>、<code>80%</code>）。</p>
+<h3 id="39-周期切分">3.9 周期切分</h3>
+<p>按 3.4 对齐后的统计时间切分为连续周期：</p>
+<table>
+<thead>
+<tr>
+<th>粒度</th>
+<th>周期标识</th>
+<th>周期起止</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>按年度</td>
+<td><code>2026</code></td>
+<td>当年 1 月 1 日 ~ 12 月 31 日</td>
+</tr>
+<tr>
+<td>按季度</td>
+<td><code>2026 Q2</code></td>
+<td>当季首月 1 日 ~ 末月最后一日</td>
+</tr>
+<tr>
+<td>按月度</td>
+<td><code>2026-06</code></td>
+<td>当月 1 日 ~ 当月最后一日</td>
+</tr>
+</tbody>
+</table>
+<p>单次分析最多切分 60 个周期。每周期计算死亡数、发病数、病死率（同
+3.8）。</p>
+<h3 id="310-高风险人群">3.10 高风险人群</h3>
+<p>分性别、年龄组、地区三个维度独立统计。排除分组值为空或「未知」的记录。分组病死率
+= 分组死亡数 ÷ 分组发病数 × 100%，发病数为 0
+时该分组不计入。保留病死率严格大于总体病死率的分组，按病死率降序。</p>
+<hr />
+<h2 id="4-功能需求">4 功能需求</h2>
+<h3 id="41-任务列表页">4.1 任务列表页</h3>
+<p><strong>列定义</strong></p>
+<table>
+<thead>
+<tr>
+<th>列</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>关联ID</td>
+<td>任务编号，可点击进入详情</td>
+</tr>
+<tr>
+<td>状态</td>
+<td>待审核 / 已审核</td>
+</tr>
+<tr>
+<td>统计时间</td>
+<td><code>起 ~ 止</code></td>
+</tr>
+<tr>
+<td>限定范围</td>
+<td>按 3.7 生成，无范围时显示「全部数据」</td>
+</tr>
+<tr>
+<td>死亡口径</td>
+<td>全部肿瘤死亡 / 死于所报癌种</td>
+</tr>
+<tr>
+<td>死亡数</td>
+<td>结果快照</td>
+</tr>
+<tr>
+<td>发病数</td>
+<td>结果快照</td>
+</tr>
+<tr>
+<td>病死率</td>
+<td>结果快照</td>
+</tr>
+<tr>
+<td>计算时间</td>
+<td><code>YYYY-MM-DD HH:mm:ss</code></td>
+</tr>
+<tr>
+<td>操作</td>
+<td>查看 / 编辑 / 删除</td>
+</tr>
+</tbody>
+</table>
+<p><strong>顶栏</strong>：查询框（占位符「查询：任务编号 / 死亡ID /
+发病ID」）、状态下拉（全部状态 / 待审核 / 已审核）、「＋
+新建分析任务」按钮。</p>
+<p><strong>计数</strong>：显示「共 N 个分析任务」，N
+为当前筛选后条数。</p>
+<p><strong>查询</strong>：不区分大小写、去首尾空格。任务编号、<code>起~止</code>
+日期串支持包含匹配；死亡ID、报告卡号须完全相等匹配。</p>
+<p><strong>空态</strong></p>
+<ul>
+<li>无任何任务：「还没有分析任务」+ 新建按钮。</li>
+<li>有任务但无命中：「没有命中的分析任务」。</li>
+</ul>
+<h3 id="42-新建分析任务">4.2 新建分析任务</h3>
+<p>弹窗字段，自上而下。</p>
+<p><strong>4.2.1 统计时间</strong></p>
+<ul>
+<li>快捷按钮：本年 / 本季度 / 本月，按当前日期所在自然周期填充。</li>
+<li>起止两个日期选择器，中间「至」。</li>
+<li>新建时默认值：最近一条肿瘤死亡记录所在年份的 1 月 1 日至 12 月 31
+日。</li>
+<li>提示文案：「快捷填充对应自然周期，日期可微调（自动对齐边界）；趋势粒度随跨度自动匹配（年
+/ 季 / 月）；按上报时间口径以病例上报（录入）日期归集周期」。</li>
+</ul>
+<p><strong>4.2.2 统计口径</strong></p>
+<p>三选一单选：按死亡时间（默认）、按发病时间、按上报时间。</p>
+<p><strong>4.2.3 限定癌种</strong></p>
+<p>多选下拉，选项为全部数据中出现过的癌种名（按名称升序，去重）。未选显示「不限」；选
+1 项显示该癌种名；选多项显示「已选 N 项」。</p>
+<p><strong>4.2.4 限定地区</strong></p>
+<p>级联多选：左列为市（显示该市下地区数），右列第一项为「XX市（全市）」，其后为该市区县（显示时截去市名前缀）。点击切换选中状态。已选项以标签展示，标签带
+<code>×</code> 移除；未选时显示「不限（未选择地区）」。</p>
+<p><strong>4.2.5 死亡口径</strong></p>
+<p>二选一单选：全部肿瘤死亡（默认）、死于所报癌种。</p>
+<p><strong>4.2.6 结果数值</strong>（仅编辑已有结果的任务时显示）</p>
+<ul>
+<li>死亡数、发病数两个非负整数输入框，预填当前结果值。</li>
+<li>右侧实时预览「病死率」，随输入即时重算。</li>
+<li>提示文案：「人工修正仅调整总体数值，分组结果仍为口径计算值」。</li>
+</ul>
+<p><strong>4.2.7 提交校验</strong>（按顺序，命中即拦截并提示）</p>
+<table>
+<thead>
+<tr>
+<th>条件</th>
+<th>提示</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>结果数值非整数或为负</td>
+<td>结果数值需为不小于 0 的整数</td>
+</tr>
+<tr>
+<td>起止日期未填全</td>
+<td>请填写完整的统计时间</td>
+</tr>
+<tr>
+<td>开始日期晚于结束日期</td>
+<td>开始日期不能晚于结束日期</td>
+</tr>
+<tr>
+<td>统计范围内死亡数与发病数同时为 0</td>
+<td>该范围内没有死亡和发病数据，请调整统计时间或限定范围</td>
+</tr>
+</tbody>
+</table>
+<p><strong>4.2.8 保存行为</strong></p>
+<ul>
+<li>新建：生成任务编号，状态「待审核」，记录计算时间，写入结果快照，跳转该任务详情。提示「分析完成：{编号}」。</li>
+<li>编辑：覆盖统计条件并重新计算，状态重置为「待审核」，更新计算时间。提示「已保存：{编号}」。</li>
+<li>编辑态显示提示「保存后按新口径重新计算，结果回到待审核」。</li>
+</ul>
+<p><strong>4.2.9 任务编号</strong></p>
+<p>格式 <code>FA-{统计时间起始年}-{三位序号}</code>，序号在该年度内从
+001 递增取未使用最大值 +1。</p>
+<h3 id="43-任务详情页">4.3 任务详情页</h3>
+<p><strong>4.3.1 头部</strong></p>
+<ul>
+<li>标题：任务编号 + 状态徽标。</li>
+<li>元信息行：<code>统计时间 · 限定范围（有范围时）· 死亡口径 · 统计口径 · 计算时间</code>。</li>
+<li>操作区：审核通过（仅待审核）、导出结果 ▾、综合报告
+▾、编辑、删除。</li>
+<li>「← 返回任务列表」。</li>
+</ul>
+<p><strong>4.3.2 指标带</strong></p>
+<p>四个卡片：死亡数、发病数、病死率（标注「病死率 = 死亡数 ÷
+发病数」）、死于所报癌种（标注「占队列 X%」）。</p>
+<p>存在人工修正时，下方追加一条说明：「总体数值已人工修正（口径计算值：死亡
+X · 发病 Y）」。</p>
+<p><strong>4.3.3 周期趋势与病死率变化</strong></p>
+<p>表列：周期 / 死亡数 / 发病数 /
+病死率。死亡数、发病数各带水平条，条宽按该列最大值归一，非零值最小
+3%。无周期时整行显示「—」。</p>
+<p><strong>4.3.4 癌种对照</strong></p>
+<p>表列：癌种 / 死亡数 / 发病数 / 病死率。排序：死亡数降序 → 发病数降序
+→ 癌种名升序。死亡数带比例条，按列内最大死亡数归一。</p>
+<p><strong>4.3.5 高风险人群</strong></p>
+<p>表列：维度 / 分组 / 死亡数 / 发病数 /
+病死率。维度按性别、年龄组、地区顺序，维度名只在首行显示。标题副文案「病死率高于总体
+X%」。无数据时显示「无高于总体病死率的分组」。</p>
+<p><strong>4.3.6 纳入清单</strong></p>
+<p>标题副文案「死亡病例 N · 发病病例 M」。</p>
+<p>死亡病例表列：死亡ID / 姓名 / 性别 / 年龄 / 地区 / 癌种 / ICD /
+死亡日期。</p>
+<p>发病病例表列：报告卡号 / 姓名 / 性别 / 年龄 / 地区 / 癌种 / ICD /
+确诊日期 / 死亡结局。死亡结局取值「死于所报癌种」或「—」。</p>
+<p>空值统一显示「—」（年龄为空同样显示「—」）。排序：日期升序，同日期按
+ID 升序。</p>
+<p><strong>4.3.7 分析报告</strong></p>
+<p>按第 5 节模板生成五节，标题与正文逐字一致。</p>
+<p><strong>4.3.8 ID 反查定位</strong></p>
+<p>查询框输入长度 ≥ 2 且与某条纳入清单记录的 ID 完全相等时：</p>
+<ul>
+<li>详情页顶部显示定位条：「定位 {ID}（死亡记录 / 发病记录）· 癌种「X」·
+周期 {周期}」，带「清除」按钮。</li>
+<li>纳入清单对应行高亮，癌种对照中该癌种行高亮。</li>
+<li>清除后恢复。</li>
+</ul>
+<h3 id="44-审核">4.4 审核</h3>
+<ul>
+<li>「审核通过」触发二次确认：「确认 {编号}
+的分析结果无误并通过审核？通过后可导出结果与生成综合报告。」</li>
+<li>确认后状态改为「已审核」，提示「{编号} 已审核」。</li>
+<li>仅「已审核」任务可导出。待审核时导出结果、综合报告按钮置灰，悬停提示「审核通过后可导出」「审核通过后可生成」。</li>
+<li>编辑保存后状态回到「待审核」。</li>
+</ul>
+<h3 id="45-删除">4.5 删除</h3>
+<p>二次确认：「将删除分析任务 {编号}
+及其全部结果，删除后不可恢复。」确认后移除任务并提示「{编号}
+已删除」；若正在查看该任务则返回列表。</p>
+<h3 id="46-导出">4.6 导出</h3>
+<table>
+<thead>
+<tr>
+<th>导出项</th>
+<th>文件名</th>
+<th>格式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>结果表格（CSV）</td>
+<td><code>对照分析_{编号}_{yyyymmdd}.csv</code></td>
+<td>UTF-8 带 BOM，逗号分隔，CRLF 换行</td>
+</tr>
+<tr>
+<td>结果 PDF</td>
+<td><code>对照分析_{编号}_{yyyymmdd}.pdf</code></td>
+<td>A4</td>
+</tr>
+<tr>
+<td>综合报告 PDF</td>
+<td><code>对照分析报告_{编号}_{yyyymmdd}.pdf</code></td>
+<td>A4</td>
+</tr>
+<tr>
+<td>综合报告 Word</td>
+<td><code>对照分析报告_{编号}_{yyyymmdd}.doc</code></td>
+<td>Word 可打开</td>
+</tr>
+</tbody>
+</table>
+<p><strong>CSV 内容结构</strong>（逐行）</p>
+<ol type="1">
+<li><code>死亡与发病对照分析结果</code></li>
+<li>键值区：关联ID / 统计时间 / 限定范围 / 死亡口径 / 统计口径 /
+死于所报癌种（队列）/ 计算时间 / 审核状态</li>
+<li>存在人工修正时追加：<code>数值修正</code>，<code>死亡 {原值} → {修正值}，发病 {原值} → {修正值}（人工修正）</code></li>
+<li>空行 → <code>总体,死亡数,发病数,病死率</code> → 数值行</li>
+<li>空行 → <code>周期,死亡数,发病数,病死率</code> → 各周期行</li>
+<li>空行 → <code>癌种,死亡数,发病数,病死率</code> → 各癌种行</li>
+<li>依次 <code>高风险-性别</code> / <code>高风险-年龄组</code> /
+<code>高风险-地区</code>，各段前空行，段头
+<code>{维度},分组,死亡数,发病数,病死率</code></li>
+<li>空行 → <code>分析报告,{五节全文，节间换行}</code></li>
+</ol>
+<p><strong>结果 PDF / 综合报告 Word 结构</strong></p>
+<p>结果 PDF：标题「死亡与发病对照分析结果」→ 元信息（编号 · 统计时间 ·
+计算时间 · 状态）→ 总体结果（键值表，含数值修正行）→
+关联趋势与病死率变化 → 癌种对照 → 高风险人群（性别 / 年龄组 /
+地区三张表）→ 分析结论（取第五节正文）。</p>
+<p>综合报告：标题「死亡与发病对照分析综合报告」→ 元信息（编号 ·
+生成时间）→ 一、分析概况（键值表）→ 二、关联趋势 → 三、病死率变化（周期
+/ 病死率 / 较上期，较上期为与上一非空病死率周期的差值，正数带
+<code>+</code>，首行或无法计算为 <code>—</code>）→ 四、高风险人群 →
+五、结论与建议。</p>
+<h3 id="47-交互规范">4.7 交互规范</h3>
+<ul>
+<li>点击弹窗与下拉面板以外区域关闭面板。</li>
+<li>Esc 逐层关闭：地区面板 → 癌种面板 → 弹窗 → 导出 / 报告菜单。</li>
+<li>导出 / 报告两个菜单互斥，打开一个关闭另一个。</li>
+</ul>
+<hr />
+<h2 id="5-分析报告文案模板">5 分析报告文案模板</h2>
+<h3 id="一分析概况">一、分析概况</h3>
+<ol type="1">
+<li><code>本次分析（任务编号 {编号}）的统计时间为 {起} 至 {止}，{统计口径}统计。限定范围：{范围}；死亡口径：{死亡口径}。</code>
+<ul>
+<li>统计口径：按死亡时间 / 按发病时间（登记队列）/ 按上报时间</li>
+<li>范围：<code>按癌种：A、B；按地区：X、Y</code>，无范围时为
+<code>全部数据</code>，市级值显示为 <code>XX市（全市）</code></li>
+<li>死亡口径：全部肿瘤死亡 / 死于所报癌种</li>
+</ul></li>
+<li><code>共纳入发病 {N} 例、死亡 {M} 例，病死率 {X}。</code>
+<ul>
+<li>发病数为 0
+时追加：<code>范围内无发病记录，病死率无法计算。</code></li>
+<li>存在人工修正时追加：<code>总体数值经人工修正（口径计算值：死亡 {a} / 发病 {b}）。</code></li>
+</ul></li>
+<li>死亡口径为「全部肿瘤死亡」时输出：<code>发病队列中死于所报癌种 {k} 例，占队列 {p}。</code></li>
+</ol>
+<h3 id="二周期趋势与病死率变化">二、周期趋势与病死率变化</h3>
+<ol type="1">
+<li><code>统计时间内共划分 {n} 个周期。</code></li>
+<li>病死率非空的周期中，最高与最低不是同一周期时：<code>病死率最高的周期为 {周期}（{x}），最低为 {周期}（{y}）。</code>
+| | | | | | | - | - | - | - | - |</li>
+<li>存在两个及以上病死率非空周期时：<code>与上一周期相比，最近周期病死率由 {a} 变为 {b}，{上升 d 个百分点 | 下降 |d| 个百分点 | 持平}。</code>（d
+= 最近周期病死率 − 上一周期病死率，四舍五入到 0.1）</li>
+<li>否则：<code>统计时间内仅形成 {n} 个周期，暂无法进行环比分析。</code></li>
+</ol>
+<h3 id="三癌种分布">三、癌种分布</h3>
+<ol type="1">
+<li><code>共涉及 {n} 个癌种。</code></li>
+<li>追加一句，按下列顺序取存在的项，用「；」连接，句末加「。」：
+<ul>
+<li><code>死亡数最多的癌种为「X」（d 例）</code></li>
+<li><code>发病数最多的癌种为「X」（c 例）</code></li>
+<li><code>病死率最高的癌种为「X」（p，死亡 d / 发病 c）</code>，仅统计死亡数
+&gt; 0 且发病数 &gt; 0 的癌种</li>
+</ul></li>
+</ol>
+<h3 id="四高风险人群">四、高风险人群</h3>
+<ol type="1">
+<li>存在高风险分组时，每维度取病死率最高的一组：<code>以下分组病死率高于本次总体水平：性别「男」（x%）、年龄组「…」（x%）、地区「…」（x%）。</code></li>
+<li>否则：<code>未见病死率高于总体水平的人群分组。</code></li>
+</ol>
+<h3 id="五结论与建议">五、结论与建议</h3>
+<ol type="1">
+<li><code>综合本次分析，统计时间内发病 {N} 例、死亡 {M} 例，病死率 {X}{，其中「{癌种}」病死率相对最高}。</code>（无符合条件的癌种时省略花括号部分）</li>
+<li>存在高风险分组时：<code>高风险人群集中于{同第四节列举}，建议结合随访与登记质量数据开展进一步核查。</code><br />
+否则：<code>建议持续关注登记完整性与随访质量，积累更多周期数据后再行评估。</code></li>
+<li><code>如需对外上报，请以审核通过后的导出材料为准。</code></li>
+</ol>
+<hr />
+<h2 id="6-数据留存">6 数据留存</h2>
+<p>分析任务及其结果快照须持久保存，刷新页面、关闭浏览器后重新进入仍在。</p>
+<hr />
+<h2 id="7-验收清单">7 验收清单</h2>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>验收项</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A1</td>
+<td>三个统计口径分别切换后，同一任务的死亡数、发病数、病死率随之变化且与
+3.5 一致</td>
+</tr>
+<tr>
+<td>A2</td>
+<td>按上报时间口径下，缺失上报时间的历史记录回退到临床事件日期，不被丢弃</td>
+</tr>
+<tr>
+<td>A3</td>
+<td>统计时间改动后自动吸附到周期边界，趋势粒度随跨度变化</td>
+</tr>
+<tr>
+<td>A4</td>
+<td>市级地区选中后匹配该市全部区县，区县选中只匹配本区县</td>
+</tr>
+<tr>
+<td>A5</td>
+<td>癌种 + 地区叠加过滤结果等于分别过滤的交集</td>
+</tr>
+<tr>
+<td>A6</td>
+<td>死于所报癌种口径下死亡数 ⊆ 发病数，且占队列比例与 3.8 一致</td>
+</tr>
+<tr>
+<td>A7</td>
+<td>四张指标卡数值与周期趋势、癌种对照、纳入清单可相互核对</td>
+</tr>
+<tr>
+<td>A8</td>
+<td>高风险人群只出现病死率严格高于总体的分组</td>
+</tr>
+<tr>
+<td>A9</td>
+<td>人工修正后总体数值被覆盖、口径计算值留痕、报告与导出同步</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>待审核任务不可导出，审核通过后可导出四种文件</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>四种导出文件名与格式符合 4.6</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>ID 反查在详情页显示定位条并高亮对应行</td>
+</tr>
+<tr>
+<td>A13</td>
+<td>查询与状态筛选组合生效，空态文案正确</td>
+</tr>
+<tr>
+<td>A14</td>
+<td>报告五节文案与第 5 节逐字一致</td>
+</tr>
+</tbody>
+</table>
+</body>
+</html>

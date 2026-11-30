@@ -1,0 +1,366 @@
+:root {
+  --tim-bg: #eef2f7;
+  --tim-surface: #ffffff;
+  --tim-inset: #f6f8fb;
+  --tim-row-hover: #f5f8fd;
+  --tim-border: #d7dfea;
+  --tim-border-strong: #c2ccdb;
+  --tim-text: #1e2a3a;
+  --tim-muted: #5a6b82;
+  --tim-primary: #2b5fa8;
+  --tim-primary-strong: #1c3f73;
+  --tim-primary-weak: #e8eef8;
+  --tim-danger: #a4262c;
+  --tim-danger-weak: #fdf0ef;
+  --tim-danger-border: #eec4c0;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--tim-bg);
+  color: var(--tim-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#tim-root {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 28px 64px;
+}
+
+/* zero-specificity base for every control */
+:where(#tim-root button) {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  color: var(--tim-text);
+  background: var(--tim-surface);
+  border: 1px solid var(--tim-border-strong);
+  border-radius: 4px;
+  padding: 8px 14px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+:where(#tim-root button:hover) {
+  background: var(--tim-primary-weak);
+  border-color: var(--tim-primary);
+  color: var(--tim-primary-strong);
+}
+:where(#tim-root button:focus-visible) {
+  outline: none;
+  border-color: var(--tim-primary);
+  box-shadow: 0 0 0 3px var(--tim-primary-weak);
+}
+:where(#tim-root button:disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:where(#tim-root input, #tim-root select) {
+  font: inherit;
+  font-size: 14px;
+  color: var(--tim-text);
+  background: var(--tim-surface);
+  border: 1px solid var(--tim-border);
+  border-radius: 4px;
+  padding: 7px 10px;
+  height: 34px;
+  min-width: 0;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+:where(#tim-root input:focus, #tim-root select:focus) {
+  outline: none;
+  border-color: var(--tim-primary);
+  box-shadow: 0 0 0 3px var(--tim-primary-weak);
+}
+
+/* primary action */
+.tim-btn {
+  background: var(--tim-primary);
+  border-color: var(--tim-primary);
+  color: #fff;
+}
+.tim-btn:hover {
+  background: var(--tim-primary-strong);
+  border-color: var(--tim-primary-strong);
+  color: #fff;
+}
+
+/* nav */
+.tim-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  margin-bottom: 20px;
+  background: var(--tim-surface);
+  border: 1px solid var(--tim-border);
+  border-radius: 6px;
+}
+.tim-nav button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--tim-muted);
+  font-size: 14px;
+  padding: 8px 16px;
+}
+.tim-nav button:hover {
+  background: var(--tim-primary-weak);
+  border-color: transparent;
+  color: var(--tim-primary-strong);
+}
+.tim-nav button[aria-current],
+.tim-nav button[aria-pressed="true"],
+.tim-nav button[aria-selected="true"],
+.tim-nav button[data-active="true"],
+.tim-nav button[data-current="true"],
+.tim-nav button.tim-active,
+.tim-nav button.tim-current {
+  background: var(--tim-primary);
+  border-color: var(--tim-primary);
+  color: #fff;
+  font-weight: 600;
+}
+/* current page derived from the page section, independent of the button attribute B chooses */
+.tim-nav:has(~ .tim-page[data-page="P1"]) button[data-page="P1"],
+.tim-nav:has(~ .tim-page[data-page="P2"]) button[data-page="P2"],
+.tim-nav:has(~ .tim-page[data-page="P3"]) button[data-page="P3"],
+.tim-nav:has(~ .tim-page[data-page="P4"]) button[data-page="P4"],
+.tim-nav:has(~ .tim-page[data-page="P5"]) button[data-page="P5"] {
+  background: var(--tim-primary);
+  border-color: var(--tim-primary);
+  color: #fff;
+  font-weight: 600;
+}
+
+/* page */
+.tim-page {
+  padding: 22px 24px 28px;
+  background: var(--tim-surface);
+  border: 1px solid var(--tim-border);
+  border-radius: 6px;
+}
+.tim-title {
+  margin: 0 0 20px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--tim-primary-strong);
+}
+
+/* filters */
+.tim-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 20px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: var(--tim-inset);
+  border: 1px solid var(--tim-border);
+  border-radius: 6px;
+}
+.tim-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--tim-muted);
+  white-space: nowrap;
+}
+.tim-filters input,
+.tim-filters select {
+  width: 160px;
+  background: var(--tim-surface);
+}
+
+/* toolbar */
+.tim-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+/* table */
+.tim-table {
+  width: 100%;
+  margin: 0 auto;
+  border-collapse: collapse;
+  font-size: 13px;
+  background: var(--tim-surface);
+}
+.tim-table th,
+.tim-table td {
+  border: 1px solid var(--tim-border);
+  padding: 9px 12px;
+  text-align: left;
+}
+.tim-table th {
+  background: var(--tim-inset);
+  color: var(--tim-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.tim-table td {
+  color: var(--tim-text);
+  vertical-align: middle;
+}
+.tim-table tbody tr:hover {
+  background: var(--tim-row-hover);
+}
+
+/* inline actions */
+.tim-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+.tim-actions button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+/* status badge */
+.tim-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--tim-primary-strong);
+  background: var(--tim-primary-weak);
+  border: 1px solid var(--tim-border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+/* drawer */
+.tim-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  width: 380px;
+  max-width: 92vw;
+  padding: 22px 24px;
+  overflow-y: auto;
+  background: var(--tim-surface);
+  border-left: 1px solid var(--tim-border);
+  box-shadow: -8px 0 28px rgba(20, 40, 80, 0.12);
+}
+.tim-drawer h2 {
+  margin: 0 0 18px;
+  padding-bottom: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--tim-primary-strong);
+  border-bottom: 1px solid var(--tim-border);
+}
+.tim-drawer label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--tim-muted);
+}
+.tim-drawer input,
+.tim-drawer select {
+  width: 100%;
+  background: var(--tim-surface);
+}
+.tim-drawer button {
+  margin: 8px 8px 0 0;
+}
+
+/* errors */
+.tim-error {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--tim-danger);
+  background: var(--tim-danger-weak);
+  border: 1px solid var(--tim-danger-border);
+  border-radius: 4px;
+}
+.tim-error > * + * {
+  margin-top: 4px;
+}
+
+/* chart */
+.tim-chart {
+  margin-top: 18px;
+  padding: 16px;
+  background: var(--tim-surface);
+  border: 1px solid var(--tim-border);
+  border-radius: 6px;
+}
+.tim-chart svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.tim-chart svg polyline:not([stroke]) {
+  fill: none;
+  stroke: var(--tim-primary);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.tim-chart svg rect:not([fill]) {
+  fill: var(--tim-primary);
+}
+.tim-chart svg text {
+  fill: var(--tim-muted);
+  font-size: 12px;
+}
+
+/* detail and ticket */
+.tim-detail,
+.tim-ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 16px 18px;
+  background: var(--tim-inset);
+  border: 1px solid var(--tim-border);
+  border-radius: 6px;
+}
+
+/* empty state */
+.tim-empty {
+  padding: 28px 12px;
+  text-align: center;
+  color: var(--tim-muted);
+}
+.tim-empty button {
+  margin-top: 6px;
+}
+
+/* narrow layout */
+@media (max-width: 640px) {
+  #tim-root { padding: 16px 14px 48px; }
+  .tim-page { padding: 16px 14px 20px; }
+  .tim-detail,
+  .tim-ticket { padding: 12px; }
+  .tim-filters input,
+  .tim-filters select { width: 100%; }
+  .tim-drawer {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 82vh;
+    border-left: none;
+    border-top: 1px solid var(--tim-border);
+    box-shadow: 0 -8px 28px rgba(20, 40, 80, 0.12);
+  }
+}

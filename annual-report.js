@@ -391,9 +391,24 @@
   var LS = { tasks: "jx_ar_tasks_v1", templates: "jx_ar_templates_v1", subs: "jx_ar_submissions_v1", arch: "jx_ar_archives_v1", cur: "jx_ar_current_v1" };
   /* ===================== 2. 常量 ===================== */
   var AGE18 = ["0-4","5-9","10-14","15-19","20-24","25-29","30-34","35-39","40-44","45-49","50-54","55-59","60-64","65-69","70-74","75-79","80-84","85+"];
-  var CN2000_W = [7015,7523,8491,8559,7598,7559,8212,8870,8120,7302,5911,4578,3388,2657,1948,1328,712,345];
-  var SEGI_W = [12000,10000,9000,9000,8000,8000,6000,6000,6000,6000,5000,4000,4000,3000,2000,1000,500,500];
+  var CN2000_W = (window.StdPopTpl && StdPopTpl.weights('cn')) || [7015,7523,8491,8559,7598,7559,8212,8870,8120,7302,5911,4578,3388,2657,1948,1328,712,345];
+  var SEGI_W = (window.StdPopTpl && StdPopTpl.weights('world')) || [12000,10000,9000,9000,8000,8000,6000,6000,6000,6000,5000,4000,4000,3000,2000,1000,500,500];
   var STD_POP = { cn: { label: "中国 2000 年标准人口（中标率）", weights: CN2000_W }, world: { label: "Segi 世界标准人口（世标率）", weights: SEGI_W } };
+  /* 标准人口结构模板（人口基数管理维护）：口径名称与可选范围统一从注册表取，权重单源 */
+  function stdPopName(v) {
+    var t = window.StdPopTpl && StdPopTpl.byId(v);
+    if (t) return t.name;
+    if (v === 'world') return 'Segi 世界标准人口';
+    if (v === 'cn') return '中国 2000 年标准人口';
+    return '已失效的标准人口模板（权重以任务快照为准）';
+  }
+  function stdPopOptions(selected) {
+    var list = (window.StdPopTpl ? StdPopTpl.optionsFor('疾病负担评估') : [ { id: 'cn', name: '中国 2000 年标准人口（中标率）' }, { id: 'world', name: 'Segi 世界标准人口（世标率）' } ]);
+    return list.map(function (t) {
+      return '<option value="' + t.id + '"' + (selected === t.id ? ' selected' : '') + '>' + t.name + '</option>';
+    }).join('');
+  }
+  function stdPopSnapshot(id) { var w = window.StdPopTpl ? StdPopTpl.weights(id) : null; return w ? w.slice() : null; }
   // 国家登记质量评价参考阈值（与 analysis.js / 省级登记方案口径一致：MV 66–95、DCO<15、M/I 0.6–0.8）
   var QC_THRESH = { mvMin: 66, mvMax: 95, dco: 15, ub: 5, ou: 5, miLow: 0.6, miHigh: 0.8, hvMin: 60, ageUnkMax: 1, sexUnkMax: 0.5, morphUnkMax: 10 };
   var QC_PROV = { mv: 76.5, hv: 68.1, dco: 3.8, ub: 1.2, ou: 0.6, mi: 0.62, ageUnk: 0.4, sexUnk: 0.1, morphUnk: 6.8 };
@@ -717,7 +732,7 @@
     add('行政层级', t.adminLevel || '省级');
     add('数据时间范围', (t.periodStart || '—') + ' ~ ' + (t.periodEnd || '—'));
     add('人口口径', t.popCal === 'household' ? '户籍人口' : '常住人口');
-    add('标准人口', t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口');
+    add('标准人口', stdPopName(t.stdPop));
     add('癌种范围', t.cancer);
     add('报告卡总数', fmt(r.cards));
     add('合并后有效病例', fmt(r.valid));
@@ -1039,6 +1054,8 @@
   var templates = loadLS(LS.templates, seedTemplates());
   var submissions = loadLS(LS.subs, seedSubs());
   var archives = loadLS(LS.arch, seedArch());
+  /* 供人口基数管理的模板删除/禁用守卫查询任务引用（只读） */
+  window.arGetTasks = function () { return tasks; };
 
   /* ---------- 存量数据迁移：给老任务补齐阶段化字段 ----------
      浏览器 localStorage 里可能还存着旧版任务（只有 agg/valid 两个开关）。
@@ -1463,7 +1480,7 @@
       return pageToolbar('年报记录') + '<div class="panel"><div class="panel-body"><div style="text-align:center;color:#94a3b8;padding:40px 16px">尚未选择年报记录，请先到「年报记录」列表选择一条记录。<br><br><button class="btn btn-primary" onclick="arGoPage(\'ar-tasks\')">去年报记录</button></div></div></div>';
     }
     var popCalTxt = t.popCal === 'household' ? '户籍人口' : '常住人口';
-    var stdPopTxt = t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口';
+    var stdPopTxt = stdPopName(t.stdPop);
     var canEdit = taskCaps(t).edit;
     var head = '<div class="page-toolbar" style="margin-bottom:12px">' +
       '<div style="font-size:16px;font-weight:700;color:#1f2937;display:flex;align-items:center;gap:8px"><span style="width:4px;height:18px;background:var(--primary);border-radius:2px;display:inline-block"></span>' + e(t.title) + '</div>' +
@@ -1951,7 +1968,7 @@
       '<div class="form-group"><label>人口口径</label><select' + lk + ' onchange="arSetTaskPopCal(this.value)">' +
       '<option value="usual"' + (t.popCal === 'usual' ? ' selected' : '') + '>常住人口</option><option value="household"' + (t.popCal === 'household' ? ' selected' : '') + '>户籍人口</option></select></div>' +
       '<div class="form-group"><label>标准人口</label><select' + lk + ' onchange="arSetTaskStdPop(this.value)">' +
-      '<option value="cn"' + (t.stdPop === 'cn' ? ' selected' : '') + '>中国 2000 年标准人口</option><option value="world"' + (t.stdPop === 'world' ? ' selected' : '') + '>Segi 世界标准人口</option></select></div>' +
+      stdPopOptions(t.stdPop) + '</select></div>' +
       '<div class="form-group"><label>癌种范围</label><select' + lk + ' onchange="arSetTaskCancer(this.value)">' +
       CANCERS.map(function (c) { return '<option' + (t.cancer === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select></div>' +
       '<div class="form-group"><label>报告结构</label><select disabled><option>八章标准年报（固定）</option></select></div>' +
@@ -2022,7 +2039,7 @@
         '<td class="code">' + badge('success', '完整') + '</td></tr>';
     }).join('');
     var popCalTxt = t.popCal === 'household' ? '户籍人口' : '常住人口';
-    var stdPopTxt = t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口';
+    var stdPopTxt = stdPopName(t.stdPop);
     var body = '<div class="panel" style="margin-bottom:16px"><div class="panel-body">' +
       '<div class="ar-ctx-line"><span>统计年度 <b>' + e(t.year) + '</b></span><span>覆盖范围 <b>' + e(scopeLabel(t)) + '</b></span>' +
       '<span>人口口径 <b>' + popCalTxt + '</b></span><span>标准人口 <b>' + stdPopTxt + '</b></span>' +
@@ -2363,7 +2380,7 @@
       ['行政层级', t.adminLevel || '省级'],
       ['数据时间范围', (t.periodStart || '—') + ' ~ ' + (t.periodEnd || '—')],
       ['人口口径', t.popCal === 'household' ? '户籍人口' : '常住人口'],
-      ['标准人口', t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口'],
+      ['标准人口', stdPopName(t.stdPop)],
       ['癌种范围', t.cancer], ['定稿版本', t.version],
       ['创建人 / 时间', (t.createdBy || '—') + ' · ' + (t.createdAt || '—')],
       ['数据版本', t.dataVersion || '—']
@@ -2419,8 +2436,7 @@
       '<option value="usual"' + (t.popCal === 'usual' ? ' selected' : '') + '>常住人口</option>' +
       '<option value="household"' + (t.popCal === 'household' ? ' selected' : '') + '>户籍人口</option></select></div>' +
       '<div class="form-group"><label>标准人口</label><select id="arBaseStdPop"' + lk + '>' +
-      '<option value="cn"' + (t.stdPop === 'cn' ? ' selected' : '') + '>中国 2000 年标准人口（中标率）</option>' +
-      '<option value="world"' + (t.stdPop === 'world' ? ' selected' : '') + '>Segi 世界标准人口（世标率）</option></select></div>' +
+      stdPopOptions(t.stdPop) + '</select></div>' +
       '<div class="form-group"><label>分析癌种</label><select id="arBaseCancer"' + lk + '>' +
       CANCERS.map(function (c) { return '<option' + (t.cancer === c ? ' selected' : '') + '>' + e(c) + '</option>'; }).join('') +
       '</select></div>' +
@@ -2502,7 +2518,7 @@
     var changed = [];
     if (String(t.year) !== String(year)) changed.push('报告年度 ' + t.year + ' → ' + year);
     if (t.popCal !== popCal) changed.push('人口口径 → ' + (popCal === 'household' ? '户籍人口' : '常住人口'));
-    if (t.stdPop !== stdPop) changed.push('标准人口 → ' + (stdPop === 'world' ? 'Segi 世界' : '中国 2000'));
+    if (t.stdPop !== stdPop) changed.push('标准人口 → ' + stdPopName(stdPop));
     if (t.cancer !== cancer) changed.push('分析癌种 → ' + cancer);
     if (t.templateId !== tplId) changed.push('报告模板 → ' + ((tplById(tplId) || {}).name || tplId));
     if (t.scope !== scope) changed.push('覆盖范围 → ' + (scope === 'city' ? '按设区市' : '全省'));
@@ -2510,7 +2526,7 @@
     if (t.adminLevel !== adminLevel) changed.push('行政层级 → ' + adminLevel);
     if (t.title !== title) changed.push('报告标题 → ' + title);
 
-    t.year = year; t.popCal = popCal; t.stdPop = stdPop; t.cancer = cancer;
+    t.year = year; t.popCal = popCal; t.stdPop = stdPop; t.stdPopWeights = stdPopSnapshot(stdPop); t.cancer = cancer;
     t.templateId = tplId; t.scope = scope; t.title = title;
     t.orgLevels = orgLevels; t.adminLevel = adminLevel; t.periodStart = periodStart; t.periodEnd = periodEnd;
     t.isPublic = isPublic;
@@ -2740,7 +2756,7 @@
   function statTableHtml(tb, t) {
     var pop = 45300000;
     var popWan = pop / 10000;
-    var stdLabel = t.stdPop === 'world' ? '世标率' : '中标率';
+    var stdLabel = t.stdPop === 'cn' ? '中标率' : (t.stdPop === 'world' ? '世标率' : '标化率');
     var head, body;
 
     if (tb.id === 't1' || tb.id === 't2') {
@@ -2822,7 +2838,7 @@
     }
 
     return '<div class="ar-table-caption">' + e(tb.no) + '　' + e(tb.name) +
-      '<span class="ar-table-note">数据快照 ' + e((t.stats || {}).snapshotAt || '—') + ' · 数据版本 ' + e(t.dataVersion || '—') + ' · ' + e(stdLabel) + '口径按 ' + (t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口') + '</span></div>' +
+      '<span class="ar-table-note">数据快照 ' + e((t.stats || {}).snapshotAt || '—') + ' · 数据版本 ' + e(t.dataVersion || '—') + ' · ' + e(stdLabel) + '口径按 ' + stdPopName(t.stdPop) + '</span></div>' +
       '<div class="table-wrap"><table class="data-table" style="width:100%;min-width:0"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
   }
 
@@ -2852,7 +2868,14 @@
         arr.push({ key: String(r.year), name: String(r.year) + ' 年', value: deathSide ? (rateSide ? r.deathRate : r.death) : (rateSide ? r.incRate : r.inc), note: '发病 ' + fmt(r.inc) + ' 例 / 死亡 ' + fmt(r.death) + ' 例' });
       });
     } else if (x === '年龄组') {
-      AGE18.forEach(function (a, i) { arr.push({ key: a, name: a + ' 岁', value: (CN2000_W[i] + SEGI_W[i]) / 20, note: '中标权重 ' + CN2000_W[i] + ' · 世标权重 ' + SEGI_W[i] }); });
+      /* 口径随任务所选标准人口模板：内置口径展示中标/世标双权重，自定义模板展示其权重 */
+      var tplT = window.StdPopTpl ? StdPopTpl.byId(t.stdPop) : null;
+      var tplW = tplT && !tplT.builtin ? (t.stdPopWeights || tplT.weights) : null;
+      if (tplW) {
+        AGE18.forEach(function (a, i) { arr.push({ key: a, name: a + ' 岁', value: tplW[i] / 10, note: stdPopName(t.stdPop) + ' 权重 ' + tplW[i] }); });
+      } else {
+        AGE18.forEach(function (a, i) { arr.push({ key: a, name: a + ' 岁', value: (CN2000_W[i] + SEGI_W[i]) / 20, note: '中标权重 ' + CN2000_W[i] + ' · 世标权重 ' + SEGI_W[i] }); });
+      }
     } else if (x === '性别') {
       arr = [
         { key: '男', name: '男性', value: deathSide ? (rateSide ? 121.5 : 28010) : (rateSide ? 195.8 : 43900), note: '全省分性别汇总' },
@@ -3975,7 +3998,7 @@
         '<span class="ar-hint">至</span>' +
         '<input type="date" id="ntPeriodEnd" value="' + years[0] + '-12-31"></div>', '病例纳入区间（按确诊 / 死亡日期），默认整个自然年') +
       f('人口口径', sel('ntPopCal', [['usual', '常住人口（与国家年报一致）'], ['household', '户籍人口']], 'usual'), '影响发病率 / 死亡率分母') +
-      f('标准人口', sel('ntStdPop', [['cn', '中国 2000 年标准人口'], ['world', 'Segi 世界标准人口']], 'cn'), '影响世界 / 中国标化率') +
+      f('标准人口', '<select id="ntStdPop">' + stdPopOptions('cn') + '</select>', '影响标化率计算口径') +
       f('癌种范围', sel('ntCancer', [['全部恶性肿瘤', '全部恶性肿瘤（ICD C00–C97）'], ['主要恶性肿瘤', '主要恶性肿瘤（前 10 位顺位）'], ['消化器官', '消化系统恶性肿瘤'], ['呼吸系统', '呼吸系统恶性肿瘤']], '全部恶性肿瘤')) +
       '</div>' +
       '<div class="ar-form-group full" id="ntCityWrap" style="display:none"><label>选择设区市<span style="color:#b42318"> *</span></label>' +
@@ -4050,7 +4073,7 @@
     var task = {
       id: id, title: title, year: String(year), scope: scope, cities: cities,
       templateId: tpl.id, templateSnapshot: templateSnapshotForTask(tpl), status: 'draft', version: 'V0.1',
-      popCal: document.getElementById('ntPopCal').value, stdPop: document.getElementById('ntStdPop').value,
+      popCal: document.getElementById('ntPopCal').value, stdPop: document.getElementById('ntStdPop').value, stdPopWeights: stdPopSnapshot(document.getElementById('ntStdPop').value),
       cancer: document.getElementById('ntCancer').value,
       orgLevels: orgLevels, adminLevel: adminLevel, periodStart: periodStart, periodEnd: periodEnd,
       isPublic: isPublic, registryVersionId: registryVersionId,
@@ -4062,7 +4085,7 @@
       stats: { done: false, tables: [], charts: [], snapshotAt: '', dataVersion: '' },
       review: { rounds: [] }, release: {},
       agg: { done: false, result: null }, valid: { done: false, result: null }, chapters: {}, corrections: [],
-      stageLog: [{ at: nowStr(), action: '创建任务并确认编制基准', from: '', to: 'data', note: year + ' 年度年报编制任务建立，口径：' + (scope === 'jx' ? '全省' : '按设区市') + ' · ' + (document.getElementById('ntPopCal').value === 'household' ? '户籍人口' : '常住人口') + ' · ' + (document.getElementById('ntStdPop').value === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口') + ' · 数据区间 ' + periodStart + '~' + periodEnd, by: '省级上报岗' }],
+      stageLog: [{ at: nowStr(), action: '创建任务并确认编制基准', from: '', to: 'data', note: year + ' 年度年报编制任务建立，口径：' + (scope === 'jx' ? '全省' : '按设区市') + ' · ' + (document.getElementById('ntPopCal').value === 'household' ? '户籍人口' : '常住人口') + ' · ' + stdPopName(document.getElementById('ntStdPop').value) + ' · 数据区间 ' + periodStart + '~' + periodEnd, by: '省级上报岗' }],
       exportCfg: { format: 'pdf', ci5: true, channels: ['nccr'] },
       createdAt: nowStr(), updatedAt: nowStr(), createdBy: "省级上报岗"
     };
@@ -4571,7 +4594,7 @@
       body +
       '<div class="meta">' +
       '任务编号：' + e(t.id) + '　版本：' + e(t.version) + '<br>' +
-      '编制基准：' + (t.popCal === 'household' ? '户籍人口' : '常住人口') + ' · ' + (t.stdPop === 'world' ? 'Segi 世界标准人口' : '中国 2000 年标准人口') + ' · 分析癌种 ' + e(t.cancer) + '<br>' +
+      '编制基准：' + (t.popCal === 'household' ? '户籍人口' : '常住人口') + ' · ' + stdPopName(t.stdPop) + ' · 分析癌种 ' + e(t.cancer) + '<br>' +
       '数据版本：' + e(t.dataVersion || '—') + '　统计快照：' + e((t.stats || {}).snapshotAt || '—') + '<br>' +
       '制表单位：江西省肿瘤登记中心　导出时间：' + e(nowStr()) +
       '</div></body></html>';
@@ -4822,7 +4845,7 @@
   window.arSetTaskScope = function (v) { var t = curTask(); if (!t) return; t.scope = v; t.cities = (v === 'city') ? [] : ['jx']; markStale(t); touch(t); renderPage('ar-workbench'); };
   window.arToggleCity = function (id, on) { var t = curTask(); if (!t) return; if (on) { if (t.cities.indexOf(id) < 0) t.cities.push(id); } else t.cities = t.cities.filter(function (c) { return c !== id; }); markStale(t); touch(t); renderPage('ar-workbench'); };
   window.arSetTaskPopCal = function (v) { var t = curTask(); if (!t) return; t.popCal = v; markStale(t); touch(t); renderPage('ar-workbench'); };
-  window.arSetTaskStdPop = function (v) { var t = curTask(); if (!t) return; t.stdPop = v; markStale(t); touch(t); renderPage('ar-workbench'); };
+  window.arSetTaskStdPop = function (v) { var t = curTask(); if (!t) return; t.stdPop = v; t.stdPopWeights = stdPopSnapshot(v); markStale(t); touch(t); renderPage('ar-workbench'); };
   window.arSetTaskCancer = function (v) { var t = curTask(); if (!t) return; t.cancer = v; markStale(t); touch(t); renderPage('ar-workbench'); };
 
   /* 模板管理动作 */

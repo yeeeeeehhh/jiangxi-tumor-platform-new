@@ -1,0 +1,12 @@
+{
+  "passed": 39,
+  "failed": 0,
+  "pageErrors": [],
+  "url": "http://127.0.0.1:8017/app.html#cap-assessment",
+  "screenshots": [
+    "page-desktop.png",
+    "page-detail.png",
+    "page-mobile.png"
+  ],
+  "downloadedReport": "report-profile.doc"
+}

@@ -1,0 +1,50 @@
+[
+  {
+    "username": "zhangmin",
+    "name": "张质控",
+    "role": "质控员",
+    "department": "质控办",
+    "salt": "67b66288be863b332098303f7bbf952c",
+    "hash": "5489e89f034218984c4786c88c0cc0fd2b987d99d4f4cfc335485b18ca28cceb48d15863e8db514e3b9cb7db22692f7dfbf05dfcdccfd6347ecba7dd96265c65"
+  },
+  {
+    "username": "liuwei",
+    "name": "刘质控",
+    "role": "质控员",
+    "department": "质控办",
+    "salt": "4ebcee5b0cff30e6d0fa228d8ac69f96",
+    "hash": "bdb1eb01f79f1fce5525ee7220c7387c1c1fb59de018802d4ae34fd193efb24e3afeae5b9c32c8a62e80f2ba66bc385926f4b899e6680ee403cdcd8cb57c6818"
+  },
+  {
+    "username": "wangdoctor",
+    "name": "王医生",
+    "role": "责任医生",
+    "department": "肿瘤内科",
+    "salt": "69bc93eea9a120c3b82ba78662e3537b",
+    "hash": "d583bd035c49a61f1d83d37904e378e166efd0335cd69fad95ad3590cd5dd947a6406a5ef9ecef158744008af74d3affe9ca22585e4eea0f5d79bc71b0e2c6f0"
+  },
+  {
+    "username": "lidoctor",
+    "name": "李医生",
+    "role": "责任医生",
+    "department": "呼吸内科",
+    "salt": "b5968c3d517b5aa170383abd2c1d59c2",
+    "hash": "b3c7739a4ab5944d683f528a1b6373d6dbb3e7f4ffad5a89623d3c06d55b2220ad92ccc37b016f4909a88a03aecea441194c1fa5c4d6f5a83be88962ba5022e7"
+  },
+  {
+    "username": "zhdoctor",
+    "name": "赵医生",
+    "role": "责任医生",
+    "department": "胸外科",
+    "salt": "658a97b0c247524f537d66cd8eb5c4a4",
+    "hash": "25e825c98ecdaf553c4687ca1dfc274e1d4c66821ed0aecc29b2cd2743036274375374c09d8fef83ef5910a47e3334a640816f8f1caac68092431dc02dfe17c9"
+  },
+  {
+    "username": "chenexpert",
+    "name": "陈专家",
+    "role": "责任专家",
+    "department": "肿瘤内科",
+    "salt": "d9ddebfa712ffa534e2f78c4878c81e3",
+    "hash": "651d0c20bf2339efe5a4fca52a84d7e2f08e32646c4063c9ab9ea06dfb9fa8b5716eacf86531aa0801f203a786f2077ab2eb18a5b1e7fc936472492f05c0fba4"
+  }
+]

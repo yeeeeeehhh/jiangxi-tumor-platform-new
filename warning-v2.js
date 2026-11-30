@@ -1,4 +1,4 @@
-/* 预警检测V2：卫健职能监管工作台。独立路由、数据模型和本地配置。 */
+/* 预警检测：卫健职能监管工作台。独立路由、数据模型和本地配置。 */
 (function () {
   'use strict';
   const M = window.WarningV2Model;
@@ -24,7 +24,7 @@
   const fact = (name,value,large=false) => '<dl class="wv2-fact"><dt>'+E(name)+'</dt><dd'+(large?' class="wv2-metric"':'')+'>'+E(value)+'</dd></dl>';
   const definition = (name,text) => '<div class="wv2-definition"><h3>'+E(name)+'</h3><p>'+E(text)+'</p></div>';
   function header(title,subtitle,active) {
-    return '<div class="wv2-head"><div><div class="wv2-eyebrow">江西省 · 卫健职能监管</div><h1>'+E(title)+'</h1><p class="wv2-subtitle">'+E(subtitle)+'</p></div><div class="wv2-head-right"><span class="wv2-demo">演示数据 · 本机保存</span><p class="wv2-muted wv2-small" style="margin-top:7px">监测批次 '+M.AS_OF+'</p></div></div><nav class="wv2-nav" aria-label="预警检测V2导航">'+[['wv2-overview','监管总览'],['wv2-records','预警记录'],['wv2-rules','规则中心']].map(([id,text])=>'<a href="#'+id+'"'+(id===active?' aria-current="page"':'')+'>'+text+'</a>').join('')+'</nav>';
+    return '<div class="wv2-head"><div><div class="wv2-eyebrow">江西省 · 卫健职能监管</div><h1>'+E(title)+'</h1><p class="wv2-subtitle">'+E(subtitle)+'</p></div><div class="wv2-head-right"><span class="wv2-demo">演示数据 · 本机保存</span><p class="wv2-muted wv2-small" style="margin-top:7px">监测批次 '+M.AS_OF+'</p></div></div><nav class="wv2-nav" aria-label="预警检测导航">'+[['wv2-overview','监管总览'],['wv2-records','预警记录'],['wv2-rules','规则中心']].map(([id,text])=>'<a href="#'+id+'"'+(id===active?' aria-current="page"':'')+'>'+text+'</a>').join('')+'</nav>';
   }
   function setRecords(values) { S.filters={...values};S.page=1;go('wv2-records'); }
   function domainTabs(type,selected,counts) {
@@ -37,7 +37,7 @@
     const dist=regions.map(region=>({region,list:active.filter(r=>r.region===region)})).filter(x=>x.list.length).sort((a,b)=>b.list.length-a.list.length);
     const max=Math.max(1,...dist.map(x=>x.list.length));
     const bars=dist.map(x=>{const h=x.list.filter(r=>r.level==='HIGH').length;return '<button class="wv2-bar-row" data-wv2="region-records" data-id="'+x.region+'" aria-label="查看'+x.region+x.list.length+'条在办事项"><span>'+x.region+'</span><span class="wv2-bar-track"><span class="wv2-bar-high" style="width:'+h/max*100+'%"></span><span class="wv2-bar-main" style="width:'+(x.list.length-h)/max*100+'%"></span></span><strong class="wv2-num">'+x.list.length+'</strong></button>';}).join('');
-    return header('预警检测V2','掌握辖区防治风险，明确监管重点，跟踪核查落实。','wv2-overview')+
+    return header('预警检测','掌握辖区防治风险，明确监管重点，跟踪核查落实。','wv2-overview')+
       '<div class="wv2-row wv2-between"><div class="wv2-row"><label class="wv2-small wv2-muted" for="wv2-region">监管范围</label><select id="wv2-region" class="wv2-select" data-wv2-change="overview-region">'+opt(regions,S.region,'江西省 · 全部地区')+'</select></div>'+btn('查看全部记录','all-records')+'</div>'+
       '<div class="wv2-kpis">'+kpis.map(([name,n,hint,key])=>'<button class="wv2-kpi '+(key==='high'?'is-high':'')+'" data-wv2="kpi" data-id="'+key+'"><span>'+name+'</span><strong class="wv2-num">'+n+'</strong><small>'+hint+'</small></button>').join('')+'</div>'+
       '<div class="wv2-section-title"><h2>五大监管领域</h2><span class="wv2-muted wv2-small">'+M.rules.length+' 个预警点 · 点击查看在办事项</span></div><div class="wv2-domains">'+M.domains.map(d=>{const s=M.summary(records.filter(r=>r.domain===d.id));return '<button class="wv2-domain" data-wv2="domain-records" data-id="'+d.id+'"><span class="wv2-domain-id">领域 '+d.id+' · '+M.rules.filter(r=>r.domain===d.id).length+' 个预警点</span><h3>'+d.short+'</h3><div class="wv2-domain-count"><strong>'+s.open+'</strong><span>在办 / 重点 '+s.high+'</span></div><p>'+d.question+'</p></button>';}).join('')+'</div>'+
@@ -164,8 +164,8 @@
     if(action==='config')return configDialog(id);
     if(action==='simulate')return simulateDialog(id);
     if(action.startsWith('workflow-'))return workflowDialog(id,action.slice(9));
-    if(action==='export-records'){const rows=M.filter(store.all(),S.filters);return download('预警检测V2_监管事项_'+M.AS_OF+'.csv',[['演示记录编号','预警事项','规则编号','领域','地区','癌种/队列','评价周期','发现日期','业务级别','核查状态','归口职能','触发依据','规则版本','核查期限'],...rows.map(r=>[r.id,r.title,r.ruleId,M.getDomain(r.domain).name,r.area,r.cancer,r.period,r.found,levels[r.level],statuses[r.status],r.owner,r.summary,'V'+r.ruleSnapshot.version,r.deadline])]);}
-    if(action==='export-rules')return download('预警检测V2_规则目录_'+M.AS_OF+'.csv',[['编号','预警点','监管领域','计算范围','现行关注条件','现行重点条件','验证方式','归口职能','本机版本','范围配置'],...M.rules.map(r=>{const c=store.config(r.id),d=M.describe(c.params);return[r.id,r.name,M.getDomain(r.domain).name,r.scope,d?.attention||r.attention,d?.high||r.high,r.readiness,r.owner,'V'+c.version,c.enabled?'已纳入':'已停用'];})]);
+    if(action==='export-records'){const rows=M.filter(store.all(),S.filters);return download('预警检测_监管事项_'+M.AS_OF+'.csv',[['演示记录编号','预警事项','规则编号','领域','地区','癌种/队列','评价周期','发现日期','业务级别','核查状态','归口职能','触发依据','规则版本','核查期限'],...rows.map(r=>[r.id,r.title,r.ruleId,M.getDomain(r.domain).name,r.area,r.cancer,r.period,r.found,levels[r.level],statuses[r.status],r.owner,r.summary,'V'+r.ruleSnapshot.version,r.deadline])]);}
+    if(action==='export-rules')return download('预警检测_规则目录_'+M.AS_OF+'.csv',[['编号','预警点','监管领域','计算范围','现行关注条件','现行重点条件','验证方式','归口职能','本机版本','范围配置'],...M.rules.map(r=>{const c=store.config(r.id),d=M.describe(c.params);return[r.id,r.name,M.getDomain(r.domain).name,r.scope,d?.attention||r.attention,d?.high||r.high,r.readiness,r.owner,'V'+c.version,c.enabled?'已纳入':'已停用'];})]);
   });
   document.addEventListener('change',e=>{if(e.target.dataset.wv2Change==='overview-region'){S.region=e.target.value;render();}});
   document.addEventListener('submit',e=>{

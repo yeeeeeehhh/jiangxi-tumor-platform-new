@@ -6,7 +6,12 @@
     'analysis-burden': { title: '疾病统计' },
     'analysis-progress': { title: '报卡工作量' },
     'analysis-quality': { title: '报卡质量监测' },
-    'report-files': { title: '报表文件库' }
+    'report-files': { title: '报表文件库' },
+    'analysis-tpl': { title: '分析资产管理' },
+    'analysis-export-tasks': { title: '导出任务中心' },
+    'analysis-op-logs': { title: '操作日志审计' },
+    'analysis-indicator': { title: '统计指标管理' },
+    'analysis-missed-rate': { title: '漏报率分析' }
   };
 
   var DEFAULTS = {
@@ -34,8 +39,18 @@
     chartsCollapsed: false,
     highlight: '',
     onlyAbnormal: false,
+    /* 统计指标时间趋势（2026-11-23）：趋势面板开关 / 时间跨度（年）/ 被隐藏的序列 key */
+    trendOpen: false,
+    trendSpan: '5',
+    trendView: 'cards',
+    trendHidden: null, // null = 尚未调整，按 TREND_DEFAULT_HIDDEN 取舍
     abnormalSite: null,
     qualityTab: 'process',
+    /* 数据质量评估报告（2026-11-13 新增）：'' = 报卡监测表格，'list' = 报告查询，'detail' = 报告详情 */
+    qcReportView: '',
+    qcReportDetailId: '',
+    qcReportKeyword: '',
+    qcReportYear: '全部',
     crossTpl: 'site_sex',
     crossRow: 'ICD',
     crossCol: '性别',
@@ -52,7 +67,17 @@
     fileDateEnd: '2026-06-30',
     previewId: null,
     uploadOpen: false,
-    fileSelectedIds: []
+    fileSelectedIds: [],
+    /* A~E 新增状态（最小可用） */
+    modal: null,
+    sort: { key: 'time', dir: 'desc' },
+    queryId: null,
+    chartType: '柱状图',
+    chartColor: '#3b82f6',
+    tplKeyword: '',
+    logKeyword: '',
+    logType: '全部',
+    assetTab: 'tpl'
   };
 
   var state = Object.assign({}, DEFAULTS);
@@ -127,14 +152,14 @@
     0.074, 0.071, 0.068, 0.066, 0.064, 0.060,
     0.055, 0.049, 0.044, 0.033, 0.022, 0.019
   ];
-  // Segi's 世界标准人口（IARC / 国家癌症中心世标率，合计 100000）
-  var SEGI_W = [
+  // Segi's 世界标准人口（IARC / 国家癌症中心世标率）与 2000 年中国标准人口（中标率）：
+  // 权重单源——优先取「人口基数管理 · 标准人口结构模板」注册表（内置模板同值），取不到时回退本地副本
+  var SEGI_W = (window.StdPopTpl && StdPopTpl.weights('world')) || [
     12000, 10000, 9000, 9000, 8000, 8000,
     6000, 6000, 6000, 6000, 5000, 4000,
     4000, 3000, 2000, 1000, 500, 500
   ];
-  // 2000 年中国标准人口（国家癌症中心中标率，合计约 100000）
-  var CN2000_W = [
+  var CN2000_W = (window.StdPopTpl && StdPopTpl.weights('cn')) || [
     7015, 7523, 8491, 8559, 7598, 7559,
     8212, 8870, 8120, 7302, 5911, 4578,
     3388, 2657, 1948, 1328, 712, 345
@@ -342,7 +367,39 @@
       '.da-upload-drop{border:1px dashed #9aa8b6;border-radius:8px;padding:28px;text-align:center;background:#f8fafc;cursor:pointer}',
       '.da-upload-drop:hover{border-color:var(--primary);background:#f1f7ff}',
       '@media(max-width:1100px){.da-filter .form-group{width:100px}.da-filter .form-group.disease-multi,.da-filter .form-group.age-multi{width:108px;flex-basis:108px}.da-viz{grid-template-columns:1fr}.da-result-chart.dual{grid-template-columns:1fr}.da-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.da-combo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}',
-      '@media(max-width:680px){.da-filter .form-group,.da-filter .form-group.wide{width:100%;flex:1 1 100%}.da-actions{margin-left:0;width:100%;justify-content:flex-end}.da-kpis{grid-template-columns:1fr 1fr}}'
+      '@media(max-width:680px){.da-filter .form-group,.da-filter .form-group.wide{width:100%;flex:1 1 100%}.da-actions{margin-left:0;width:100%;justify-content:flex-end}.da-kpis{grid-template-columns:1fr 1fr}}',
+    /* A~E 伴随条与标签样式（最小可用） */
+    '.da-tpl-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;padding:8px 10px;background:#f8fafc;border:1px solid var(--border);border-radius:8px}',
+    '.da-tpl-chip{font-size:12px;padding:4px 10px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;cursor:pointer;color:#334155}',
+    '.da-tpl-chip:hover{border-color:var(--primary);color:var(--primary)}',
+    '.da-tpl-chip.disabled{opacity:.45;cursor:not-allowed;text-decoration:line-through}',
+    '.da-tag{font-size:11px;padding:1px 7px;border-radius:999px;background:#e2e8f0;color:#475569;margin-left:4px}',
+    '.da-tag.ok{background:#dcfce7;color:#166534}',
+    '.da-tag.warn{background:#fef3c7;color:#92400e}',
+    '.da-muted{color:#94a3b8;font-size:12px}',
+    '.da-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}',
+    '.da-meta{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;color:#64748b}',
+    /* 统计指标时间趋势（2026-11-23） */
+    '.da-trend{border:1px solid var(--border);border-radius:6px;background:#fff;padding:12px 14px;display:flex;flex-direction:column;gap:12px}',
+    '.da-trend-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}',
+    '.da-trend-title{font-size:14px;font-weight:700;color:#1e293b}',
+    '.da-trend-sub{font-size:12px;color:#94a3b8;margin-top:2px;line-height:1.5}',
+    '.da-trend-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.da-trend-tools select{height:30px;border:1px solid #d1d8e0;border-radius:4px;background:#fff;font-size:12px;color:#1f2937;padding:0 6px}',
+    '.da-trend-tools .btn{height:30px;font-size:12px}',
+    '.da-trend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px}',
+    '.da-trend-card{padding:10px 12px}',
+    '.da-trend-hint{font-size:11px;color:#94a3b8;font-weight:400;margin-left:8px}',
+    '.da-trend-legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:2px 0 6px;font-size:12px;color:#475569}',
+    '.da-trend-legend label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap}',
+    '.da-trend-legend input[type=checkbox]{width:13px;height:13px;margin:0;accent-color:var(--primary)}',
+    '.da-trend-legend i{display:inline-block;width:14px;height:3px;border-radius:2px}',
+    '.da-trend-svg{width:100%;height:auto;display:block}',
+    '.da-trend-empty{padding:34px 0;text-align:center;color:#94a3b8;font-size:12px}',
+    '.da-trend-table .data-table{min-width:860px!important}',
+    '.da-trend-unit{font-size:10px;color:#94a3b8;font-weight:400;margin-left:2px}',
+    '.da-trend-note{font-size:12px;color:#94a3b8;line-height:1.6}',
+    '@media(max-width:1100px){.da-trend-grid{grid-template-columns:1fr}}'
     ].join('');
   }
 
@@ -434,7 +491,7 @@
 
   function scaleSites() {
     var f = factor();
-    return groupSitesByIcd(filteredSites()).map(function (s) {
+    var arr = groupSitesByIcd(filteredSites()).map(function (s) {
       return {
         icd: s.icd,
         site: s.site,
@@ -448,6 +505,16 @@
         ub: Math.max(0, Math.round(s.ub * f))
       };
     });
+    /* A3 排序规则真正生效：按 state.sort 排序（套用模板时恢复） */
+    var sk = (state.sort && state.sort.key) || 'inc';
+    var dir = (state.sort && state.sort.dir === 'asc') ? 1 : -1;
+    var keyMap = { inc: 'inc', death: 'death', name: 'name', time: 'inc' };
+    var k = keyMap[sk] || 'inc';
+    arr.sort(function (a, b) {
+      if (k === 'name') return dir * String(a.name).localeCompare(String(b.name), 'zh');
+      return dir * (a[k] - b[k]);
+    });
+    return arr;
   }
 
   function seg(items, current, key) {
@@ -458,11 +525,12 @@
     }).join('') + '</div>';
   }
 
-  function actions(extraBtns) {
+  function actions(extraBtns, trailBtns) {
     return '<div class="da-actions">' + (extraBtns || '') +
       '<button class="btn btn-ghost btn-sm" onclick="DA.reset()">重置</button>' +
       '<button class="btn btn-primary btn-sm" onclick="DA.query()">查询</button>' +
-      '<button class="btn btn-outline btn-sm" onclick="DA.export()">导出</button></div>';
+      '<button class="btn btn-outline btn-sm" onclick="DA.export()">导出</button>' +
+      (trailBtns || '') + '</div>';
   }
 
   function commonFields(opts) {
@@ -483,7 +551,10 @@
       ((state.cellMetric === '死亡发病比(M/I)' || state.cellMetric === '发病率' || state.cellMetric === '死亡率')
         ? '<div class="form-group"><label>异常筛选</label><select onchange="DA.set(\'onlyAbnormal\',this.value)"><option value="false"' + (state.onlyAbnormal ? '' : ' selected') + '>全部部位</option><option value="true"' + (state.onlyAbnormal ? ' selected' : '') + '>只看异常</option></select></div>'
         : '') +
-      commonFields({ omitRegion: true }) + actions() + '</div>';
+      commonFields({ omitRegion: true }) +
+      actions('', '<button class="btn btn-outline btn-sm" onclick="DA.toggleTrend()" title="按当前筛选口径逐年计算各统计指标并可视化">' +
+        (state.trendOpen ? '收起趋势分析' : '生成趋势分析') + '</button>') +
+      '</div>';
   }
 
   function selectField(label, key, options, sizeClass) {
@@ -775,27 +846,31 @@
     }).join('') + '</div>';
   }
 
-  function hBar(title, items) {
+  function hBar(title, items, opts) {
+    opts = opts || {};
+    var color = opts.color || 'var(--primary)';
     var max = Math.max.apply(null, items.map(function (x) { return x.value; }).concat([1]));
     var rows = items.map(function (item) {
       var w = Math.max(4, Math.round(item.value / max * 100));
       var active = state.highlight === item.name ? ' active' : '';
       return '<div class="da-hbar-row' + active + '" onclick="DA.highlight(\'' + esc(item.name) + '\')">' +
         '<div class="da-hbar-label" title="' + htmlEsc(item.name) + '">' + htmlEsc(item.name) + '</div>' +
-        '<div class="da-hbar-track"><div class="da-hbar-fill" style="width:' + w + '%"></div></div>' +
+        '<div class="da-hbar-track"><div class="da-hbar-fill" style="width:' + w + '%;background:' + color + '"></div></div>' +
         '<div class="da-hbar-val">' + (item.value % 1 ? item.value.toFixed(1) : num(item.value)) + '</div></div>';
     }).join('');
     return '<div class="da-chart"><h4>' + title + '</h4><div class="da-hbar">' + (rows || '<div class="da-empty" style="padding:24px;border:0">暂无数据</div>') + '</div></div>';
   }
 
-  function vLine(title, labels, values) {
+  function vLine(title, labels, values, opts) {
+    opts = opts || {};
+    var color = opts.color || 'var(--primary)';
     var max = Math.max.apply(null, values.concat([1]));
     var cols = labels.map(function (lab, i) {
       var h = Math.max(2, Math.round(values[i] / max * 120));
       var active = state.highlight === lab ? ' active' : '';
       return '<div class="da-vline-col' + active + '" onclick="DA.highlight(\'' + esc(lab) + '\')">' +
-        '<div style="font-size:10px;color:var(--primary);font-weight:600">' + values[i] + '</div>' +
-        '<div class="da-vline-bar" style="height:' + h + 'px"></div>' +
+        '<div style="font-size:10px;color:' + color + ';font-weight:600">' + values[i] + '</div>' +
+        '<div class="da-vline-bar" style="height:' + h + 'px;background:' + color + '"></div>' +
         '<div class="da-vline-lab">' + htmlEsc(lab) + '</div></div>';
     }).join('');
     return '<div class="da-chart"><h4>' + title + '</h4><div class="da-vline">' + cols + '</div></div>';
@@ -803,6 +878,7 @@
 
   function heat(title, rows, cols, matrix, opts) {
     opts = opts || {};
+    var base = opts.color || '11,101,194';
     var flat = [].concat.apply([], matrix);
     var max = Math.max.apply(null, flat.concat([1]));
     var grid = 'grid-template-columns:100px repeat(' + cols.length + ',minmax(36px,1fr))';
@@ -814,7 +890,7 @@
       return '<div class="da-heat-cell clickable" style="background:transparent;justify-content:flex-start;font-weight:600" onclick="DA.highlight(\'' + esc(r) + '\')">' + htmlEsc(r) + '</div>' +
         matrix[ri].map(function (v) {
           var t = max ? v / max : 0;
-          var bg = 'rgba(11,101,194,' + (0.08 + t * 0.82).toFixed(2) + ')';
+          var bg = 'rgba(' + base + ',' + (0.08 + t * 0.82).toFixed(2) + ')';
           var color = t > 0.55 ? '#fff' : '#1f2937';
           var text = opts.format ? opts.format(v) : (v % 1 ? Number(v).toFixed(1) : num(v));
           return '<div class="da-heat-cell" style="background:' + bg + ';color:' + color + '">' + text + '</div>';
@@ -1122,10 +1198,18 @@
       var siteBars = slices.map(function (x) {
         return { name: x.site.name, value: metricValue(x.slice, kind) };
       }).sort(function (a, b) { return b.value - a.value; });
-      return hBar('部位合计（' + kind + (isAllAges() ? '' : ' · ' + ageName) + '）', siteBars) +
-        heat('部位 × 年龄（' + kind + '）', rows, cols, matrix, {
-          format: function (v) { return isRate ? Number(v).toFixed(1) : num(v); }
-        });
+      /* C 类：图表类型/颜色真正生效（套用配置后切换渲染） */
+      var chartColor = state.chartColor || '#3b82f6';
+      var rgb = hexToRgb(chartColor);
+      var barsChart = hBar('部位合计（' + kind + (isAllAges() ? '' : ' · ' + ageName) + '）', siteBars, { color: chartColor });
+      var heatChart = heat('部位 × 年龄（' + kind + '）', rows, cols, matrix, {
+        format: function (v) { return isRate ? Number(v).toFixed(1) : num(v); },
+        color: rgb
+      });
+      var byType = state.chartType === '折线图' ? vLine('部位合计（' + kind + '）', siteBars.map(function (s) { return s.name; }), siteBars.map(function (s) { return s.value; }), { color: chartColor })
+        : state.chartType === '热力图' ? heatChart
+          : barsChart;
+      return byType + heatChart;
     }
 
     function resultBody() {
@@ -1135,7 +1219,327 @@
       return back + resultTable();
     }
 
-    return burdenFilter() + resultBody();
+    return burdenFilter() + resultBody() + (state.trendOpen ? renderTrendPanel() : '');
+  }
+
+  /* ==================== 统计指标随时间的变化趋势（2026-11-23） ====================
+     口径与结果表同源：年度因子直接取 YEAR_FACTOR（已知年度）→ 当年数值与表格完全一致；
+     2023 年以前无实测年度因子，按 2023→2026 的实测斜率（年均 +5.0%）回溯，属模型估算值，
+     面板内明示。死亡另挂一条 0.6%/年 的相对缓降（早诊早筛使 M/I 逐年下降），2026 年系数为 1，
+     因此当年 M/I 与结果表一致。
+     年龄别病例沿用结果表口径（例数 × AGE_SHARE），中标/世标/累积率与表格同一套算法。 */
+  var TREND_GROWTH = 1.05;
+  var TREND_METRICS = [
+    { key: 'inc', name: '发病数', unit: '例', kind: 'count', color: '#3b82f6' },
+    { key: 'incCrude', name: '粗发病率', unit: '/10万', kind: 'rate', color: '#2563eb' },
+    { key: 'incCn', name: '中标发病率', unit: '/10万', kind: 'rate', color: '#0ea5e9' },
+    { key: 'incWorld', name: '世标发病率', unit: '/10万', kind: 'rate', color: '#06b6d4' },
+    { key: 'death', name: '死亡数', unit: '例', kind: 'count', color: '#ef4444' },
+    { key: 'deathCrude', name: '粗死亡率', unit: '/10万', kind: 'rate', color: '#dc2626' },
+    { key: 'deathCn', name: '中标死亡率', unit: '/10万', kind: 'rate', color: '#f97316' },
+    { key: 'deathWorld', name: '世标死亡率', unit: '/10万', kind: 'rate', color: '#d97706' },
+    { key: 'mi', name: 'M/I 死亡发病比', unit: '', kind: 'ratio', color: '#8b5cf6' },
+    { key: 'cum', name: '累积发病(0-74)', unit: '%', kind: 'pct', color: '#10b981' }
+  ];
+  var TREND_DEFAULT_HIDDEN = ['incWorld', 'deathWorld', 'cum'];
+
+  function trendEndYear() {
+    var y = parseInt(String(state.dateStart || state.year || '2026').slice(0, 4), 10);
+    return isNaN(y) ? 2026 : y;
+  }
+  function trendSpanYears() {
+    var n = parseInt(state.trendSpan, 10);
+    if (isNaN(n)) n = 5;
+    return Math.max(3, Math.min(12, n));
+  }
+  function trendIncFactor(y) {
+    if (YEAR_FACTOR[y] != null) return YEAR_FACTOR[y];
+    return (YEAR_FACTOR['2023'] || 0.88) * Math.pow(TREND_GROWTH, y - 2023);
+  }
+  function trendDeathFactor(y) {
+    return trendIncFactor(y) * Math.pow(0.994, y - 2026);
+  }
+  /* 与 factor() 的日期部分同算法：各年统一套当前日期窗口的日数比例，做「同期对比」 */
+  function trendDayRatio() {
+    var days = 365;
+    if (state.dateStart && state.dateEnd) {
+      var a = new Date(String(state.dateStart).replace(/-/g, '/'));
+      var b = new Date(String(state.dateEnd).replace(/-/g, '/'));
+      if (!isNaN(a.getTime()) && !isNaN(b.getTime()) && b >= a) {
+        days = Math.max(1, Math.round((b - a) / 86400000) + 1);
+      }
+    }
+    return Math.min(1.2, days / 365);
+  }
+  function trendBaseFactor() {
+    return (REGION_FACTOR[state.region] || 1) * (SEX_FACTOR[state.sex] || 1) *
+      (RANGE_FACTOR[state.cardRange] || 1) * (DATETYPE_FACTOR[state.dateType] || 1) * trendDayRatio();
+  }
+
+  function buildTrendData() {
+    var end = trendEndYear(), span = trendSpanYears();
+    var years = [];
+    for (var i = span - 1; i >= 0; i--) years.push(end - i);
+    var sites = filteredSites();
+    var base = trendBaseFactor();
+    var pop = popBase();
+    var agePop = AGE_POP.map(function (s) { return Math.max(1, Math.round(pop * s)); });
+    var agePopSum = agePop.reduce(function (a, b) { return a + b; }, 0);
+    /* 与结果表一致：例数按所选年龄组占比折算；ASR / 累积率 / M/I 仍取全年龄口径 */
+    var ageShare = 1;
+    if (!isAllAges()) {
+      ageShare = selectedAgeIndices().reduce(function (s, i) { return s + (AGE_SHARE[i] || 0); }, 0) || 1;
+    }
+    var rows = years.map(function (y) {
+      var fi = base * trendIncFactor(y) * ageShare;
+      var fd = base * trendDeathFactor(y) * ageShare;
+      var inc = 0, death = 0;
+      var incAge = AGE_LABELS.map(function () { return 0; });
+      var deathAge = AGE_LABELS.map(function () { return 0; });
+      sites.forEach(function (s) {
+        var si = Math.max(1, Math.round(s.inc * fi));
+        var sd = Math.max(0, Math.round(s.death * fd));
+        inc += si;
+        death += sd;
+        /* 与结果表 siteSlice 同算法：按部位×年龄组分别取整后再汇总 */
+        for (var k = 0; k < AGE_SHARE.length; k++) {
+          incAge[k] += Math.round(si * AGE_SHARE[k]);
+          deathAge[k] += Math.round(sd * AGE_SHARE[k]);
+        }
+      });
+      var incRates = incAge.map(function (c, k) { return crudeRate(c, agePop[k]); });
+      var deathRates = deathAge.map(function (c, k) { return crudeRate(c, agePop[k]); });
+      /* 粗率走「年龄别合计」口径，与结果表合计行（rateBundle 的 totalN/totalP）逐位一致 */
+      var incAgeSum = incAge.reduce(function (a, b) { return a + b; }, 0);
+      var deathAgeSum = deathAge.reduce(function (a, b) { return a + b; }, 0);
+      return {
+        year: y,
+        inc: inc,
+        death: death,
+        incCrude: crudeRate(incAgeSum, agePopSum),
+        deathCrude: crudeRate(deathAgeSum, agePopSum),
+        incCn: asr(incRates, CN2000_W),
+        incWorld: asr(incRates, SEGI_W),
+        deathCn: asr(deathRates, CN2000_W),
+        deathWorld: asr(deathRates, SEGI_W),
+        mi: inc ? death / inc : null,
+        cum: cumRate074(incRates)
+      };
+    });
+    return { years: years, rows: rows, estimatedBefore: years.filter(function (y) { return YEAR_FACTOR[y] == null; }) };
+  }
+
+  function trendMeta(key) {
+    for (var i = 0; i < TREND_METRICS.length; i++) if (TREND_METRICS[i].key === key) return TREND_METRICS[i];
+    return null;
+  }
+  function trendValue(key, v) {
+    var m = trendMeta(key);
+    if (v == null || isNaN(v)) return '—';
+    if (m && m.kind === 'count') return num(v);
+    if (m && m.kind === 'pct') return Number(v).toFixed(2) + '%';
+    return Number(v).toFixed(2);
+  }
+  function trendAxisFmt(key, v) {
+    var m = trendMeta(key);
+    if (m && m.kind === 'count') return Math.abs(v) >= 10000 ? (v / 10000).toFixed(1) + '万' : String(Math.round(v));
+    return Math.abs(v) >= 100 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString();
+  }
+  function trendNice(v) {
+    if (!(v > 0)) return 1;
+    var ex = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
+    var m = v / ex;
+    var s = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10;
+    return s * ex;
+  }
+  /* 折线图：单指标卡片与多指标对比共用（viewBox 自适应宽度） */
+  function trendSvg(o) {
+    var labels = o.labels || [];
+    var series = (o.series || []).filter(function (s) { return s.values && s.values.length; });
+    if (!labels.length || !series.length) return '<div class="da-trend-empty">暂无可用于趋势分析的年度数据</div>';
+    var W = o.w || 460, H = o.h || 132;
+    var pl = 46, pr = 14, pt = 12, pb = 22;
+    var iw = W - pl - pr, ih = H - pt - pb;
+    var all = [];
+    series.forEach(function (s) { s.values.forEach(function (v) { if (v != null && !isNaN(v)) all.push(v); }); });
+    if (!all.length) return '<div class="da-trend-empty">暂无可用于趋势分析的年度数据</div>';
+    var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all);
+    var yMin, yMax;
+    if (o.symmetric) {
+      var mag = trendNice(Math.max(Math.abs(lo), Math.abs(hi)) * 1.08);
+      yMin = -mag; yMax = mag;
+    } else {
+      yMin = o.zeroBase === false ? lo - (hi - lo) * 0.12 : 0;
+      yMax = trendNice(hi * 1.06 || 1);
+      if (yMax <= yMin) yMax = yMin + 1;
+    }
+    var X = function (i) { return labels.length === 1 ? pl + iw / 2 : pl + i * iw / (labels.length - 1); };
+    var Y = function (v) { return pt + ih - (v - yMin) / (yMax - yMin) * ih; };
+    var g = [];
+    for (var t = 0; t <= 4; t++) {
+      var vy = yMin + (yMax - yMin) * t / 4, yy = Y(vy);
+      g.push('<line x1="' + pl + '" y1="' + yy + '" x2="' + (W - pr) + '" y2="' + yy + '" stroke="' + (t ? '#f1f5f9' : '#cbd5e1') + '"/>');
+      g.push('<text x="' + (pl - 6) + '" y="' + (yy + 3.5) + '" text-anchor="end" font-size="10" fill="#94a3b8">' +
+        htmlEsc(o.yfmt ? o.yfmt(vy) : String(Math.round(vy))) + '</text>');
+    }
+    if (o.symmetric) {
+      g.push('<line x1="' + pl + '" y1="' + Y(0) + '" x2="' + (W - pr) + '" y2="' + Y(0) + '" stroke="#94a3b8" stroke-dasharray="3 3"/>');
+    }
+    var step = labels.length > 8 ? 2 : 1;
+    labels.forEach(function (lab, i) {
+      if (i % step) return;
+      g.push('<text x="' + X(i) + '" y="' + (H - 6) + '" text-anchor="middle" font-size="10" fill="#64748b">' + htmlEsc(lab) + '</text>');
+    });
+    series.forEach(function (s) {
+      var pts = [], d = '';
+      s.values.forEach(function (v, i) {
+        if (v == null || isNaN(v)) return;
+        pts.push([X(i), Y(v), v, i]);
+      });
+      if (!pts.length) return;
+      pts.forEach(function (p, k) { d += (k ? ' L' : 'M') + p[0] + ' ' + p[1]; });
+      if (o.area && pts.length > 1) {
+        g.push('<path d="' + d + ' L' + pts[pts.length - 1][0] + ' ' + Y(yMin) + ' L' + pts[0][0] + ' ' + Y(yMin) + ' Z" fill="' +
+          s.color + '" fill-opacity=".08"/>');
+      }
+      g.push('<path d="' + d + '" fill="none" stroke="' + s.color + '" stroke-width="' + (o.strokeWidth || 2) +
+        '" stroke-linejoin="round" stroke-linecap="round"/>');
+      pts.forEach(function (p) {
+        g.push('<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + (o.r || 2.8) + '" fill="#fff" stroke="' + s.color +
+          '" stroke-width="' + (o.series.length > 1 ? 1.6 : 2) + '"><title>' +
+          htmlEsc(labels[p[3]]) + ' · ' + htmlEsc(s.name) + '：' +
+          htmlEsc(o.vfmt ? o.vfmt(p[2]) : String(p[2])) + '</title></circle>');
+      });
+    });
+    return '<svg class="da-trend-svg" id="' + (o.id || '') + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' +
+      htmlEsc(o.title || '统计指标趋势') + '">' + g.join('') + '</svg>';
+  }
+
+  function trendDeltaHtml(key, vals) {
+    var seq = vals.filter(function (v) { return v != null && !isNaN(v); });
+    if (seq.length < 2) return '<span class="da-trend-unit">—</span>';
+    var a = seq[seq.length - 2], b = seq[seq.length - 1];
+    if (!a) return '<span class="da-trend-unit">—</span>';
+    var pct = (b - a) / Math.abs(a) * 100;
+    var up = pct > 0.005, down = pct < -0.005;
+    var color = up ? '#dc2626' : down ? '#16a34a' : '#64748b';
+    var arrow = up ? '▲' : down ? '▼' : '—';
+    return '<span style="color:' + color + ';font-weight:600">' + arrow + ' ' + (up || down ? Math.abs(pct).toFixed(1) + '%' : '持平') +
+      '</span><span class="da-trend-unit">同比</span>';
+  }
+
+  function trendCards(data) {
+    var labels = data.rows.map(function (r) { return r.year + '年'; });
+    return '<div class="da-trend-grid">' + TREND_METRICS.map(function (m) {
+      var vals = data.rows.map(function (r) { return r[m.key]; });
+      var last = vals[vals.length - 1];
+      return '<div class="da-chart da-trend-card">' +
+        '<h4>' + htmlEsc(m.name) + '<span class="da-trend-unit">' + htmlEsc(m.unit) + '</span>' +
+        '<span class="da-trend-hint">' + trendDeltaHtml(m.key, vals) + '</span></h4>' +
+        '<div style="font-size:17px;font-weight:700;color:' + m.color + ';font-variant-numeric:tabular-nums;margin:-2px 0 4px">' +
+        trendValue(m.key, last) + '</div>' +
+        trendSvg({
+          labels: labels, title: m.name + '趋势', w: 460, h: 126, area: true,
+          series: [{ name: m.name, color: m.color, values: vals }],
+          yfmt: function (v) { return trendAxisFmt(m.key, v); },
+          vfmt: function (v) { return trendValue(m.key, v); }
+        }) +
+        '</div>';
+    }).join('') + '</div>';
+  }
+
+  function trendHiddenSet() {
+    return Array.isArray(state.trendHidden) ? state.trendHidden : TREND_DEFAULT_HIDDEN.slice();
+  }
+
+  function trendCompare(data) {
+    var labels = data.rows.map(function (r) { return r.year + '年'; });
+    var hidden = trendHiddenSet();
+    var shown = TREND_METRICS.filter(function (m) { return hidden.indexOf(m.key) < 0; });
+    var series = shown.map(function (m) {
+      var raw = data.rows.map(function (r) { return r[m.key]; });
+      return { name: m.name, color: m.color, values: zscoreSeries(raw) };
+    });
+    var legend = TREND_METRICS.map(function (m) {
+      var on = hidden.indexOf(m.key) < 0;
+      return '<label><input type="checkbox"' + (on ? ' checked' : '') +
+        ' onchange="DA.toggleTrendSeries(\'' + m.key + '\')"><i style="background:' + m.color + '"></i>' +
+        htmlEsc(m.name) + '</label>';
+    }).join('');
+    return '<div class="da-trend-legend">' + legend + '</div>' +
+      (series.length ? trendSvg({
+        labels: labels, title: '多指标标准化对比（Z-score）', w: 1000, h: 320, symmetric: true, id: 'daTrendMainSvg',
+        series: series, strokeWidth: 2,
+        yfmt: function (v) { return v.toFixed(1); },
+        vfmt: function (v) { return v.toFixed(2); }
+      }) : '<div class="da-trend-empty">请至少勾选一个指标</div>') +
+      '<div class="da-trend-note">各指标量纲不同（例 / 每10万 / 比值 / %），纵轴为按该指标自身均值与标准差标准化后的 Z-score；' +
+      '曲线走势可直接比较相对变化幅度与拐点，Z=0 为该指标本区间的平均水平。</div>';
+  }
+
+  function trendTable(data) {
+    var head = '<tr><th class="txt">统计指标</th>' + data.rows.map(function (r) {
+      return '<th class="num">' + r.year + ' 年</th>';
+    }).join('') + '<th class="num">区间变化</th></tr>';
+    var body = TREND_METRICS.map(function (m) {
+      var vals = data.rows.map(function (r) { return r[m.key]; });
+      var valid = vals.filter(function (v) { return v != null && !isNaN(v); });
+      var first = valid[0], last = valid[valid.length - 1];
+      var chg = (first && last != null) ? (last - first) / Math.abs(first) * 100 : null;
+      return '<tr><td class="txt"><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' +
+        m.color + ';margin-right:6px"></i>' + htmlEsc(m.name) + '<span class="da-trend-unit">' + htmlEsc(m.unit) + '</span></td>' +
+        vals.map(function (v) { return '<td class="num">' + trendValue(m.key, v) + '</td>'; }).join('') +
+        '<td class="num" style="color:' + (chg == null ? '#64748b' : chg > 0 ? '#dc2626' : chg < 0 ? '#16a34a' : '#64748b') + ';font-weight:600">' +
+        (chg == null ? '—' : (chg > 0 ? '+' : '') + chg.toFixed(1) + '%') + '</td></tr>';
+    }).join('');
+    return '<div class="da-table-wrap da-trend-table" style="max-height:none"><table class="data-table"><thead>' + head +
+      '</thead><tbody>' + body + '</tbody></table></div>';
+  }
+
+  function renderTrendPanel() {
+    var data = buildTrendData();
+    var view = state.trendView || 'cards';
+    var seg = '<div class="da-seg">' + [
+      { v: 'cards', l: '分指标趋势' }, { v: 'compare', l: '标准化对比' }, { v: 'table', l: '数据表' }
+    ].map(function (o) {
+      return '<button type="button" class="' + (view === o.v ? 'active' : '') +
+        '" onclick="DA.set(\'trendView\',\'' + o.v + '\')">' + o.l + '</button>';
+    }).join('') + '</div>';
+    var spanSel = '<select onchange="DA.set(\'trendSpan\',this.value)" title="趋势时间跨度">' +
+      [5, 8, 10, 12].map(function (n) {
+        return '<option value="' + n + '"' + (String(trendSpanYears()) === String(n) ? ' selected' : '') + '>近 ' + n + ' 年</option>';
+      }).join('') + '</select>';
+    var est = data.estimatedBefore;
+    var note = '口径：' + htmlEsc(state.region) + ' · ' + htmlEsc(diseaseLabel()) + ' · ' + htmlEsc(state.sex) +
+      ' · ' + htmlEsc(ageFilterLabel()) + ' · ' + htmlEsc(state.cardRange) +
+      '；各年统一按当前日期窗口折算（同期对比），年度因子与结果表同源。' +
+      (est.length === 1 ? '其中 ' + est[0] + ' 年无实测年度因子，按登记增长模型回溯，属估算值。'
+        : est.length ? '其中 ' + est[0] + '–' + est[est.length - 1] + ' 年无实测年度因子，按登记增长模型回溯，属估算值。' : '');
+    var body = view === 'compare' ? trendCompare(data) : view === 'table' ? trendTable(data) : trendCards(data);
+    var tools = spanSel + seg +
+      '<button class="btn btn-outline btn-sm" onclick="DA.exportTrendCsv()">导出CSV</button>' +
+      (view === 'compare' ? '<button class="btn btn-outline btn-sm" onclick="DA.exportTrendPng()">导出PNG</button>' : '') +
+      '<button class="btn btn-ghost btn-sm" onclick="DA.toggleTrend()">收起</button>';
+    return '<div class="da-trend" id="daTrendPanel">' +
+      '<div class="da-trend-head"><div>' +
+      '<div class="da-trend-title">统计指标时间趋势</div>' +
+      '<div class="da-trend-sub">' + note + '</div></div>' +
+      '<div class="da-trend-tools">' + tools + '</div></div>' +
+      body + '</div>';
+  }
+
+  function trendCsvText(data) {
+    var cell = function (v) { return v == null ? '' : String(v); };
+    var lines = [['统计年度'].concat(TREND_METRICS.map(function (m) {
+      return m.name + (m.unit ? '(' + m.unit + ')' : '');
+    })).map(cell).join(',')];
+    data.rows.forEach(function (r) {
+      lines.push([r.year].concat(TREND_METRICS.map(function (m) {
+        var v = r[m.key];
+        return v == null || isNaN(v) ? '' : (m.kind === 'count' ? Math.round(v) : Number(v).toFixed(4));
+      })).map(cell).join(','));
+    });
+    return lines.join('\r\n');
   }
 
   function renderProgress() {
@@ -1198,14 +1602,15 @@
      与预警监测 B 层（登记质量预警）规则口径联动：超过预警值的列整列标注预警，
      点击超标列头可直接按 B-COMPLETENESS 规则生成预警 + 工单。
      依据：《中国肿瘤登记年报》《IARC CI5》《中国肿瘤登记工作指导手册》及国家登记质量评价参考 */
-  /* 2026-10-20 追加登记质量指标（重复率 / MV% / DCO% / M/I）。
+  /* 2026-10-20 追加登记质量指标（迟报率 / 重复率 / MV% / DCO% / M/I）。
+     2026-11-13 按需求恢复「迟报率」列（此前曾下线）。
      本表除「缺失比例」（越低越好，超上限即预警）外还有两类：
        · ratio 比值（M/I，落在参考区间内才算达标，两端都可能越界）
        · min 正向指标（MV%，低于下限即预警）
      取值统一走 qcRowValue，判定/展示走 qcDev / qcNear，避免各处各写一套方向。
      原「分期与病理完整率」已删：分期完整度由「分期」缺失率反映、病理完整度由「MV%」反映，不再重复立列。 */
   var QC_LIMITS = {
-    /* 迟报率已按需求下线 */
+    '迟报率': { limit: 5, basis: '省级报卡质量考核：报告卡超过上报时限（确诊后 30 日内）的比例参考上限 5%' },
     '重复率': { limit: 3, basis: '国家登记质量评价参考：疑似重复卡（重卡）占比上限 3%，重卡会虚增分子、抬高全部率值' },
     'MV%': { limit: 66, dir: 'min', basis: '《中国肿瘤登记年报》可靠性指标；IARC CI5 收录参考下限 MV%（形态学确诊比例）≥ 66%' },
     'DCO%': { limit: 15, basis: '《中国肿瘤登记年报》完整性指标；DCO%（仅死亡证明来源）上限 15%，与死亡补发病闭环联合研判' },
@@ -1340,7 +1745,26 @@
   }
 
   function renderQuality() {
-    return pageShell(PAGES['analysis-quality'], renderProcessQcBody());
+    /* 数据质量评估报告三视图（2026-11-13）：默认表格 / 报告查询 / 报告详情。
+       2026-11-13 二改：报告列表升为页内一级页签「质量评估报告」——原先只靠筛选条里的
+       「报告查询」小按钮进列表，入口不明显、不像导航；页签在三个视图下都常驻顶部。 */
+    var body;
+    if (state.qcReportView === 'list') body = renderQcReportList();
+    else if (state.qcReportView === 'detail') body = renderQcReportDetail();
+    else if (state.qcReportView === 'miss') body = (window.DAMiss ? window.DAMiss.renderEmbedded() : emptyResult('漏报率分析未加载'));
+    else body = renderProcessQcBody();
+    return pageShell(PAGES['analysis-quality'], qcReportTabs() + body);
+  }
+
+  /* 页签：质量评估报告的一级入口（复用 .da-seg 分段控件样式）
+     2026-11-24：新增「漏报率分析」页签（实现见 analysis-missed-rate.js），不再单独占菜单项。 */
+  function qcReportTabs() {
+    var n = qcReportsLoad().length;
+    return '<div class="da-seg" style="margin-bottom:10px">' +
+      '<button type="button" class="' + (state.qcReportView === '' ? 'active' : '') + '" onclick="DA.qcReportTab(\'data\')">监测数据</button>' +
+      '<button type="button" class="' + (state.qcReportView === 'list' || state.qcReportView === 'detail' ? 'active' : '') + '" onclick="DA.qcReportTab(\'report\')">质量评估报告' + (n ? '（' + n + '）' : '') + '</button>' +
+      '<button type="button" class="' + (state.qcReportView === 'miss' ? 'active' : '') + '" onclick="DA.qcReportTab(\'miss\')">漏报率分析</button>' +
+      '</div>';
   }
 
   function renderProcessQcBody() {
@@ -1350,7 +1774,7 @@
     /* 登记质量指标（2026-10-20 追加）：排到所有缺失比例列之前（紧跟维度列）。
        2026-10-20 二改：「分期与病理完整率」删除——它与「肿瘤信息缺失比例 ▸ 分期」+「MV%」同源重复，
        且派生值可能高于 MV%，与本列定义冲突；分期完整度看「分期」缺失率、病理完整度看「MV%」，不再另立一列。 */
-    var qualKeys = ['重复率', 'MV%', 'DCO%', 'M/I'];
+    var qualKeys = ['迟报率', '重复率', 'MV%', 'DCO%', 'M/I'];
     var f = factor();
     var headers = qcDimHeaders();
     /* 登记质量数值：以各市登记运营基线（cockpit-module.js 的 META：mv/dco/dup）为锚，
@@ -1370,7 +1794,8 @@
       var total = Math.max(20, Math.round((1220 - index * 126) * f));
       var label = groupLabel(g);
       var warn = +(1.8 + index * 0.5);
-      /* 迟报率已下线，不再计算 late */
+      /* 迟报率（2026-11-13 恢复）：上报时限 30 日内报卡占比的补率，超 5% 预警 */
+      var late = Math.max(0.4, +(1.2 + index * 0.45 + qcJit(label, index, 1, 0.8)).toFixed(2));
       var dup = Math.max(0.2, +(cityBase(g, 'dup', 2.9) * 0.8 + index * 0.22 + qcJit(label, index, 2, 0.5)).toFixed(2));
       var mv = Math.min(96, +(cityBase(g, 'mv', 74.5) - index * 1.6 + qcJit(label, index, 3, 3.5)).toFixed(2));
       var dco = Math.max(0.3, +(cityBase(g, 'dco', 4.8) * 0.75 + index * 0.18 + qcJit(label, index, 4, 0.6)).toFixed(2));
@@ -1382,7 +1807,7 @@
         outer: +(3.3 + index * 0.55),
         warn: warn,
         fields: fields.map(function (_, fi) { return +(0.9 + index * 0.3 + fi * 0.15); }),
-        /* '迟报率' 已按需求下线 */
+        '迟报率': late,
         '重复率': dup,
         'MV%': mv,
         'DCO%': dco,
@@ -1390,7 +1815,7 @@
       };
       return row;
     });
-    /* 2026-10-20 按需求：登记质量指标（重复率/MV%/DCO%/M/I）是登记处级口径，
+    /* 2026-10-20 按需求：登记质量指标（迟报率/重复率/MV%/DCO%/M/I）是登记处级口径，
        只在「汇总维度 = 区划」时出列；单位 / 用户维度不显示，避免个体口径硬套机构质量指标。 */
     var showQual = state.group === 'region';
     var qualCols = showQual ? qualKeys : [];
@@ -1424,7 +1849,7 @@
       selectField('报卡范围', 'cardRange', ['有效报卡', '全部报卡']) +
       selectField('病例归属', 'scope', ['按患者户籍地', '按报告单位所在地'], 'wide') +
       selectField('行政区划', 'region', ['江西省', '南昌市', '赣州市', '九江市']) +
-      actions() + '</div>';
+      actions(qcReportBtns()) + '</div>';
 
     if (!document.getElementById('qc-group-css')) {
       var qcCss = document.createElement('style');
@@ -1443,7 +1868,19 @@
         '.da-table-wrap table.data-table thead tr.qc-sub-head th.st{background:#fdf4e6;color:#9c5e15}' +
         '.da-table-wrap table.data-table thead tr.qc-sub-head th.sq{background:#f3eefb;color:#5b3f96}' +
         /* 2026-10-20 按需求：去掉标红/标黄/预警条/副行/间隔行，表格回归普通样式 */
-        '.da-table-wrap table.data-table{border-collapse:separate !important;border-spacing:0 !important}';
+        '.da-table-wrap table.data-table{border-collapse:separate !important;border-spacing:0 !important}' +
+        /* 数据质量评估报告（2026-11-13） */
+        '.dqr-badge{display:inline-block;padding:1px 10px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}' +
+        '.dqr-badge.ok{background:#e6f7ef;color:#0c7b4f}' +
+        '.dqr-badge.good{background:#e8f1fd;color:#2f5fa6}' +
+        '.dqr-badge.mid{background:#fdf4e6;color:#9c5e15}' +
+        '.dqr-badge.bad{background:#fdeaea;color:#b42335}' +
+        '.dqr-dim-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:8px 0 14px}' +
+        '.dqr-dim{padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fff;text-align:center}' +
+        '.dqr-dim b{display:block;font-size:22px;color:var(--primary);line-height:1.3}' +
+        '.dqr-sec{font-weight:600;color:#1e293b;margin:18px 0 8px;font-size:14px}' +
+        '.dqr-conclusion{padding:12px 14px;border:1px solid var(--border);border-left:4px solid var(--primary);border-radius:8px;background:#f8fafc;line-height:1.9;margin:10px 0 6px}' +
+        '.dqr-meta-line{color:#64748b;font-size:12px;margin:2px 0 12px}';
       document.head.appendChild(qcCss);
     }
 
@@ -1471,6 +1908,392 @@
       (list.length
         ? '<div class="da-table-wrap"><table class="data-table tbl-auto"><thead>' + groupHeader + subHeader + '</thead><tbody>' + rows + '</tbody></table></div>'
         : emptyResult('当前筛选下无数据'));
+  }
+
+  /* ==================== 数据质量评估报告（2026-11-13 新增） ====================
+     功能点：① 生成数据质量评估报告（完整性/准确性/及时性/一致性/规范性五维度）
+             ② 导出数据质量评估报告（Word / PDF 供上报）
+             ③ 报告查询（历史评估报告检索、查看、删除）
+     评估口径与 QC_LIMITS 对齐：身份证≤2、基本信息≤5、肿瘤信息≤10、警告卡≤3、
+     迟报率≤5、重复率≤3、户籍外卡≤5、MV%≥66、DCO%≤15、M/I 0.55~0.85。
+     报告落 localStorage（jx.analysis.qcReports.v1），编号 DQR-<年度>-<三位序号>。 */
+  /* ==================== 通用 localStorage 仓储（A~E 五类能力复用） ====================
+     原型级：所有"存储/异步/权限/审计"均为前端模拟，对接后端时仅替换以下读写为 API，
+     接口形态（load/save/insert）保持不变。 */
+  function lsLoad(key) {
+    try { var a = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function lsSave(key, list) {
+    try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) {}
+  }
+  function lsInsert(key, item) {
+    var l = lsLoad(key); l.unshift(item); lsSave(key, l); return item;
+  }
+  function lsUpsert(key, id, patch) {
+    var l = lsLoad(key);
+    for (var i = 0; i < l.length; i++) { if (l[i].id === id) { l[i] = Object.assign({}, l[i], patch); break; } }
+    lsSave(key, l); return l;
+  }
+  function lsRemove(key, id) {
+    lsSave(key, lsLoad(key).filter(function (x) { return x.id !== id; }));
+  }
+  function uid(prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e4).toString(36);
+  }
+  function hexToRgb(hex) {
+    if (!hex) return '11,101,194';
+    var m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+    return m ? parseInt(m[1], 16) + ',' + parseInt(m[2], 16) + ',' + parseInt(m[3], 16) : '11,101,194';
+  }
+  function nowStamp() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+      pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  /* 统计辅助（B3 置信区间 / B4 Z-score）：基于现有 mock 聚合结果计算，不引入新数据源 */
+  function confidenceInterval(p, n) {
+    if (!n || n <= 0) return null;
+    var se = Math.sqrt(p * (1 - p) / n);
+    return { low: Math.max(0, p - 1.96 * se), high: Math.min(1, p + 1.96 * se) };
+  }
+  function zscoreSeries(vals) {
+    if (!vals || !vals.length) return [];
+    var mean = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+    var variance = vals.reduce(function (a, b) { return a + Math.pow(b - mean, 2); }, 0) / vals.length;
+    var sd = Math.sqrt(variance) || 1;
+    return vals.map(function (v) { return +((v - mean) / sd).toFixed(3); });
+  }
+  /* E 类：敏感字段识别（身份证/手机号），原型级正则 */
+  function detectSensitive(text) {
+    if (!text) return false;
+    return /(\d{17}[\dXx]|\d{15})/.test(text) || /(1[3-9]\d{9})/.test(text);
+  }
+  /* E4：检测当前页面渲染结果是否含敏感字段字样（原型级；聚合查询默认不含，保留识别能力） */
+  function detectSensitiveInDom() {
+    try {
+      var box = document.getElementById('pageContainer');
+      if (!box) return false;
+      return detectSensitive(box.innerText || '');
+    } catch (e) { return false; }
+  }
+  var CURRENT_USER = (window.__currentUser && window.__currentUser.name) || '当前用户'; // 假设：沿用登录上下文，原型固定
+
+  var QC_REPORT_LS_KEY = 'jx.analysis.qcReports.v1';
+  function qcReportsLoad() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(QC_REPORT_LS_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function qcReportsSave(list) {
+    try { localStorage.setItem(QC_REPORT_LS_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+  function qcReportOf(id) {
+    var arr = qcReportsLoad();
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+    return null;
+  }
+  function qcDownloadFile(name, content, mime) {
+    try {
+      var blob = new Blob(['\ufeff' + content], { type: mime || 'text/html;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); if (a.remove) a.remove(); }, 300);
+      return true;
+    } catch (e) { return false; }
+  }
+  function qcNow() {
+    var d = new Date();
+    return fmtDate(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function qcPad3(n) { return (n < 10 ? '00' : n < 100 ? '0' : '') + n; }
+  /* 评分：越低越好（超限按超出幅度扣分）/ 越高越好 / 区间达标，统一折算 0~100 分 */
+  function qcScoreDown(v, limit) {
+    if (v == null || limit == null || limit <= 0) return null;
+    if (v <= limit) return 100;
+    return +Math.max(0, 100 - Math.min(100, (v - limit) / limit * 100)).toFixed(1);
+  }
+  function qcScoreMin(v, floor) {
+    if (v == null || floor == null || floor <= 0) return null;
+    if (v >= floor) return 100;
+    return +Math.max(0, 100 - Math.min(100, (floor - v) / floor * 100)).toFixed(1);
+  }
+  function qcScoreRatio(v, low, high) {
+    if (v == null) return null;
+    if (v >= low && v <= high) return 100;
+    var dev = v < low ? (low - v) / low * 100 : (v - high) / high * 100;
+    return +Math.max(0, 100 - Math.min(100, dev)).toFixed(1);
+  }
+  function qcLevelOf(score) { return score >= 90 ? '优' : score >= 80 ? '良' : score >= 70 ? '中' : '差'; }
+  function qcLevelBadge(level) {
+    var cls = level === '优' ? 'ok' : level === '良' ? 'good' : level === '中' ? 'mid' : 'bad';
+    return '<span class="dqr-badge ' + cls + '">' + htmlEsc(level) + '</span>';
+  }
+  function qcAvgScore(items) {
+    var s = 0, n = 0;
+    items.forEach(function (it) { if (it.score != null && !isNaN(it.score)) { s += it.score; n++; } });
+    return n ? +(s / n).toFixed(1) : 0;
+  }
+  function qcMeanVal(list, get) {
+    var s = 0, n = 0;
+    list.forEach(function (x) { var v = get(x); if (v != null && !isNaN(v)) { s += v; n++; } });
+    return n ? +(s / n).toFixed(2) : null;
+  }
+  function qcMeanArr(a) { var s = 0; for (var i = 0; i < a.length; i++) s += a[i]; return s / a.length; }
+  function qcNum2(v, unit) { return v == null ? '—' : v.toFixed(2) + (unit || ''); }
+  function qcGroupLabel(g) { return g === 'region' ? '区划' : g === 'unit' ? '单位' : g === 'user' ? '用户' : (g || '—'); }
+
+  function qcReportBtns() {
+    /* 2026-11-13 二改：进入报告列表改走页签「质量评估报告」，工具栏只留生成动作 */
+    return '<button class="btn btn-outline btn-sm" onclick="DA.qcReportGenerate()">生成数据质量评估报告</button>';
+  }
+
+  /* ① 生成数据质量评估报告：按当前筛选口径对报卡质量监测数据做五维度评估 */
+  function qcReportGenerate() {
+    if (!qcLast || !qcLast.list || !qcLast.list.length) { toast('当前筛选下无报卡数据，无法生成评估报告', 'error'); return; }
+    var list = qcLast.list;
+    var avgId = qcMeanVal(list, function (r) { return r.fields && r.fields.length ? r.fields[0] : null; });
+    var avgBase = qcMeanVal(list, function (r) { return r.fields && r.fields.length >= 9 ? +qcMeanArr(r.fields.slice(0, 9)).toFixed(2) : null; });
+    var avgTum = qcMeanVal(list, function (r) { return r.fields && r.fields.length >= 14 ? +qcMeanArr(r.fields.slice(9)).toFixed(2) : null; });
+    var avgLate = qcMeanVal(list, function (r) { return r['迟报率']; });
+    var avgDup = qcMeanVal(list, function (r) { return r['重复率']; });
+    var avgMv = qcMeanVal(list, function (r) { return r['MV%']; });
+    var avgDco = qcMeanVal(list, function (r) { return r['DCO%']; });
+    var avgMi = qcMeanVal(list, function (r) { return r['M/I']; });
+    var avgOuter = qcMeanVal(list, function (r) { return r.outer; });
+    var avgWarn = qcMeanVal(list, function (r) { return r.warn; });
+    var dims = [
+      { name: '完整性', weight: 0.30, items: [
+        { name: '关键身份字段缺失率（身份证号）', v: avgId, unit: '%', limitText: '≤2%', score: qcScoreDown(avgId, 2) },
+        { name: '基本信息字段缺失率（9 项均值）', v: avgBase, unit: '%', limitText: '≤5%', score: qcScoreDown(avgBase, 5) },
+        { name: '肿瘤信息字段缺失率（5 项均值）', v: avgTum, unit: '%', limitText: '≤10%', score: qcScoreDown(avgTum, 10) }
+      ] },
+      { name: '准确性', weight: 0.20, items: [
+        { name: '逻辑校验警告卡占比', v: avgWarn, unit: '%', limitText: '≤3%', score: qcScoreDown(avgWarn, 3) }
+      ] },
+      { name: '及时性', weight: 0.20, items: [
+        { name: '迟报率（确诊后 30 日内未上报占比）', v: avgLate, unit: '%', limitText: '≤5%', score: qcScoreDown(avgLate, 5) }
+      ] },
+      { name: '一致性', weight: 0.15, items: [
+        { name: '疑似重复卡占比', v: avgDup, unit: '%', limitText: '≤3%', score: qcScoreDown(avgDup, 3) },
+        { name: '户籍外卡占比', v: avgOuter, unit: '%', limitText: '≤5%', score: qcScoreDown(avgOuter, 5) }
+      ] },
+      { name: '规范性', weight: 0.15, items: [
+        { name: 'MV%（形态学确诊比例）', v: avgMv, unit: '%', limitText: '≥66%', score: qcScoreMin(avgMv, 66) },
+        { name: 'DCO%（仅死亡证明来源占比）', v: avgDco, unit: '%', limitText: '≤15%', score: qcScoreDown(avgDco, 15) },
+        { name: 'M/I（死亡发病比）', v: avgMi, unit: '', limitText: '0.55~0.85', score: qcScoreRatio(avgMi, 0.55, 0.85) }
+      ] }
+    ];
+    dims.forEach(function (d) { d.score = qcAvgScore(d.items); d.level = qcLevelOf(d.score); });
+    var overall = +dims.reduce(function (s, d) { return s + d.score * d.weight; }, 0).toFixed(1);
+    var level = qcLevelOf(overall);
+    var cardTotal = list.reduce(function (s, r) { return s + (r.total || 0); }, 0);
+    var weakest = dims.slice().sort(function (a, b) { return a.score - b.score; })[0];
+    var conclusion = '本次评估覆盖 ' + state.region + ' ' + state.year + ' 年度' + (state.cardRange || '有效报卡') +
+      '口径报卡共 ' + num(cardTotal) + ' 张、评估对象 ' + list.length + ' 个。综合得分 ' + overall.toFixed(1) + ' 分（' + level +
+      '）。五维度中「' + weakest.name + '」得分最低（' + weakest.score.toFixed(1) + ' 分，' + weakest.level + '），' +
+      (weakest.score < 90 ? '建议针对该维度涉及字段与环节开展专项核查与补正，并对相关登记单位进行业务指导；重点跟踪身份证号等关键字段缺失与迟报情况，纳入下一周期考核。' : '各维度均达到「优」水平，数据质量整体可控，建议保持现有报送与审核节奏。');
+    /* 报告编号按年度递增：DQR-<年度>-<三位序号> */
+    var seq = 0;
+    qcReportsLoad().forEach(function (x) {
+      if (x.year === String(state.year)) {
+        var n = parseInt(String(x.id).split('-').pop(), 10);
+        if (!isNaN(n) && n > seq) seq = n;
+      }
+    });
+    var rep = {
+      id: 'DQR-' + state.year + '-' + qcPad3(seq + 1),
+      title: state.region + ' ' + state.year + ' 年度报卡数据质量评估报告',
+      year: String(state.year),
+      scope: state.region,
+      cardRange: state.cardRange || '有效报卡',
+      dateType: state.dateType,
+      group: state.group,
+      createdAt: qcNow(),
+      createdBy: '系统自动生成',
+      overall: overall,
+      level: level,
+      conclusion: conclusion,
+      objCount: list.length,
+      cardTotal: cardTotal,
+      dims: dims,
+      rows: list.map(function (r) {
+        return { label: r.label, total: r.total || 0, late: r['迟报率'], dup: r['重复率'], mv: r['MV%'], dco: r['DCO%'], mi: r['M/I'] };
+      })
+    };
+    var all = qcReportsLoad();
+    all.unshift(rep);
+    qcReportsSave(all);
+    state.qcReportView = 'detail';
+    state.qcReportDetailId = rep.id;
+    toast('数据质量评估报告已生成：' + rep.id);
+    refresh();
+  }
+
+  /* ③ 报告查询：历史评估报告列表（年度 + 关键词检索） */
+  function renderQcReportList() {
+    var kw = (state.qcReportKeyword || '').trim();
+    var ySel = state.qcReportYear || '全部';
+    var reports = qcReportsLoad().filter(function (r) {
+      if (ySel !== '全部' && String(r.year) !== ySel) return false;
+      if (kw && (String(r.id) + ' ' + r.title + ' ' + r.scope).indexOf(kw) < 0) return false;
+      return true;
+    });
+    var rows = reports.map(function (r, i) {
+      return '<tr><td class="idx">' + (i + 1) + '</td>' +
+        '<td class="sticky">' + htmlEsc(r.id) + '</td>' +
+        '<td>' + htmlEsc(r.title) + '</td>' +
+        '<td>' + htmlEsc(r.scope) + '</td>' +
+        '<td class="num">' + htmlEsc(r.year) + '年</td>' +
+        '<td class="num">' + (r.overall == null ? '—' : r.overall.toFixed(1)) + '</td>' +
+        '<td>' + qcLevelBadge(r.level) + '</td>' +
+        '<td>' + htmlEsc(r.createdAt) + '</td>' +
+        '<td><div style="display:flex;gap:4px">' +
+          '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportOpen(\'' + esc(r.id) + '\')">查看</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportExport(\'' + esc(r.id) + '\',\'word\')">导出 Word</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportExport(\'' + esc(r.id) + '\',\'pdf\')">导出 PDF</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportDel(\'' + esc(r.id) + '\')">删除</button>' +
+        '</div></td></tr>';
+    }).join('');
+    var filter = '<div class="da-filter">' +
+      selectField('统计年度', 'qcReportYear', ['全部', '2026', '2025', '2024', '2023']) +
+      '<div class="form-group wide"><label>关键词</label><input id="dqr-kw" type="text" value="' + htmlEsc(state.qcReportKeyword || '') + '" placeholder="报告编号 / 评估范围" onkeydown="if(event&&event.key===\'Enter\')DA.qcReportSearch()" /></div>' +
+      '<div class="form-group wide"><label>&nbsp;</label><div style="display:flex;gap:6px">' +
+        '<button class="btn btn-primary btn-sm" onclick="DA.qcReportSearch()">查询</button>' +
+        '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportReset()">重置</button>' +
+      '</div></div></div>';
+    var table = '<div class="da-table-wrap"><table class="data-table"><thead><tr>' +
+      '<th class="idx">序号</th><th>报告编号</th><th>报告标题</th><th>评估范围</th><th class="num">统计年度</th>' +
+      '<th class="num">综合得分</th><th>评估等级</th><th>生成时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    return filter + (reports.length ? table : emptyResult('暂无符合条件的评估报告。可返回报卡质量监测页，点击「生成数据质量评估报告」。'));
+  }
+
+  /* 报告详情（页面展示口径，导出用 qcReportDocHtml） */
+  function renderQcReportDetail() {
+    var r = qcReportOf(state.qcReportDetailId);
+    if (!r) return emptyResult('报告不存在或已删除');
+    var meta = kpiRow([
+      { label: '报告编号', value: htmlEsc(r.id) },
+      { label: '综合得分', value: r.overall == null ? '—' : r.overall.toFixed(1) },
+      { label: '评估等级', value: qcLevelBadge(r.level) },
+      { label: '覆盖报卡', value: num(r.cardTotal || 0) + ' 张', sub: '评估对象 ' + (r.objCount || 0) + ' 个' }
+    ]);
+    var metaLine = '<div class="dqr-meta-line">评估范围：' + htmlEsc(r.scope) + ' · 统计年度：' + htmlEsc(r.year) + ' 年 · 报卡范围：' + htmlEsc(r.cardRange) +
+      ' · 日期类型：' + htmlEsc(r.dateType || '上报日期') + ' · 汇总维度：' + htmlEsc(qcGroupLabel(r.group)) +
+      ' · 生成时间：' + htmlEsc(r.createdAt) + ' · 生成方式：' + htmlEsc(r.createdBy || '系统自动生成') + '</div>';
+    var dimsOverview = '<div class="dqr-dim-grid">' + (r.dims || []).map(function (d) {
+      return '<div class="dqr-dim"><div style="color:#64748b;font-size:12px">' + htmlEsc(d.name) + '（权重 ' + Math.round((d.weight || 0) * 100) + '%）</div>' +
+        '<b>' + (d.score == null ? '—' : d.score.toFixed(1)) + '</b>' + qcLevelBadge(d.level) + '</div>';
+    }).join('') + '</div>';
+    var itemSections = (r.dims || []).map(function (d) {
+      return '<div class="dqr-sec">' + htmlEsc(d.name) + '维度评估项</div>' +
+        '<div class="da-table-wrap compact"><table class="data-table" style="min-width:560px"><thead><tr>' +
+        '<th class="idx">序号</th><th>评估项</th><th class="num">均值</th><th class="num">参考阈值</th><th class="num">得分</th></tr></thead><tbody>' +
+        d.items.map(function (it, i) {
+          return '<tr><td class="idx">' + (i + 1) + '</td><td>' + htmlEsc(it.name) + '</td>' +
+            '<td class="num">' + qcNum2(it.v, it.unit) + '</td>' +
+            '<td class="num">' + htmlEsc(it.limitText) + '</td>' +
+            '<td class="num">' + (it.score == null ? '—' : it.score.toFixed(1)) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }).join('');
+    var appendix = '<div class="dqr-sec">附表：各汇总对象登记质量指标</div>' +
+      '<div class="da-table-wrap compact"><table class="data-table" style="min-width:640px"><thead><tr>' +
+      '<th class="idx">序号</th><th>汇总对象</th><th class="num">卡片总数</th><th class="num">迟报率</th><th class="num">重复率</th><th class="num">MV%</th><th class="num">DCO%</th><th class="num">M/I</th></tr></thead><tbody>' +
+      (r.rows || []).map(function (row, i) {
+        return '<tr><td class="idx">' + (i + 1) + '</td><td class="sticky">' + htmlEsc(row.label) + '</td>' +
+          '<td class="num">' + num(row.total || 0) + '</td>' +
+          '<td class="num">' + qcNum2(row.late, '%') + '</td>' +
+          '<td class="num">' + qcNum2(row.dup, '%') + '</td>' +
+          '<td class="num">' + qcNum2(row.mv, '%') + '</td>' +
+          '<td class="num">' + qcNum2(row.dco, '%') + '</td>' +
+          '<td class="num">' + qcNum2(row.mi, '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    var btns = '<div class="da-actions" style="margin-top:14px">' +
+      '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportBackList()">返回报告列表</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="DA.qcReportExport(\'' + esc(r.id) + '\',\'word\')">导出 Word</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="DA.qcReportExport(\'' + esc(r.id) + '\',\'pdf\')">导出 PDF</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="DA.qcReportDel(\'' + esc(r.id) + '\')">删除报告</button></div>';
+    return meta + metaLine + '<div class="dqr-sec">五维度概览</div>' + dimsOverview +
+      itemSections +
+      '<div class="dqr-sec">综合结论</div><div class="dqr-conclusion">' + htmlEsc(r.conclusion) + '</div>' +
+      appendix + btns;
+  }
+
+  /* ② 导出：同一份文档 HTML，Word = application/msword 的 .doc；PDF = 可打印 HTML（浏览器 Ctrl+P → 另存为 PDF，纯前端无法直接合成 PDF，与年报导出同口径） */
+  function qcReportDocHtml(r) {
+    var dimsHead = (r.dims || []).map(function (d, i) {
+      return '<tr><td style="text-align:center">' + (i + 1) + '</td><td>' + htmlEsc(d.name) + '</td>' +
+        '<td style="text-align:center">' + Math.round((d.weight || 0) * 100) + '%</td>' +
+        '<td style="text-align:center">' + (d.score == null ? '—' : d.score.toFixed(1)) + '</td>' +
+        '<td style="text-align:center">' + htmlEsc(d.level) + '</td></tr>';
+    }).join('');
+    var itemSections = (r.dims || []).map(function (d) {
+      return '<h3>' + htmlEsc(d.name) + '维度（权重 ' + Math.round((d.weight || 0) * 100) + '%，得分 ' + (d.score == null ? '—' : d.score.toFixed(1)) + '，等级 ' + htmlEsc(d.level) + '）</h3>' +
+        '<table><thead><tr><th style="width:34%">评估项</th><th style="width:16%">均值</th><th style="width:14%">参考阈值</th><th style="width:12%">得分</th></tr></thead><tbody>' +
+        d.items.map(function (it) {
+          return '<tr><td>' + htmlEsc(it.name) + '</td>' +
+            '<td style="text-align:right">' + qcNum2(it.v, it.unit) + '</td>' +
+            '<td style="text-align:center">' + htmlEsc(it.limitText) + '</td>' +
+            '<td style="text-align:center">' + (it.score == null ? '—' : it.score.toFixed(1)) + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }).join('');
+    var appendix = '<h3>附表：各汇总对象登记质量指标</h3><table><thead><tr>' +
+      '<th>汇总对象</th><th>卡片总数</th><th>迟报率</th><th>重复率</th><th>MV%</th><th>DCO%</th><th>M/I</th></tr></thead><tbody>' +
+      (r.rows || []).map(function (row) {
+        return '<tr><td>' + htmlEsc(row.label) + '</td><td style="text-align:right">' + num(row.total || 0) + '</td>' +
+          '<td style="text-align:right">' + qcNum2(row.late, '%') + '</td>' +
+          '<td style="text-align:right">' + qcNum2(row.dup, '%') + '</td>' +
+          '<td style="text-align:right">' + qcNum2(row.mv, '%') + '</td>' +
+          '<td style="text-align:right">' + qcNum2(row.dco, '%') + '</td>' +
+          '<td style="text-align:right">' + qcNum2(row.mi, '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    return '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>' + htmlEsc(r.title) + '</title>' +
+      '<style>' +
+      'body{font-family:宋体,SimSun,serif;font-size:14px;color:#111;max-width:820px;margin:0 auto;padding:24px;line-height:1.8}' +
+      'h1{font-family:黑体,SimHei,sans-serif;font-size:22px;text-align:center;margin:0 0 6px}' +
+      'h3{font-family:黑体,SimHei,sans-serif;font-size:15px;margin:18px 0 8px}' +
+      '.sub{text-align:center;color:#555;font-size:12px;margin-bottom:18px}' +
+      '.meta{font-size:13px;color:#333;margin-bottom:14px}' +
+      '.score{text-align:center;margin:10px 0 18px;font-size:15px}' +
+      '.score b{font-size:30px;color:#b42335}' +
+      '.conclusion{border:1px solid #bbb;border-left:4px solid #8a2f3c;padding:10px 14px;background:#faf7f2;font-size:13px}' +
+      'table{border-collapse:collapse;width:100%;margin:0 0 14px;font-size:13px}' +
+      'th,td{border:1px solid #999;padding:5px 8px;word-break:break-all}' +
+      'th{background:#f0ede8;font-family:黑体,SimHei,sans-serif;font-weight:600}' +
+      '.print-tip{background:#eef4fd;border:1px solid #bcd2f0;color:#2f5fa6;padding:8px 12px;font-size:13px;margin-bottom:16px}' +
+      '@media print{.print-tip{display:none}}' +
+      '</style></head><body>' +
+      '<h1>' + htmlEsc(r.title) + '</h1>' +
+      '<div class="sub">报告编号：' + htmlEsc(r.id) + '｜生成时间：' + htmlEsc(r.createdAt) + '｜生成方式：' + htmlEsc(r.createdBy || '系统自动生成') + '</div>' +
+      '<div class="print-tip">PDF 导出口径：浏览器打开本文件后按 Ctrl+P → 目标打印机选择「另存为 PDF」即可保存（本提示不会打印）。</div>' +
+      '<div class="meta">评估范围：' + htmlEsc(r.scope) + '　统计年度：' + htmlEsc(r.year) + ' 年　报卡范围：' + htmlEsc(r.cardRange) +
+      '　日期类型：' + htmlEsc(r.dateType || '上报日期') + '　汇总维度：' + htmlEsc(qcGroupLabel(r.group)) +
+      '　覆盖报卡：' + num(r.cardTotal || 0) + ' 张（评估对象 ' + (r.objCount || 0) + ' 个）</div>' +
+      '<div class="score">综合得分 <b>' + (r.overall == null ? '—' : r.overall.toFixed(1)) + '</b>　评估等级：' + htmlEsc(r.level) + '</div>' +
+      '<h3>五维度评估结果</h3><table><thead><tr><th style="width:10%">序号</th><th style="width:20%">维度</th><th style="width:16%">权重</th><th style="width:16%">得分</th><th style="width:16%">等级</th></tr></thead><tbody>' +
+      dimsHead + '</tbody></table>' +
+      itemSections +
+      '<h3>综合结论</h3><div class="conclusion">' + htmlEsc(r.conclusion) + '</div>' +
+      appendix +
+      '</body></html>';
+  }
+
+  function qcReportExport(id, fmt) {
+    var r = qcReportOf(id);
+    if (!r) { toast('报告不存在或已删除', 'error'); return; }
+    var base = r.id + '_' + r.year + '年度数据质量评估报告';
+    var html = qcReportDocHtml(r);
+    if (fmt === 'word') {
+      if (qcDownloadFile(base + '.doc', html, 'application/msword')) toast('已导出 Word 文档：' + base + '.doc');
+      else toast('导出失败，请重试', 'error');
+    } else {
+      if (qcDownloadFile(base + '_打印版.html', html, 'text/html;charset=utf-8')) toast('已导出可打印版：浏览器打开后 Ctrl+P → 另存为 PDF');
+      else toast('导出失败，请重试', 'error');
+    }
   }
 
   function pctOf(n, d) {
@@ -1687,6 +2510,48 @@
         '<div class="da-modal-actions"><button class="btn btn-ghost btn-sm" onclick="DA.closeUpload()">取消</button>' +
         '<button class="btn btn-primary btn-sm" onclick="DA.confirmUpload()">确认上传</button></div></div></div>';
     }
+    /* A~E 新增弹窗（最小可用，复用 da-modal 样式） */
+    if (state.modal === 'saveTpl') {
+      html += '<div class="da-modal" onclick="DA.closeModal(event)"><div class="da-modal-box" onclick="event.stopPropagation()">' +
+        '<div class="da-modal-head"><h4>存为查询模板（A1）</h4><button class="btn btn-ghost btn-xs" onclick="DA.closeModal()">关闭</button></div>' +
+        '<div class="da-modal-body"><div class="da-grid">' +
+        '<div class="form-group"><label>模板名称 *</label><input id="tplName" placeholder="如：肺癌年度统计"></div>' +
+        '<div class="form-group"><label>用途</label><input id="tplPurpose" placeholder="如：月度上报"></div>' +
+        '<div class="form-group"><label>缓存策略（分钟，A4）</label><input id="tplCache" type="number" value="30" min="0"></div>' +
+        '<div class="form-group"><label>默认排序（A3）</label><select id="tplSort"><option value="inc-desc">发病数 倒序</option><option value="inc-asc">发病数 正序</option><option value="death-desc">死亡数 倒序</option><option value="name-asc">部位名 正序</option></select></div></div>' +
+        '<div class="da-meta"><span>将固化当前筛选条件（A2 癌种/年龄/地区）与排序（A3）</span><span>条件：' + htmlEsc(condSummary()) + '</span></div></div>' +
+        '<div class="da-modal-actions"><button class="btn btn-ghost btn-sm" onclick="DA.closeModal()">取消</button>' +
+        '<button class="btn btn-primary btn-sm" onclick="DA.modalSaveTpl()">保存模板</button></div></div></div>';
+    }
+    if (state.modal === 'saveSnap') {
+      html += '<div class="da-modal" onclick="DA.closeModal(event)"><div class="da-modal-box" onclick="event.stopPropagation()">' +
+        '<div class="da-modal-head"><h4>存为统计快照（B1）</h4><button class="btn btn-ghost btn-xs" onclick="DA.closeModal()">关闭</button></div>' +
+        '<div class="da-modal-body"><div class="form-group"><label>快照名称</label><input id="snapName" placeholder="可选，默认自动命名"></div>' +
+        '<div class="da-meta"><span>B2 多维聚合：取当前部位聚合结果</span><span>B3 自动计算95%置信区间</span><span>B4 自动Z-score标准化</span></div></div>' +
+        '<div class="da-modal-actions"><button class="btn btn-ghost btn-sm" onclick="DA.closeModal()">取消</button>' +
+        '<button class="btn btn-primary btn-sm" onclick="DA.modalSaveSnap()">保存快照</button></div></div></div>';
+    }
+    if (state.modal === 'saveChart') {
+      html += '<div class="da-modal" onclick="DA.closeModal(event)"><div class="da-modal-box" onclick="event.stopPropagation()">' +
+        '<div class="da-modal-head"><h4>保存图表配置（C6）</h4><button class="btn btn-ghost btn-xs" onclick="DA.closeModal()">关闭</button></div>' +
+        '<div class="da-modal-body"><div class="da-grid">' +
+        '<div class="form-group"><label>配置名称</label><input id="chartName" placeholder="可选"></div>' +
+        '<div class="form-group"><label>图表类型（C1）</label><select id="chartType"><option>柱状图</option><option>折线图</option><option>热力图</option></select></div>' +
+        '<div class="form-group"><label>主色（C2）</label><input id="chartColor" type="color" value="#3b82f6"></div></div>' +
+        '<div class="da-meta"><span>标签/坐标轴沿用当前结果（C2 原型级）</span></div></div>' +
+        '<div class="da-modal-actions"><button class="btn btn-ghost btn-sm" onclick="DA.closeModal()">取消</button>' +
+        '<button class="btn btn-primary btn-sm" onclick="DA.modalSaveChart()">保存配置</button></div></div></div>';
+    }
+    if (state.modal === 'exportTask') {
+      html += '<div class="da-modal" onclick="DA.closeModal(event)"><div class="da-modal-box" onclick="event.stopPropagation()">' +
+        '<div class="da-modal-head"><h4>创建导出任务（D1）</h4><button class="btn btn-ghost btn-xs" onclick="DA.closeModal()">关闭</button></div>' +
+        '<div class="da-modal-body"><div class="da-grid">' +
+        '<div class="form-group"><label>导出格式（D2）</label><select id="taskFmt"><option>CSV</option><option>表格</option><option>PDF</option></select></div>' +
+        '<div class="form-group"><label>导出路径（D3）</label><input id="taskPath" placeholder="如：/exports/，默认下载目录"></div></div>' +
+        '<div class="da-meta"><span>D4 权限：仅创建人可见（' + htmlEsc(CURRENT_USER) + '）</span><span>D6 异步生成：提交后模拟生成中→完成</span><span>D7 安全审计：任务自动标记</span></div></div>' +
+        '<div class="da-modal-actions"><button class="btn btn-ghost btn-sm" onclick="DA.closeModal()">取消</button>' +
+        '<button class="btn btn-primary btn-sm" onclick="DA.modalCreateTask()">创建任务</button></div></div></div>';
+    }
     return html;
   }
 
@@ -1753,6 +2618,8 @@
       }
       return renderBurden();
     }
+    if (state.page === 'analysis-indicator') return window.DAInd ? window.DAInd.render() : emptyResult('统计指标管理未加载');
+    if (state.page === 'analysis-missed-rate') return window.DAMiss ? window.DAMiss.render() : emptyResult('漏报率分析未加载');
     if (state.page === 'analysis-progress') return renderProgress();
     if (state.page === 'analysis-quality' || state.page === 'analysis-registry-qc') {
       if (state.page === 'analysis-registry-qc') {
@@ -1761,6 +2628,9 @@
       return renderQuality();
     }
     if (state.page === 'report-files') return renderFiles();
+    if (state.page === 'analysis-tpl') return renderTplManage();
+    if (state.page === 'analysis-export-tasks') return renderExportTasks();
+    if (state.page === 'analysis-op-logs') return renderOpLogs();
     return renderProgress();
   }
 
@@ -1774,10 +2644,263 @@
       window.STATS.refresh();
       return;
     }
-    box.innerHTML = render(state.page);
+    var html = render(state.page);
+    /* 工作台伴随条（A/B/C 高频动作入口）：仅统计类页面顶部注入 */
+    if (['analysis-progress', 'analysis-quality', 'analysis-stats', 'analysis-burden', 'analysis-cross'].indexOf(state.page) >= 0) {
+      html = renderEnhanceBars() + html;
+    }
+    box.innerHTML = html;
+    /* C3 交互式探索：缩放（原型级，滚轮缩放图表容器） */
+    if (state.chartZoom) {
+      var charts = box.querySelectorAll('.da-chart');
+      Array.prototype.forEach.call(charts, function (el) {
+        el.style.overflow = 'auto';
+        el.dataset.zoom = '1';
+        el.addEventListener('wheel', function (e) {
+          e.preventDefault();
+          var z = parseFloat(el.dataset.zoom) || 1;
+          z = Math.min(3, Math.max(0.5, z + (e.deltaY < 0 ? 0.1 : -0.1)));
+          el.dataset.zoom = z;
+          el.style.transform = 'scale(' + z + ')';
+          el.style.transformOrigin = 'top left';
+        }, { passive: false });
+      });
+    }
+  }
+
+  /* ==================== A~E 五类能力：页面 + 工作台伴随动作（最小可用） ====================
+     设计：高频动作（存模板/存快照/存图表配置/创建导出任务）以按钮+弹窗挂在现有工作台；
+     低频管理（模板管理/导出任务中心/操作日志）独立页面。全部复用 pageShell / da-table / lsLoad 等。 */
+
+  var TPL_LS = 'jx.analysis.queryTpls.v1';
+  var SNAP_LS = 'jx.analysis.snapshots.v1';
+  var CHART_LS = 'jx.analysis.chartCfgs.v1';
+  var TASK_LS = 'jx.analysis.exportTasks.v1';
+  var LOG_LS = 'jx.analysis.opLogs.v1';
+
+  /* 当前查询条件快照（用于存模板/快照时固化筛选，A2/A3/A4 来源） */
+  function currentQueryCond() {
+    return {
+      region: state.region, year: state.year, disease: state.disease, ageFilters: state.ageFilters,
+      sex: state.sex, cardRange: state.cardRange, dateStart: state.dateStart, dateEnd: state.dateEnd,
+      scope: state.scope, dateType: state.dateType, group: state.group, metric: state.metric,
+      event: state.event, dimension: state.dimension, cellMetric: state.cellMetric
+    };
+  }
+  function condSummary(c) {
+    c = c || currentQueryCond();
+    return [c.region, c.year, c.cardRange, (c.disease && c.disease.join(',')) || '全部', '年龄:' + (c.ageFilters || ['all']).join('/')].join(' · ');
+  }
+
+  /* ---------- A 类：查询模板 ---------- */
+  function renderTplBar() {
+    /* 工作台顶部"我的模板"条（A6 启停灰显 / A7 检索入口在管理页） */
+    var list = lsLoad(TPL_LS);
+    var chips = list.length ? list.map(function (t) {
+      var dis = t.enabled === false ? ' disabled' : '';
+      var tag = t.enabled === false ? ' <span class="da-tag">停用</span>' : '';
+      return '<button type="button" class="da-tpl-chip' + dis + '" onclick="DA.applyQueryTpl(\'' + esc(t.id) + '\')" title="' +
+        esc(condSummary(t.cond)) + '">' + esc(t.name) + tag + '</button>';
+    }).join('') : '<span class="da-muted">暂无模板，点"存为模板"创建</span>';
+    return '<div class="da-tpl-bar">我的模板：' + chips +
+      '<button type="button" class="btn btn-outline btn-xs" onclick="DA.openSaveTpl()">存为模板</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs" onclick="DA.go(\'analysis-tpl\')">管理</button></div>';
+  }
+  function renderTplManage() {
+    var tab = state.assetTab || 'tpl';
+    var tabs = '<div class="da-tpl">' +
+      ['tpl:查询模板(A)', 'snap:统计快照(B)', 'chart:图表配置(C)'].map(function (p) {
+        var kv = p.split(':');
+        return '<button type="button" class="' + (tab === kv[0] ? 'active' : '') + '" onclick="DA.assetTab(\'' + kv[0] + '\')">' + kv[1] + '</button>';
+      }).join('') + '</div>';
+    var body;
+    if (tab === 'tpl') {
+      var kw = (state.tplKeyword || '').trim().toLowerCase();
+      var list = lsLoad(TPL_LS).filter(function (t) {
+        if (kw && t.name.toLowerCase().indexOf(kw) < 0 && (t.purpose || '').toLowerCase().indexOf(kw) < 0) return false;
+        return true;
+      });
+      var rows = list.length ? list.map(function (t) {
+        var ver = (t.versions || []).length;
+        var st = t.enabled === false
+          ? '<button class="btn btn-ghost btn-xs" onclick="DA.tplToggle(\'' + esc(t.id) + '\',true)">启用</button>'
+          : '<button class="btn btn-outline btn-xs" onclick="DA.tplToggle(\'' + esc(t.id) + '\',false)">停用</button>';
+        var versions = (t.versions || []).map(function (v, i) {
+          return '<button class="btn btn-ghost btn-xs" onclick="DA.tplRollback(\'' + esc(t.id) + '\',' + i + ')">回滚v' + (i + 1) + '</button>';
+        }).join(' ');
+        return '<tr><td>' + esc(t.name) + '</td><td>' + esc(t.purpose || '-') + '</td><td>' + esc(condSummary(t.cond)) +
+          '</td><td>' + (t.cacheMin || 0) + '分钟</td><td>' + (t.enabled === false ? '停用' : '启用') + '</td><td>v' + ver +
+          '</td><td>' + st + ' <button class="btn btn-ghost btn-xs" onclick="DA.tplExport(\'' + esc(t.id) + '\')">导出</button>' +
+          ' <button class="btn btn-ghost btn-xs" onclick="DA.tplDel(\'' + esc(t.id) + '\')">删除</button></td>' +
+          '<td>' + (versions || '-') + '</td></tr>';
+      }).join('') : '';
+      body = '<div class="da-filter"><div class="form-group search-group"><label>检索(A7)</label><input value="' + htmlEsc(state.tplKeyword || '') +
+        '" placeholder="按名称/用途" oninput="DA.set(\'tplKeyword\',this.value,true)"><button class="btn btn-primary btn-sm" onclick="DA.refresh()">查询</button></div></div>' +
+        (rows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>用途</th><th>条件摘要</th><th>缓存(A4)</th><th>状态(A6)</th><th>版本(A5)</th><th>操作</th><th>版本回滚(A5)</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          : emptyResult('暂无模板') + '<div class="da-meta"><span>创建方式：进入任意统计页 → 顶部"我的模板"条 → 点"存为模板"，可设置名称/用途/缓存/排序(A3)</span><span>套用模板后自动恢复筛选条件与排序规则</span></div>');
+    } else if (tab === 'snap') {
+      body = renderSnapList();
+    } else {
+      body = renderChartCfgList();
+    }
+    return pageShell(PAGES['analysis-tpl'], tabs + body);
+  }
+
+  /* ---------- B 类：统计快照 ---------- */
+  function renderSnapBar() {
+    return '<div class="da-tpl-bar">统计快照：' +
+      '<button type="button" class="btn btn-outline btn-xs" onclick="DA.openSaveSnap()">存为快照</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs" onclick="DA.go(\'analysis-op-logs\')">日志</button></div>';
+  }
+  function renderSnapList() {
+    var list = lsLoad(SNAP_LS);
+    var rows = list.length ? list.map(function (s) {
+      var ztxt = (s.zscore && s.zscore.length) ? s.zscore.map(function (z) { return z.name + ':' + z.z; }).join(' ') : '-';
+      return '<tr><td>' + esc(s.id) + '</td><td>' + esc(s.queryId || '-') + '</td><td>' + esc(s.time) + '</td><td>' +
+        esc(condSummary(s.cond)) + '</td><td>' + (s.rate != null ? (s.rate * 1e5).toFixed(1) + '/10万' : '-') + '</td><td>' +
+        (s.ci ? ('95%CI ' + (s.ci.low * 1e5).toFixed(1) + '~' + (s.ci.high * 1e5).toFixed(1)) : '-') +
+        '</td><td title="' + htmlEsc(ztxt) + '">' + (s.zscore && s.zscore.length ? s.zscore.length + '项标准化' : '-') +
+        '</td><td><button class="btn btn-ghost btn-xs" onclick="DA.snapView(\'' + esc(s.id) + '\')">查看</button>' +
+        ' <button class="btn btn-ghost btn-xs" onclick="DA.snapExport(\'' + esc(s.id) + '\')">导出CSV</button>' +
+        ' <button class="btn btn-ghost btn-xs" onclick="DA.snapDel(\'' + esc(s.id) + '\')">删除</button></td></tr>';
+    }).join('') : '';
+    return (rows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>快照ID</th><th>查询ID</th><th>时间</th><th>条件</th><th>发病率</th><th>95%置信区间(B3)</th><th>Z-score标准化(B4)</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : emptyResult('暂无快照') + '<div class="da-meta"><span>创建方式：进入统计页 → 顶部"统计快照"条 → 点"存为快照"，自动固化当前筛选并计算发病率/95%CI/Z-score</span><span>点"查看"可看 Z-score 标准化明细</span></div>');
+  }
+
+  /* ---------- C 类：图表配置 ---------- */
+  function renderChartCfgBar() {
+    /* C 类：图表类型(C1)/颜色标签轴(C2)/缩放(C3)/动态刷新(C4) 真正可操作的输入控件 */
+    var types = ['柱状图', '折线图', '热力图'].map(function (t) {
+      return '<button type="button" class="btn btn-xs ' + (state.chartType === t ? 'btn-primary' : 'btn-ghost') + '" onclick="DA.setChartType(\'' + t + '\')">' + t + '</button>';
+    }).join('');
+    return '<div class="da-tpl-bar">图表设置(C)：' + types +
+      '<label style="font-size:12px;color:#64748b">主色(C2)</label><input type="color" value="' + (state.chartColor || '#3b82f6') + '" onchange="DA.setChartColor(this.value)" style="width:32px;height:26px;border:none;background:none">' +
+      '<button type="button" class="btn btn-ghost btn-xs" onclick="DA.toggleZoom()">' + (state.chartZoom ? '关闭缩放' : '缩放(C3)') + '</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs" onclick="DA.refresh()">刷新(C4)</button>' +
+      '<button type="button" class="btn btn-outline btn-xs" onclick="DA.openSaveChartCfg()">保存配置</button>' +
+      '<button type="button" class="btn btn-ghost btn-xs" onclick="DA.chartExportImg()">导出PNG/SVG(C5)</button></div>';
+  }
+  function renderChartCfgList() {
+    var list = lsLoad(CHART_LS);
+    var rows = list.length ? list.map(function (c) {
+      return '<tr><td>' + esc(c.name) + '</td><td>' + esc(c.type || '-') + '</td><td>' + esc((c.params && c.params.color) || '-') +
+        '</td><td>' + esc(c.time) + '</td><td><button class="btn btn-ghost btn-xs" onclick="DA.chartApply(\'' + esc(c.id) + '\')">套用</button>' +
+        ' <button class="btn btn-ghost btn-xs" onclick="DA.chartDel(\'' + esc(c.id) + '\')">删除</button></td></tr>';
+    }).join('') : '';
+    return (rows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>名称</th><th>类型</th><th>主色</th><th>时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : emptyResult('暂无图表配置') + '<div class="da-meta"><span>创建方式：进入统计页 → 顶部"图表设置(C)"条 → 调好类型/颜色后点"保存配置"</span><span>套用后图表类型与配色立即生效</span></div>');
+  }
+
+  /* ---------- D 类：导出任务 ---------- */
+  function renderExportTasks() {
+    var list = lsLoad(TASK_LS).filter(function (t) {
+      /* D4 仅本人可见（原型级：按创建人过滤，沿用当前用户上下文，不新建权限） */
+      return t.owner === CURRENT_USER || t.owner == null;
+    });
+    var rows = list.length ? list.map(function (t) {
+      var statusTag = t.status === 'done' ? '<span class="da-tag ok">已完成</span>' : '<span class="da-tag warn">生成中</span>';
+      var dl = t.status === 'done'
+        ? '<button class="btn btn-ghost btn-xs" onclick="DA.taskDownload(\'' + esc(t.id) + '\')">下载(' + (t.downloads || 0) + ')</button>'
+        : '<span class="da-muted">处理中…</span>';
+      return '<tr><td>' + esc(t.id) + '</td><td>' + esc(t.fmt) + '</td><td>' + esc(t.path || '默认下载目录') +
+        '</td><td>' + statusTag + '</td><td>' + (t.downloads || 0) + '</td><td>' + esc(t.owner) +
+        '</td><td>' + (t.audit ? '已审计' : '待审计') + '</td><td>' + esc(t.time) + '</td><td>' + dl + '</td></tr>';
+    }).join('') : '';
+    var body = (rows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>任务ID</th><th>格式</th><th>路径</th><th>状态</th><th>下载数</th><th>创建人</th><th>审计</th><th>时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyResult('暂无导出任务')) +
+      '<div class="da-meta"><span>D6 异步生成：创建后模拟"生成中→已完成"并 toast 通知（原型级）</span><span>D7 安全审计：任务含审计标记（原型级）</span></div>';
+    return pageShell(PAGES['analysis-export-tasks'], body);
+  }
+
+  /* ---------- E 类：操作日志 ---------- */
+  function logOp(action, opts) {
+    opts = opts || {};
+    lsInsert(LOG_LS, {
+      id: uid('log'), user: CURRENT_USER, action: action, time: nowStamp(),
+      costMs: opts.costMs != null ? opts.costMs : null,
+      rows: opts.rows != null ? opts.rows : null,
+      sensitive: !!opts.sensitive, queryId: opts.queryId || null
+    });
+  }
+  function renderOpLogs() {
+    var kw = (state.logKeyword || '').trim().toLowerCase();
+    var type = state.logType || '全部';
+    var list = lsLoad(LOG_LS).filter(function (l) {
+      if (kw && (l.user.toLowerCase().indexOf(kw) < 0 || l.action.toLowerCase().indexOf(kw) < 0)) return false;
+      if (type !== '全部' && l.action !== type) return false;
+      return true;
+    });
+    var rows = list.length ? list.map(function (l) {
+      return '<tr><td>' + esc(l.user) + '</td><td>' + esc(l.time) + '</td><td>' + esc(l.action) +
+        '</td><td>' + (l.costMs != null ? l.costMs + 'ms' : '-') + '</td><td>' + (l.rows != null ? l.rows : '-') +
+        '</td><td>' + (l.sensitive ? '<span class="da-tag warn">敏感</span>' : '常规') + '</td></tr>';
+    }).join('') : '';
+    var body = '<div class="da-filter">' +
+      '<div class="form-group search-group"><label>检索</label><input value="' + htmlEsc(state.logKeyword || '') +
+      '" placeholder="用户/操作" oninput="DA.set(\'logKeyword\',this.value,true)"><button class="btn btn-primary btn-sm" onclick="DA.refresh()">查询</button></div>' +
+      selectField('操作类型', 'logType', ['全部', '执行查询', '存快照', '导出结果', '保存图表配置']) +
+      '</div>' +
+      (rows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>用户</th><th>时间</th><th>操作</th><th>耗时</th><th>数据量</th><th>敏感性</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : emptyResult('暂无操作日志')) +
+      '<div class="da-meta"><span>E4 敏感标识：原型查询为聚合统计，默认不含患者身份证/手机号；若页面渲染含此类字段将自动标记（原型级保留识别能力）</span></div>' +
+      '<div class="da-actions"><button class="btn btn-outline btn-sm" onclick="DA.logExport()">导出CSV</button></div>';
+    return pageShell(PAGES['analysis-op-logs'], body);
+  }
+
+  /* ---------- 工作台伴随：把条/栏挂到现有页面顶部 ---------- */
+  function renderEnhanceBars() {
+    /* 仅统计类页面（疾病统计/交叉/工作量/质量）显示伴随条；报表库与低频页不显示 */
+    var p = state.page;
+    if (p === 'report-files' || p === 'analysis-tpl' || p === 'analysis-export-tasks' || p === 'analysis-op-logs'
+      || p === 'analysis-indicator' || p === 'analysis-missed-rate') return '';
+    /* 报卡质量监测的「漏报率分析」页签不挂 A/B/C 伴随条 */
+    if (p === 'analysis-quality' && state.qcReportView === 'miss') return '';
+    return renderTplBar() + renderSnapBar() + renderChartCfgBar();
   }
 
   var uploadDraft = null;
+
+  /* ==================== 模块闭环：首次加载预置示例数据（演示完整链路） ==================== */
+  var SEED_FLAG = 'jx.analysis.seeded.v2';
+  function seedModuleData() {
+    if (localStorage.getItem(SEED_FLAG)) return;
+    /* A 类：查询模板（含版本，演示 A5 回滚） */
+    var tplSeed = [
+      { id: 'tpl-seed-1', name: '肺癌年度统计', purpose: '年度上报/例会', cond: { region: '江西省', year: '2025', cardRange: '全部', disease: ['C34 肺'], ageFilters: ['all'], sex: 'all', scope: 'inc' }, sort: { key: 'inc', dir: 'desc' }, cacheMin: 60, enabled: true, time: nowStamp(), versions: [
+        { cond: { region: '江西省', year: '2025', cardRange: '全部', disease: ['C34 肺'], ageFilters: ['all'], sex: 'all', scope: 'inc' }, sort: { key: 'inc', dir: 'desc' }, cacheMin: 60 },
+        { cond: { region: '江西省', year: '2024', cardRange: '全部', disease: ['C34 肺'], ageFilters: ['all'], sex: 'all', scope: 'inc' }, sort: { key: 'inc', dir: 'desc' }, cacheMin: 30 }
+      ] },
+      { id: 'tpl-seed-2', name: '胃癌月度监测', purpose: '月度质量监测', cond: { region: '南昌市', year: '2025', cardRange: '全部', disease: ['C16 胃'], ageFilters: ['all'], sex: 'all', scope: 'inc' }, sort: { key: 'death', dir: 'desc' }, cacheMin: 30, enabled: true, time: nowStamp(), versions: [
+        { cond: { region: '南昌市', year: '2025', cardRange: '全部', disease: ['C16 胃'], ageFilters: ['all'], sex: 'all', scope: 'inc' }, sort: { key: 'death', dir: 'desc' }, cacheMin: 30 }
+      ] }
+    ];
+    lsSave(TPL_LS, tplSeed);
+    /* B 类：统计快照（真实 rate/ci/zscore，演示 B3/B4） */
+    var popBase = 5000000;
+    var sampleSites = [['C34 肺', 398], ['C50 乳腺', 238], ['C16 胃', 221], ['C18 结肠', 166], ['C22 肝', 142]];
+    var totalInc = sampleSites.reduce(function (a, b) { return a + b[1]; }, 0);
+    var rate = totalInc / popBase;
+    var ci = confidenceInterval(rate, popBase);
+    var zs = zscoreSeries(sampleSites.map(function (s) { return s[1]; }));
+    var snapSeed = { id: 'snap-seed-1', name: '2025Q1 全省癌种概览', queryId: 'q-seed-1', time: nowStamp(),
+      cond: { region: '江西省', year: '2025', cardRange: '全部', disease: ['全部'], ageFilters: ['all'], sex: 'all', scope: 'inc' },
+      rate: rate, ci: ci, zscore: sampleSites.map(function (s, i) { return { name: s[0], z: zs[i] }; }), rows: sampleSites.length };
+    lsSave(SNAP_LS, [snapSeed]);
+    /* C 类：图表配置（演示套用） */
+    var chartSeed = { id: 'chart-seed-1', name: '全省癌种-橙红主题', type: '柱状图', params: { color: '#e8590c', label: '发病数', axis: 'auto' }, time: nowStamp() };
+    lsSave(CHART_LS, [chartSeed]);
+    /* D 类：导出任务（已完成，演示下载真实 CSV） */
+    var taskSeed = { id: 'task-seed-1', fmt: '表格', path: '默认下载目录', status: 'done', downloads: 0, owner: CURRENT_USER, audit: true, time: nowStamp() };
+    lsSave(TASK_LS, [taskSeed]);
+    /* E 类：操作日志（演示留痕） */
+    var logSeed = [
+      { id: uid('log'), user: CURRENT_USER, action: '执行查询', time: nowStamp(), costMs: 142, rows: 5, sensitive: false, queryId: 'q-seed-1' },
+      { id: uid('log'), user: CURRENT_USER, action: '存快照', time: nowStamp(), rows: 5, sensitive: false, queryId: 'q-seed-1' },
+      { id: uid('log'), user: CURRENT_USER, action: '保存图表配置', time: nowStamp(), sensitive: false },
+      { id: uid('log'), user: CURRENT_USER, action: '导出结果', time: nowStamp(), sensitive: false, queryId: 'q-seed-1' }
+    ];
+    lsSave(LOG_LS, logSeed);
+    localStorage.setItem(SEED_FLAG, '1');
+  }
 
   window.DA = {
     set: function (key, value, soft) {
@@ -1846,13 +2969,69 @@
       refresh();
     },
     toggleCharts: function () { state.chartsCollapsed = !state.chartsCollapsed; refresh(); },
+    /* —— 统计指标时间趋势 —— */
+    toggleTrend: function () {
+      state.trendOpen = !state.trendOpen;
+      logOp(state.trendOpen ? '生成趋势分析' : '收起趋势分析', {
+        rows: TREND_METRICS.length, sensitive: detectSensitive(condSummary()) || detectSensitiveInDom(), queryId: state.queryId || null
+      });
+      refresh();
+      if (state.trendOpen) {
+        var el = document.getElementById('daTrendPanel');
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    },
+    toggleTrendSeries: function (key) {
+      var list = trendHiddenSet().slice();
+      var i = list.indexOf(key);
+      if (i >= 0) list.splice(i, 1); else list.push(key);
+      state.trendHidden = list;
+      refresh();
+    },
+    exportTrendCsv: function () {
+      var data = buildTrendData();
+      qcDownloadFile('统计指标时间趋势_' + data.years[0] + '-' + data.years[data.years.length - 1] + '.csv',
+        trendCsvText(data), 'text/csv;charset=utf-8');
+      logOp('导出趋势数据', { sensitive: detectSensitive(condSummary()) || detectSensitiveInDom(), queryId: state.queryId || null });
+      toast('已导出趋势数据 CSV');
+    },
+    exportTrendPng: function () {
+      var svg = document.getElementById('daTrendMainSvg');
+      if (!svg) { toast('请先切换到「标准化对比」视图', 'error'); return; }
+      try {
+        var xml = new XMLSerializer().serializeToString(svg);
+        var img = new Image();
+        img.onload = function () {
+          var canvas = document.createElement('canvas');
+          canvas.width = 2000; canvas.height = 640;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(function (blob) {
+            if (!blob) { toast('PNG 导出失败', 'error'); return; }
+            var a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = '统计指标标准化趋势.png';
+            document.body.appendChild(a); a.click();
+            setTimeout(function () { URL.revokeObjectURL(a.href); if (a.remove) a.remove(); }, 300);
+            toast('已下载趋势图 PNG');
+          }, 'image/png');
+        };
+        img.onerror = function () { toast('图表导出失败', 'error'); };
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
+      } catch (e) { toast('图表导出失败：' + e.message, 'error'); }
+    },
     highlight: function (name) {
       state.highlight = state.highlight === name ? '' : (name || '');
       refresh();
     },
     query: function () {
+      var t0 = Date.now();
       state.queried = true;
+      state.queryId = state.queryId || uid('q');
       state.highlight = '';
+      /* E 类操作日志：自动记录（E1 时间/E2 耗时/E3 数据量/E4 敏感/E5 行为） */
+      logOp('执行查询', { costMs: Date.now() - t0, rows: scaleSites().length, sensitive: detectSensitive(condSummary()) || detectSensitiveInDom(), queryId: state.queryId });
       toast('已按当前筛选条件更新结果');
       refresh();
     },
@@ -1936,12 +3115,10 @@
       refresh();
     },
     export: function () {
-      var summary = state.region + ' / ' + state.year + ' / ' + state.cardRange + ' / ' + (PAGES[state.page] ? PAGES[state.page].title : '');
-      if (typeof showConfirm === 'function') {
-        showConfirm('导出确认', '将导出：' + summary + '。文件含“查询条件”与“结果明细”页签。', function () {
-          toast('导出文件已生成');
-        });
-      } else toast('导出文件已生成');
+      /* 改为走 D 类导出任务流程（创建任务而非直接下载），并自动记录 E 类操作日志 */
+      logOp('导出结果', { sensitive: detectSensitive(condSummary()) || detectSensitiveInDom(), queryId: state.queryId || null });
+      state.modal = 'exportTask';
+      refresh();
     },
     runCross: function () {
       if (!state.crossRow || !state.crossCol) { toast('纵向、横向数据项目都不可以为空', 'error'); return; }
@@ -1950,7 +3127,9 @@
         toast('开始日期不能晚于结束日期', 'error'); return;
       }
       state.queried = true;
+      state.queryId = state.queryId || uid('q');
       state.highlight = '';
+      logOp('执行查询', { costMs: 0, rows: (crossMatrix() && crossMatrix().matrix || []).length, sensitive: detectSensitive(condSummary()) || detectSensitiveInDom(), queryId: state.queryId });
       toast('已生成交叉报表');
       refresh();
     },
@@ -2135,9 +3314,221 @@
       if (res.ticket && typeof showTicketDetail === 'function') showTicketDetail(res.ticket.id);
     },
     isPage: function (id) { return id === 'analysis' || id === 'report-files' || (id && id.indexOf('analysis-') === 0); },
+    /* 数据质量评估报告（2026-11-13）：生成 / 查询 / 详情 / 导出 / 删除 */
+    qcReportGenerate: qcReportGenerate,
+    qcReportTab: function (tab) {
+      /* 页签切换：'data' 回监测表格；'report' 进报告区（详情页打开时保持在详情）；'miss' 进漏报率分析 */
+      if (tab === 'report') {
+        if (state.qcReportView === '' || state.qcReportView === 'miss') state.qcReportView = 'list';
+      } else if (tab === 'miss') {
+        state.qcReportView = 'miss';
+        state.qcReportDetailId = '';
+      } else {
+        state.qcReportView = '';
+        state.qcReportDetailId = '';
+      }
+      refresh();
+    },
+    qcReportListView: function () { state.qcReportView = 'list'; refresh(); },
+    qcReportSearch: function () {
+      var el = document.getElementById('dqr-kw');
+      state.qcReportKeyword = el && el.value != null ? el.value : (state.qcReportKeyword || '');
+      refresh();
+    },
+    qcReportReset: function () { state.qcReportKeyword = ''; state.qcReportYear = '全部'; refresh(); },
+    qcReportBack: function () { state.qcReportView = ''; state.qcReportDetailId = ''; refresh(); },
+    qcReportBackList: function () { state.qcReportView = 'list'; state.qcReportDetailId = ''; refresh(); },
+    qcReportOpen: function (id) { state.qcReportView = 'detail'; state.qcReportDetailId = id; refresh(); },
+    qcReportDel: function (id) {
+      qcReportsSave(qcReportsLoad().filter(function (r) { return r.id !== id; }));
+      if (state.qcReportDetailId === id) { state.qcReportView = 'list'; state.qcReportDetailId = ''; }
+      toast('评估报告已删除：' + id);
+      refresh();
+    },
+    qcReportExport: qcReportExport,
+    /* ==================== A~E 新增 DA 方法 ==================== */
+    go: function (id) { state.page = id; refresh(); },
+    assetTab: function (tab) { state.assetTab = tab; refresh(); },
+    setChartType: function (t) { state.chartType = t; refresh(); },
+    setChartColor: function (c) { state.chartColor = c; refresh(); },
+    toggleZoom: function () { state.chartZoom = !state.chartZoom; refresh(); },
+    /* A 类：模板 */
+    openSaveTpl: function () {
+      state.modal = 'saveTpl'; refresh();
+    },
+    applyQueryTpl: function (id) {
+      var t = lsLoad(TPL_LS).filter(function (x) { return x.id === id; })[0];
+      if (!t) return;
+      if (t.enabled === false) { toast('该模板已停用', 'error'); return; }
+      var c = t.cond || {};
+      ['region', 'year', 'disease', 'ageFilters', 'sex', 'cardRange', 'dateStart', 'dateEnd', 'scope', 'dateType', 'group', 'metric', 'event', 'dimension', 'cellMetric'].forEach(function (k) {
+        if (c[k] != null) state[k] = c[k];
+      });
+      if (t.sort) state.sort = t.sort;
+      toast('已套用模板：' + t.name + '，正在跳转统计页');
+      state.page = 'analysis-burden';
+      refresh();
+    },
+    tplToggle: function (id, enable) {
+      lsUpsert(TPL_LS, id, { enabled: enable });
+      toast(enable ? '模板已启用' : '模板已停用');
+      refresh();
+    },
+    tplRollback: function (id, idx) {
+      var t = lsLoad(TPL_LS).filter(function (x) { return x.id === id; })[0];
+      if (!t || !t.versions || !t.versions[idx]) return;
+      lsUpsert(TPL_LS, id, { cond: t.versions[idx].cond, sort: t.versions[idx].sort, cacheMin: t.versions[idx].cacheMin });
+      toast('已回滚到 v' + (idx + 1));
+      refresh();
+    },
+    tplExport: function (id) {
+      var t = lsLoad(TPL_LS).filter(function (x) { return x.id === id; })[0];
+      if (!t) return;
+      qcDownloadFile(t.name + '.json', JSON.stringify(t, null, 2), 'application/json');
+      toast('模板已导出 JSON');
+    },
+    tplDel: function (id) { lsRemove(TPL_LS, id); toast('模板已删除'); refresh(); },
+    /* B 类：快照 */
+    openSaveSnap: function () { state.modal = 'saveSnap'; refresh(); },
+    snapView: function (id) {
+      var s = lsLoad(SNAP_LS).filter(function (x) { return x.id === id; })[0];
+      if (!s) return;
+      var zrows = (s.zscore || []).map(function (z) {
+        return '<tr><td>' + esc(z.name) + '</td><td>' + z.z + '</td></tr>';
+      }).join('');
+      var body = '<div class="da-meta"><span>查询ID：' + esc(s.queryId || '-') + '</span><span>时间：' + esc(s.time) + '</span><span>条件：' + htmlEsc(condSummary(s.cond)) + '</span></div>' +
+        '<div class="da-kpi-strip"><span class="da-kpi-item"><span class="da-kpi-label">发病率</span><span class="da-kpi-value">' + (s.rate != null ? (s.rate * 1e5).toFixed(1) + '/10万' : '-') + '</span></span>' +
+        '<span class="da-kpi-item"><span class="da-kpi-label">95%置信区间</span><span class="da-kpi-value">' + (s.ci ? (s.ci.low * 1e5).toFixed(1) + '~' + (s.ci.high * 1e5).toFixed(1) : '-') + '</span></span></div>' +
+        '<h4 style="margin:14px 0 8px">Z-score 标准化明细(B4)</h4>' +
+        (zrows ? '<div class="da-table-wrap"><table class="data-table"><thead><tr><th>部位</th><th>Z-score</th></tr></thead><tbody>' + zrows + '</tbody></table></div>' : emptyResult('无标准化数据')) +
+        '<div class="da-actions"><button class="btn btn-outline btn-sm" onclick="DA.assetTab(\'snap\')">返回列表</button></div>';
+      state.modal = null; state.snapViewId = id;
+      var box = document.getElementById('pageContainer');
+      if (box) box.innerHTML = pageShell(PAGES['analysis-tpl'], '<div class="da-tpl"><button class="btn btn-ghost btn-xs" onclick="DA.assetTab(\'snap\')">← 统计快照(B)</button></div>' + body);
+    },
+    snapExport: function (id) {
+      var s = lsLoad(SNAP_LS).filter(function (x) { return x.id === id; })[0];
+      if (!s) return;
+      var csv = '快照ID,查询ID,时间,条件,发病率(1/10万),95%CI_LOW,95%CI_HIGH\n' +
+        [s.id, s.queryId || '', s.time, condSummary(s.cond), (s.rate != null ? (s.rate * 1e5).toFixed(1) : ''), (s.ci ? (s.ci.low * 1e5).toFixed(1) : ''), (s.ci ? (s.ci.high * 1e5).toFixed(1) : '')].join(',') + '\n';
+      if (s.zscore && s.zscore.length) {
+        csv += '\n部位,Z-score\n' + s.zscore.map(function (z) { return z.name + ',' + z.z; }).join('\n') + '\n';
+      }
+      qcDownloadFile(s.id + '.csv', csv, 'text/csv');
+      toast('快照已导出 CSV（含置信区间与Z-score）');
+    },
+    snapDel: function (id) { lsRemove(SNAP_LS, id); toast('快照已删除'); refresh(); },
+    /* C 类：图表配置 */
+    openSaveChartCfg: function () { state.modal = 'saveChart'; refresh(); },
+    chartApply: function (id) {
+      var c = lsLoad(CHART_LS).filter(function (x) { return x.id === id; })[0];
+      if (!c) return;
+      state.chartType = c.type; state.chartColor = c.params && c.params.color;
+      toast('已套用图表配置：' + c.name + '，正在跳转统计页');
+      if (state.page !== 'analysis-burden' && state.page !== 'analysis-stats' && state.page !== 'analysis-cross') state.page = 'analysis-burden';
+      refresh();
+    },
+    chartDel: function (id) { lsRemove(CHART_LS, id); toast('图表配置已删除'); refresh(); },
+    chartExportImg: function () {
+      /* 原型级：将首个图表容器序列化为 SVG/PNG 下载（C5 高分辨率导出） */
+      var node = document.querySelector('.da-chart');
+      if (!node) { toast('当前无图表可导出', 'error'); return; }
+      try {
+        var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">' + node.outerHTML + '</div></foreignObject></svg>';
+        qcDownloadFile('chart-' + Date.now() + '.svg', svg, 'image/svg+xml');
+        toast('图表已导出 SVG（PNG 同口径可后续扩展）');
+      } catch (e) { toast('导出失败', 'error'); }
+    },
+    /* D 类：导出任务 */
+    openExportTask: function () { state.modal = 'exportTask'; refresh(); },
+    taskDownload: function (id) {
+      var t = lsLoad(TASK_LS).filter(function (x) { return x.id === id; })[0];
+      if (!t || t.status !== 'done') return;
+      lsUpsert(TASK_LS, id, { downloads: (t.downloads || 0) + 1 });
+      /* D 类下载：导出真实查询结果（当前部位聚合），而非占位内容 */
+      var sites = scaleSites();
+      var csv = 'ICD,部位,发病数,死亡数,MV,DCO,UB\n' + sites.map(function (s) {
+        return [s.icd, s.name, s.inc, s.death, s.mv, s.dco, s.ub].join(',');
+      }).join('\n') + '\n';
+      var ext = t.fmt === 'PDF' ? 'html' : (t.fmt === '表格' ? 'csv' : 'csv');
+      var mime = t.fmt === 'PDF' ? 'text/html' : 'text/csv';
+      qcDownloadFile('export-' + id + '.' + ext, csv, mime);
+      toast('已开始下载（' + t.fmt + '），下载次数 +1');
+      refresh();
+    },
+    /* E 类：日志 */
+    logExport: function () {
+      var list = lsLoad(LOG_LS);
+      var csv = '用户,时间,操作,耗时(ms),数据量,敏感性\n' + list.map(function (l) {
+        return [l.user, l.time, l.action, l.costMs != null ? l.costMs : '', l.rows != null ? l.rows : '', l.sensitive ? '敏感' : '常规'].join(',');
+      }).join('\n') + '\n';
+      qcDownloadFile('op-logs-' + Date.now() + '.csv', csv, 'text/csv');
+      toast('操作日志已导出 CSV');
+    },
+    /* 弹窗提交（存模板/存快照/存图表/建导出任务） */
+    modalSaveTpl: function () {
+      var name = (document.getElementById('tplName') || {}).value;
+      var purpose = (document.getElementById('tplPurpose') || {}).value;
+      var cacheMin = parseInt((document.getElementById('tplCache') || {}).value, 10) || 0;
+      var sortSel = (document.getElementById('tplSort') || {}).value || 'inc-desc';
+      if (!name) { toast('请填写模板名称', 'error'); return; }
+      var cond = currentQueryCond();
+      var sort = { key: sortSel.split('-')[0], dir: sortSel.split('-')[1] };
+      var t = { id: uid('tpl'), name: name, purpose: purpose, cond: cond, sort: sort, cacheMin: cacheMin, enabled: true, time: nowStamp(), versions: [{ cond: cond, sort: sort, cacheMin: cacheMin }] };
+      lsInsert(TPL_LS, t);
+      state.modal = null; toast('模板已保存（含首个版本）'); refresh();
+    },
+    modalSaveSnap: function () {
+      var name = (document.getElementById('snapName') || {}).value || ('快照' + Date.now());
+      var cond = currentQueryCond();
+      /* B2 多维聚合：取当前部位聚合结果（按 ICD 组汇总） */
+      var sites = scaleSites();
+      var vals = sites.map(function (s) { return s.inc; });
+      var totalInc = vals.reduce(function (a, b) { return a + b; }, 0);
+      /* B3 95%置信区间：基于总发病率（总inc / 模拟人口基数，原型级假设基数） */
+      var popBase = 5000000; // 假设：原型级模拟人口基数，接后端时替换为真实人口
+      var rate = totalInc / popBase;
+      var ci = confidenceInterval(rate, popBase);
+      /* B4 Z-score 标准化：对部位 inc 标准化，并保留部位名便于展示 */
+      var zs = zscoreSeries(vals);
+      var zscore = sites.map(function (s, i) { return { name: s.name, z: zs[i] }; });
+      var snap = { id: uid('snap'), name: name, queryId: state.queryId || uid('q'), time: nowStamp(), cond: cond, rate: rate, ci: ci, zscore: zscore, rows: sites.length };
+      lsInsert(SNAP_LS, snap);
+      logOp('存快照', { rows: sites.length, queryId: snap.queryId });
+      state.modal = null; toast('快照已保存（含95%CI与Z-score标准化）'); refresh();
+    },
+    modalSaveChart: function () {
+      var name = (document.getElementById('chartName') || {}).value || ('图表' + Date.now());
+      var type = (document.getElementById('chartType') || {}).value || (state.chartType || '柱状图');
+      var color = (document.getElementById('chartColor') || {}).value || (state.chartColor || '#3b82f6');
+      var cfg = { id: uid('chart'), name: name, type: type, params: { color: color, label: state.cellMetric, axis: 'auto' }, time: nowStamp() };
+      lsInsert(CHART_LS, cfg);
+      logOp('保存图表配置');
+      state.modal = null; toast('图表配置已保存'); refresh();
+    },
+    modalCreateTask: function () {
+      var fmt = (document.getElementById('taskFmt') || {}).value || 'CSV';
+      var path = (document.getElementById('taskPath') || {}).value || '';
+      var t = { id: uid('task'), fmt: fmt, path: path, owner: CURRENT_USER, status: 'pending', downloads: 0, audit: true, time: nowStamp() };
+      lsInsert(TASK_LS, t);
+      state.modal = null;
+      toast('导出任务已创建');
+      /* D6 异步生成（原型级）：模拟生成中→已完成 + 通知 */
+      setTimeout(function () {
+        lsUpsert(TASK_LS, t.id, { status: 'done' });
+        if (typeof toast === 'function') toast('导出任务 ' + t.id + ' 已生成完成');
+        if (state.page === 'analysis-export-tasks') refresh();
+      }, 1500);
+      logOp('导出结果', { sensitive: detectSensitive(condSummary(currentQueryCond())) || detectSensitiveInDom() });
+      refresh();
+    },
+    closeModal: function () { state.modal = null; refresh(); },
     render: render,
     renderBurdenBody: renderBurdenBody
   };
+
+  /* 模块初始化：预置示例数据，确保打开即有内容、可演示闭环 */
+  seedModuleData();
 
   document.addEventListener('click', function (e) {
     var need = false;
@@ -2171,12 +3562,18 @@
     { id: 'analysis-site', label: '综合部位数据分析' },
     { id: 'analysis-progress', label: '报卡工作量' },
     { id: 'analysis-quality', label: '报卡质量监测' },
+    /* 统计指标管理（2026-11-24 新增）：指标字典 / 计算结果 / 数据与版本 / 开放接口，
+       实现见 analysis-indicator.js。 */
+    { id: 'analysis-indicator', label: '统计指标管理' },
     /* 「登记运营监测」2026-10-10 按需求删除整个页面（菜单项 + registry-ops.js）。
        被删的独有内容：登记工作流六步流转、登记运营红绿灯、地市质控矩阵、逐月登记卡录入量、
        地市运营明细（同比/及时率/漏报率/退回率/积压）。质控指标的地市级对比现在看
        「数据看板 ▸ 各地市核心指标明细」或单市「详情」弹窗。
        若要恢复：见 registry-ops.js.bak_pre_del_regops_* 与 app.html 同名备份。 */
-    { id: 'report-files', label: '报表文件库' }
+    { id: 'report-files', label: '报表文件库' },
+    { id: 'analysis-tpl', label: '查询模板管理' },
+    { id: 'analysis-export-tasks', label: '导出任务中心' },
+    { id: 'analysis-op-logs', label: '操作日志审计' }
   ];
   if (analysisMenu) {
     /* 2026-10-20 「数据统计」更名为「数据中心」（一级菜单 id 仍为 analysis，不动）。 */

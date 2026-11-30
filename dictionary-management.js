@@ -160,9 +160,140 @@
   };
 
   const active=(data,predicate=x=>true)=>data.filter(x=>x.status==='启用'&&predicate(x)).map(x=>({v:x.code,t:x.code+' - '+x.name}));
-  function logicForm(index){const r=index==null?{anatomy:'',pathology:'',status:'启用',remark:''}:dictLogicData[index];const body='<div class="form-grid">'+select('解剖部位（亚部位）','lAnatomy',[{v:'',t:'请选择'}].concat(active(dictAnatomyData,x=>x.level===2)),r.anatomy)+select('病理类型','lPathology',[{v:'',t:'请选择'}].concat(active(dictPathologyData)),r.pathology)+select('状态','lStatus',['启用','禁用'],r.status)+text('备注','lRemark',r.remark)+'</div>';modal(index==null?'新增逻辑字典':'编辑逻辑字典',body,()=>{const anatomy=value('lAnatomy'),pathology=value('lPathology');if(!anatomy||!pathology)return toast('请选择部位和病理类型','error');if(dictLogicData.some((x,i)=>x.anatomy===anatomy&&x.pathology===pathology&&i!==index))return toast('该组合已存在','error');const item={id:index==null?Date.now():dictLogicData[index].id,anatomy,pathology,status:value('lStatus'),remark:value('lRemark')};index==null?dictLogicData.push(item):Object.assign(dictLogicData[index],item);close();toast('保存成功');renderPage('dict-logic')})}
   const label=(code,data)=>{const r=data.find(x=>x.code===code);return r?code+' - '+r.name:code};
-  window.renderDictLogic=()=>{const q=dictLogicState.keyword||'',list=dictLogicData.filter(x=>!q||label(x.anatomy,dictAnatomyData).includes(q)||label(x.pathology,dictPathologyData).includes(q));const body=rows(list,6,(r,n)=>{const i=dictLogicData.indexOf(r);return '<tr><td>'+(n+1)+'</td><td>'+label(r.anatomy,dictAnatomyData)+'</td><td>'+label(r.pathology,dictPathologyData)+'</td><td>'+badge(r.status)+'</td><td>'+esc(r.remark||'-')+'</td><td class="ops"><button class="btn btn-primary btn-xs" onclick="dictLogicEdit('+i+')">编辑</button> <button class="btn btn-danger btn-xs" onclick="dictLogicDelete('+i+')">删除</button></td></tr>'});const filter='<div class="filter-toolbar"><div class="form-group search-group"><label>检索内容</label><input value="'+esc(q)+'" placeholder="部位 / 病理" oninput="dictLogicState.keyword=this.value"></div><div class="filter-actions"><button class="btn btn-primary btn-sm" onclick="renderPage(\'dict-logic\')">查询</button><button class="btn btn-ghost btn-sm" onclick="dictLogicState.keyword=\'\';renderPage(\'dict-logic\')">重置</button><button class="btn btn-primary btn-sm" onclick="dictLogicAdd()">+ 添加</button></div></div>';return shell('逻辑字典管理',filter,['序号','部位','病理类型','状态','备注','操作'],body)};window.dictLogicAdd=()=>logicForm(null);window.dictLogicEdit=i=>logicForm(i);window.dictLogicDelete=i=>showConfirm('确认删除','确定要删除该逻辑字典记录吗？',()=>{dictLogicData.splice(i,1);toast('删除成功');renderPage('dict-logic')});
+
+  /* ===== 逻辑字典：版本号 / 修改记录 / Excel 导出 ===== */
+  // 种子数据的部位/病理存的是格式化串（'C50.9 - 乳房，未特指'），统一规范回裸码，
+  // 使编辑弹窗的下拉框能正确回显；渲染时 label() 会再拼回格式化串。
+  dictLogicData.forEach(r=>{
+    const toCode=(v,data)=>{const s=String(v==null?'':v);const hit=data.find(x=>s===x.code||s.indexOf(x.code+' - ')===0);return hit?hit.code:s};
+    r.anatomy=toCode(r.anatomy,dictAnatomyData);
+    r.pathology=toCode(r.pathology,dictPathologyData);
+  });
+
+  window.dictLogicLogData=[]; // 全部修改记录（规则删除后记录仍保留）
+  const logicDesc=r=>label(r.anatomy,dictAnatomyData)+' × '+label(r.pathology,dictPathologyData);
+  const logicBump=v=>{const m=/^V(\d+)\.(\d+)$/.exec(String(v||''));return m?'V'+m[1]+'.'+(Number(m[2])+1):'V1.0'};
+  const logicFieldText=(k,v)=>k==='anatomy'?label(v,dictAnatomyData):k==='pathology'?label(v,dictPathologyData):String(v==null||v===''?'（空）':v);
+  const newLogicLogId=()=>{const d=new Date(),day=''+d.getFullYear()+logPad(d.getMonth()+1)+logPad(d.getDate());let seq=dictLogicLogData.filter(x=>String(x.id).indexOf('LOGIC-'+day+'-')===0).length+1,id='LOGIC-'+day+'-'+String(seq).padStart(3,'0');while(dictLogicLogData.some(x=>x.id===id)){seq++;id='LOGIC-'+day+'-'+String(seq).padStart(3,'0')}return id};
+  const pushLogicLog=(rule,action,detail,ov)=>{ov=ov||{};dictLogicLogData.unshift({id:ov.id||newLogicLogId(),ruleId:rule.id,ruleDesc:logicDesc(rule),action,version:String(ov.version||rule.version||'V1.0'),operator:ov.operator||logUser(),time:ov.time||logNow(),detail:detail||'',snapshot:ov.snapshot||{anatomy:rule.anatomy,pathology:rule.pathology,status:rule.status,remark:rule.remark||''}})};
+  // 种子修改记录（演示数据，命名风格与码表变更记录一致；logs 按时间倒序）
+  (function seedLogicLog(){
+    const seeds=[
+      {id:1,logs:[
+        {action:'修改',version:'V1.1',operator:'省登记处 · 王敏',time:'2026-03-02 14:05:12',detail:'备注：（空） → 乳房导管癌常见组合'},
+        {action:'新增',version:'V1.0',operator:'省登记处 · 王敏',time:'2026-01-15 09:20:31',detail:'新增规则：C50.9 - 乳房，未特指 × 8500 - 浸润性导管癌',snapshot:{anatomy:'C50.9',pathology:'8500',status:'启用',remark:''}},
+      ]},
+      {id:2,logs:[
+        {action:'修改',version:'V1.1',operator:'省登记处 · 赵芳',time:'2026-05-06 11:15:33',detail:'状态：禁用 → 启用（质控复核后重新启用）'},
+        {action:'新增',version:'V1.0',operator:'省登记处 · 王敏',time:'2026-01-15 10:02:18',detail:'新增规则：C34.9 - 肺，未特指 × 8070 - 鳞状细胞癌',snapshot:{anatomy:'C34.9',pathology:'8070',status:'禁用',remark:'肺鳞癌常见组合'}}
+      ]},
+      {id:3,logs:[{action:'新增',version:'V1.0',operator:'南昌市 · 李强',time:'2026-02-11 15:20:44',detail:'新增规则：C34.9 - 肺，未特指 × 8041 - 小细胞癌'}]},
+      {id:4,logs:[{action:'新增',version:'V1.0',operator:'南昌市 · 李强',time:'2026-03-18 09:40:27',detail:'新增规则：C16.9 - 胃，未特指 × 8140 - 腺癌'}]}
+    ];
+    seeds.forEach(s=>{
+      const r=dictLogicData.find(x=>x.id===s.id);if(!r)return;
+      const last=s.logs[0];
+      r.version=last.version;r.updatedBy=last.operator;r.updatedTime=last.time;
+      s.logs.forEach(l=>pushLogicLog(r,l.action,l.detail,l));
+    });
+    // 种子记录按时间顺序统一编号（LOGIC-YYYYMMDD-NNN）
+    dictLogicLogData.slice().sort((a,b)=>String(a.time).localeCompare(String(b.time))).forEach((x,i)=>{x.id='LOGIC-'+String(x.time).slice(0,10).replace(/-/g,'')+'-'+String(i+1).padStart(3,'0')});
+  })();
+
+  function logicForm(index){
+    const r=index==null?{anatomy:'',pathology:'',status:'启用',remark:''}:dictLogicData[index];
+    const body='<div class="form-grid">'+select('解剖部位（亚部位）','lAnatomy',[{v:'',t:'请选择'}].concat(active(dictAnatomyData,x=>x.level===2)),r.anatomy)+select('病理类型','lPathology',[{v:'',t:'请选择'}].concat(active(dictPathologyData)),r.pathology)+select('状态','lStatus',['启用','禁用'],r.status)+text('备注','lRemark',r.remark)+'</div>';
+    modal(index==null?'新增逻辑字典':'编辑逻辑字典',body,()=>{
+      const anatomy=value('lAnatomy'),pathology=value('lPathology');
+      if(!anatomy||!pathology)return toast('请选择部位和病理类型','error');
+      if(dictLogicData.some((x,i)=>x.anatomy===anatomy&&x.pathology===pathology&&i!==index))return toast('该组合已存在','error');
+      const status=value('lStatus'),remark=value('lRemark');
+      const before=index!=null?Object.assign({},dictLogicData[index]):null;
+      const item={id:index==null?Date.now():dictLogicData[index].id,anatomy,pathology,status,remark};
+      if(index==null){
+        item.version='V1.0';item.updatedBy=logUser();item.updatedTime=logNow();
+        dictLogicData.push(item);
+        pushLogicLog(item,'新增','新增规则：'+logicDesc(item)+'；状态='+status+(remark?'；备注='+remark:''));
+      }else{
+        const fields=[['anatomy','部位',before.anatomy,anatomy],['pathology','病理类型',before.pathology,pathology],['status','状态',before.status,status],['remark','备注',before.remark||'',remark]]
+          .filter(p=>String(p[2]==null?'':p[2])!==String(p[3]==null?'':p[3]));
+        if(!fields.length){close();toast('内容未发生变化，不产生新版本');return}
+        item.version=logicBump(before.version);item.updatedBy=logUser();item.updatedTime=logNow();
+        Object.assign(dictLogicData[index],item);
+        pushLogicLog(dictLogicData[index],'修改',fields.map(p=>p[1]+'：'+logicFieldText(p[0],p[2])+' → '+logicFieldText(p[0],p[3])).join('；'));
+      }
+      close();toast('保存成功，版本号 '+(item.version||'V1.0'));renderPage('dict-logic');
+    });
+  }
+
+  window.renderDictLogic=()=>{
+    const q=dictLogicState.keyword||'';
+    const list=dictLogicData.filter(x=>!q||label(x.anatomy,dictAnatomyData).includes(q)||label(x.pathology,dictPathologyData).includes(q));
+    const body=rows(list,9,(r,n)=>{
+      const i=dictLogicData.indexOf(r);
+      const cnt=dictLogicLogData.filter(x=>x.ruleId===r.id).length;
+      return '<tr><td>'+(n+1)+'</td><td>'+esc(label(r.anatomy,dictAnatomyData))+'</td><td>'+esc(label(r.pathology,dictPathologyData))+'</td><td>'+badge(r.status)+'</td>'
+        +'<td style="white-space:nowrap"><b>'+esc(r.version||'V1.0')+'</b></td><td>'+esc(r.updatedBy||'-')+'</td><td style="white-space:nowrap">'+esc(r.updatedTime||'-')+'</td>'
+        +'<td>'+esc(r.remark||'-')+'</td>'
+        +'<td class="ops" style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="dictLogicHistory('+i+')">修改记录('+cnt+')</button> <button class="btn btn-primary btn-xs" onclick="dictLogicEdit('+i+')">编辑</button> <button class="btn btn-danger btn-xs" onclick="dictLogicDelete('+i+')">删除</button></td></tr>';
+    });
+    const filter='<div class="filter-toolbar"><div class="form-group search-group"><label>检索内容</label><input value="'+esc(q)+'" placeholder="部位 / 病理" oninput="dictLogicState.keyword=this.value"></div><div class="filter-actions"><button class="btn btn-primary btn-sm" onclick="renderPage(\'dict-logic\')">查询</button><button class="btn btn-ghost btn-sm" onclick="dictLogicState.keyword=\'\';renderPage(\'dict-logic\')">重置</button><button class="btn btn-outline btn-sm" onclick="dictLogicExport()">导出Excel</button><button class="btn btn-primary btn-sm" onclick="dictLogicAdd()">+ 添加</button></div></div>';
+    return shell('逻辑字典管理',filter,['序号','部位','病理类型','状态','版本号','修改人','修改时间','备注','操作'],body);
+  };
+  window.dictLogicAdd=()=>logicForm(null);
+  window.dictLogicEdit=i=>logicForm(i);
+  window.dictLogicDelete=i=>{const r=dictLogicData[i];if(!r)return;showConfirm('确认删除','确定要删除该逻辑字典记录吗？删除后其修改记录仍将保留。',()=>{pushLogicLog(r,'删除','删除规则：'+logicDesc(r)+'（删除时版本 '+String(r.version||'V1.0')+'）');dictLogicData.splice(i,1);toast('删除成功');renderPage('dict-logic')})};
+  window.dictLogicHistory=i=>{
+    const r=dictLogicData[i];if(!r)return;
+    close();
+    const list=dictLogicLogData.filter(x=>x.ruleId===r.id).slice().sort((a,b)=>String(b.time).localeCompare(String(a.time)));
+    const typeBadge=t=>'<span class="badge '+({'新增':'badge-success','删除':'badge-danger','回滚':'badge-info'}[t]||'badge-warning')+'">'+esc(t)+'</span>';
+    const rowsHtml=list.length?list.map((x,n)=>{
+      const s=x.snapshot||{};
+      const sameAll=['anatomy','pathology','status','remark'].every(k=>String(r[k]==null?'':r[k])===String(s[k]==null?'':s[k]));
+      const op=sameAll?'<button class="btn btn-ghost btn-xs" disabled title="内容与当前版本一致，无需回滚">回滚</button>':'<button class="btn btn-primary btn-xs" onclick="dictLogicRollback('+r.id+',\''+x.id+'\')">回滚</button>';
+      return '<tr><td>'+(n+1)+'</td><td style="white-space:nowrap"><b>'+esc(x.version)+'</b></td><td>'+typeBadge(x.action)+'</td><td style="min-width:240px;white-space:normal">'+esc(x.detail||'—')+'</td><td style="white-space:nowrap">'+esc(x.operator)+'</td><td style="white-space:nowrap">'+esc(x.time)+'</td><td class="ops" style="white-space:nowrap">'+op+'</td></tr>';
+    }).join(''):'<tr><td colspan="7" style="text-align:center;color:#64748b">暂无修改记录</td></tr>';
+    const content='<div style="padding:10px 12px;margin-bottom:12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;color:#475569">规则：<b>'+esc(logicDesc(r))+'</b>　　当前版本：<b>'+esc(r.version||'V1.0')+'</b>　　累计记录：<b>'+list.length+'</b> 条　　<span style="color:#94a3b8">点击「回滚」恢复到该版本的内容（版本号一并恢复，不产生新版本），仅记入修改记录</span></div><div class="table-wrap"><table class="data-table" style="min-width:680px"><thead><tr><th>序号</th><th>版本号</th><th>修改类型</th><th>修改内容</th><th>修改人</th><th>修改时间</th><th>操作</th></tr></thead><tbody>'+rowsHtml+'</tbody></table></div>';
+    const o=document.createElement('div');
+    o.className='cd-overlay dict-modal';o.style.zIndex='10000';
+    o.innerHTML='<div class="cd-dialog" style="max-width:860px"><div class="cd-header"><span>逻辑字典修改记录</span><span class="cd-close" onclick="dictClose()">×</span></div><div class="cd-body" style="max-height:70vh;overflow:auto">'+content+'</div><div class="cd-header" style="border-top:1px solid #e2e8f0;border-bottom:0;justify-content:flex-end"><button class="btn btn-primary btn-sm" onclick="dictClose()">关闭</button></div></div>';
+    o.onclick=ev=>{if(ev.target===o)close()};
+    document.body.appendChild(o);
+  };
+  window.dictLogicRollback=(ruleId,logId)=>{
+    const idx=dictLogicData.findIndex(x=>String(x.id)===String(ruleId));
+    if(idx<0)return toast('规则不存在或已删除','error');
+    const r=dictLogicData[idx],log=dictLogicLogData.find(x=>x.id===logId);
+    if(!log)return toast('未找到该修改记录','error');
+    if(!log.snapshot)return toast('该记录没有内容快照，无法回滚','error');
+    const s=log.snapshot;
+    const diff=[['anatomy','部位',r.anatomy,s.anatomy],['pathology','病理类型',r.pathology,s.pathology],['status','状态',r.status,s.status],['remark','备注',r.remark||'',s.remark||'']].filter(p=>String(p[2]==null?'':p[2])!==String(p[3]==null?'':p[3]));
+    if(!diff.length)return toast('当前内容与该版本一致，无需回滚','error');
+    if(dictLogicData.some((x,i)=>i!==idx&&x.anatomy===s.anatomy&&x.pathology===s.pathology))return toast('回滚失败：目标版本的部位/病理组合与现有规则冲突','error');
+    const tv=String(log.version);
+    showConfirm('确认回滚','将把规则「'+esc(logicDesc(r))+'」回滚到版本 <b>'+esc(tv)+'</b> 的内容：<br>'+esc(diff.map(p=>p[1]+'：'+logicFieldText(p[0],p[2])+' → '+logicFieldText(p[0],p[3])).join('；'))+'<br>回滚不产生新版本，版本号恢复为 <b>'+tv+'</b>，并记入修改记录。',()=>{
+      r.anatomy=s.anatomy;r.pathology=s.pathology;r.status=s.status;r.remark=s.remark||'';
+      r.version=tv;r.updatedBy=logUser();r.updatedTime=logNow();
+      pushLogicLog(r,'回滚','回滚至 '+log.version+'：'+diff.map(p=>p[1]+'：'+logicFieldText(p[0],p[2])+' → '+logicFieldText(p[0],p[3])).join('；'));
+      toast('回滚成功，已恢复至版本 '+tv);
+      renderPage('dict-logic');
+      window.dictLogicHistory(dictLogicData.findIndex(x=>String(x.id)===String(ruleId)));
+    });
+    const cm=document.querySelectorAll('.news-confirm-modal');if(cm.length)cm[cm.length-1].style.zIndex='10100';
+  };
+  window.dictLogicExport=()=>{
+    const q=dictLogicState.keyword||'';
+    const list=dictLogicData.filter(x=>!q||label(x.anatomy,dictAnatomyData).includes(q)||label(x.pathology,dictPathologyData).includes(q));
+    if(!list.length)return toast('当前查询条件下没有可导出的逻辑字典规则','error');
+    const cell=v=>'<td>'+String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</td>';
+    const head=['序号','部位','病理类型','状态','版本号','修改人','修改时间','备注'];
+    const html='<table border="1"><thead><tr>'+head.map(h=>'<th style="background:#eef2f7">'+h+'</th>').join('')+'</tr></thead><tbody>'+list.map((r,n)=>'<tr>'+[n+1,label(r.anatomy,dictAnatomyData),label(r.pathology,dictPathologyData),r.status,r.version||'V1.0',r.updatedBy||'-',r.updatedTime||'-',r.remark||''].map(cell).join('')+'</tr>').join('')+'</tbody></table>';
+    const blob=new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='逻辑字典_'+logToday()+'.xls';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('已导出 '+list.length+' 条逻辑字典规则');
+  };
 
   const validExpression=s=>{let n=0;for(const c of s){if(c==='(')n++;if(c===')')n--;if(n<0)return false}return !!s.trim()&&n===0};
   function conditionForm(index){const r=index==null?{name:'',expression:'',desc:'',createTime:new Date().toISOString().slice(0,10)}:dictConditionData[index];modal(index==null?'新增自定义条件':'编辑自定义条件','<div class="form-grid">'+input('条件名称','cName',r.name,'text',true)+text('表达式','cExpression',r.expression)+text('说明','cDesc',r.desc)+'</div>',()=>{const name=value('cName'),expression=value('cExpression');if(!name||!expression)return toast('请填写条件名称和表达式','error');if(dictConditionData.some((x,i)=>x.name===name&&i!==index))return toast('条件名称已存在','error');const item={id:index==null?Date.now():dictConditionData[index].id,name,expression,desc:value('cDesc'),status:validExpression(expression)?'正确':'错误',createTime:r.createTime};index==null?dictConditionData.push(item):Object.assign(dictConditionData[index],item);close();toast(item.status==='正确'?'保存成功，表达式校验通过':'已保存，但表达式语法校验未通过',item.status==='正确'?'':'error');renderPage('dict-condition')})}
@@ -553,6 +684,9 @@
   };
 
   window.renderDictPage = function (id) {
+    // 逻辑字典 / 自定义条件沿用第一个 IIFE 的实现（此前未路由，菜单点击会兜底到总览页）
+    if (id === 'dict-logic') return window.renderDictLogic ? renderDictLogic() : renderDictOverview();
+    if (id === 'dict-condition') return window.renderDictCondition ? renderDictCondition() : renderDictOverview();
     if (id === 'dict-overview') return renderDictOverview();
     if (id === 'dict-common') return renderDictCommon();
     if (id === 'dict-anatomy') return renderDictAnatomy();

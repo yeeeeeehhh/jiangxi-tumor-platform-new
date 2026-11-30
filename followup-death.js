@@ -4,13 +4,179 @@
  */
 (function () {
   'use strict';
-  /* 根本死因切换时同步「死因 ICD10」必填状态（死因不详 → 免填，其余必填）。 */
+  /* ==================== 根本死因 → 死因ICD10 联动 ==================== */
+  /* 需求：根本死因选「肿瘤」时，死因ICD10 只能从肿瘤编码（C/D 开头）中选；
+     其他类别给出对应范围的常用编码；死因不详 → 免填。 */
+  window.tumorCauseIcdDict = window.tumorCauseIcdDict || [
+    { code: 'C34.9', name: '肺恶性肿瘤' },
+    { code: 'C34.0', name: '主支气管恶性肿瘤' },
+    { code: 'C50.9', name: '乳腺恶性肿瘤' },
+    { code: 'C50.3', name: '乳腺内下象限恶性肿瘤' },
+    { code: 'C16.9', name: '胃恶性肿瘤' },
+    { code: 'C18.9', name: '结肠恶性肿瘤' },
+    { code: 'C19', name: '直肠乙状结肠交界处恶性肿瘤' },
+    { code: 'C20', name: '直肠恶性肿瘤' },
+    { code: 'C22.0', name: '肝细胞癌' },
+    { code: 'C22.1', name: '肝内胆管癌' },
+    { code: 'C25.9', name: '胰腺恶性肿瘤' },
+    { code: 'C15.9', name: '食管恶性肿瘤' },
+    { code: 'C53.9', name: '宫颈恶性肿瘤' },
+    { code: 'C54.1', name: '子宫内膜恶性肿瘤' },
+    { code: 'C56', name: '卵巢恶性肿瘤' },
+    { code: 'C61', name: '前列腺恶性肿瘤' },
+    { code: 'C67.9', name: '膀胱恶性肿瘤' },
+    { code: 'C64', name: '肾恶性肿瘤' },
+    { code: 'C71.9', name: '脑恶性肿瘤' },
+    { code: 'C73', name: '甲状腺恶性肿瘤' },
+    { code: 'C81.9', name: '淋巴瘤' },
+    { code: 'C90.0', name: '多发性骨髓瘤' },
+    { code: 'C91.0', name: '急性淋巴细胞白血病' },
+    { code: 'C92.0', name: '急性髓系白血病' },
+    { code: 'C77.0', name: '淋巴结继发恶性肿瘤' },
+    { code: 'C78.0', name: '肺继发恶性肿瘤' },
+    { code: 'C78.7', name: '肝继发恶性肿瘤' },
+    { code: 'C79.3', name: '脑继发恶性肿瘤' },
+    { code: 'C79.5', name: '骨继发恶性肿瘤' },
+    { code: 'C80.0', name: '恶性肿瘤全身转移' },
+    { code: 'C80.9', name: '恶性肿瘤未特指' },
+    { code: 'D37.9', name: '消化器官动态未定肿瘤' },
+    { code: 'D48.9', name: '动态未定肿瘤' }
+  ];
+  window.nonTumorCauseIcdDict = window.nonTumorCauseIcdDict || [
+    { code: 'I21.9', name: '急性心肌梗死' },
+    { code: 'I25.9', name: '慢性缺血性心脏病' },
+    { code: 'I50.9', name: '心力衰竭' },
+    { code: 'I61.9', name: '脑出血' },
+    { code: 'I63.9', name: '脑梗死' },
+    { code: 'I64', name: '脑卒中未特指' },
+    { code: 'I10', name: '高血压' },
+    { code: 'J18.9', name: '肺炎' },
+    { code: 'J44.9', name: '慢性阻塞性肺疾病' },
+    { code: 'J96.9', name: '呼吸衰竭' },
+    { code: 'K72.9', name: '肝衰竭' },
+    { code: 'K74.6', name: '肝硬化' },
+    { code: 'N18.5', name: '慢性肾衰竭' },
+    { code: 'E11.9', name: '2型糖尿病' },
+    { code: 'A41.9', name: '脓毒症' },
+    { code: 'R64', name: '恶病质' },
+    { code: 'W19', name: '跌倒未特指' },
+    { code: 'X70', name: '故意自害' }
+  ];
+
+  /* 按根本死因类别取 ICD10 候选 */
+  window.causeIcdOptionsFor = function (cause) {
+    if (cause === '肿瘤') return window.tumorCauseIcdDict;
+    if (cause === '心脑血管疾病' || cause === '呼吸系统疾病' || cause === '其他') return window.nonTumorCauseIcdDict;
+    return [];
+  };
+
+  /* 把死因ICD10 控件在「文本框 ↔ 字典下拉」之间切换 */
+  window.applyCauseIcdLinkage = function (prefix) {
+    prefix = prefix || '';
+    var causeEl = document.getElementById(prefix + 'Cause');
+    var icdEl = document.getElementById(prefix + 'CauseIcd');
+    if (!causeEl || !icdEl) return;
+    var cause = causeEl.value || '';
+    var cur = String(icdEl.value || '').replace(/^-$/, '');
+    var opts = window.causeIcdOptionsFor(cause);
+
+    // 死因不详：清空 + 禁用
+    if (cause === '死因不详') {
+      icdEl.value = '';
+      icdEl.disabled = true;
+      icdEl.placeholder = '死因不详无需填写';
+      nearNote(icdEl, '该类别无需填写死因ICD10编码');
+      return;
+    }
+    // 未选择或没有候选：恢复为普通文本框
+    if (!opts.length) {
+      if (icdEl.tagName !== 'INPUT') {
+        var repl0 = document.createElement('input');
+        repl0.id = prefix + 'CauseIcd';
+        repl0.placeholder = '死因ICD10编码';
+        repl0.setAttribute('data-required', '死因ICD10编码');
+        repl0.className = icdEl.className || '';
+        repl0.style.cssText = icdEl.style.cssText || '';
+        repl0.value = cur;
+        icdEl.parentNode.replaceChild(repl0, icdEl);
+      } else {
+        icdEl.disabled = false;
+        icdEl.placeholder = '死因ICD10编码';
+      }
+      nearNote(document.getElementById(prefix + 'CauseIcd'), '');
+      return;
+    }
+
+    // 有候选：渲染为下拉（保留原值；原值不在候选中则置于首位并标注）
+    var inList = opts.some(function (o) { return o.code === cur; });
+    var html = '<option value="">请选择死因ICD10编码</option>';
+    if (cur && !inList) {
+      html += '<option value="' + esc(cur) + '" selected>' + esc(cur) + '（原值，不在该类别常用表中）</option>';
+    }
+    html += opts.map(function (o) {
+      return '<option value="' + o.code + '"' + (o.code === cur ? ' selected' : '') + '>' +
+        o.code + ' ' + o.name + '</option>';
+    }).join('');
+
+    if (icdEl.tagName === 'SELECT') {
+      icdEl.innerHTML = html;
+      icdEl.disabled = false;
+    } else {
+      var selEl = document.createElement('select');
+      selEl.id = prefix + 'CauseIcd';
+      selEl.setAttribute('data-required', '死因ICD10编码');
+      selEl.className = icdEl.className || '';
+      selEl.style.cssText = icdEl.style.cssText || '';
+      selEl.innerHTML = html;
+      icdEl.parentNode.replaceChild(selEl, icdEl);
+    }
+    nearNote(document.getElementById(prefix + 'CauseIcd'),
+      cause === '肿瘤' ? '已按「肿瘤」列出 ICD-10 C/D 开头编码' : '已按「' + cause + '」列出常用编码');
+  };
+
+  /* 在控件下方显示联动说明 */
+  function nearNote(el, text) {
+    if (!el) return;
+    var box = el.parentNode;
+    if (!box) return;
+    var note = box.querySelector('.cicd-note');
+    if (!text) { if (note) note.remove(); return; }
+    if (!note) {
+      note = document.createElement('div');
+      note.className = 'cicd-note';
+      note.style.cssText = 'font-size:12px;color:#64748b;margin-top:4px';
+      box.appendChild(note);
+    }
+    note.textContent = text;
+  }
+
+  /* 根本死因切换时：同步必填状态 + 联动 ICD10 字典 */
   document.addEventListener('change', function (e) {
     var id = (e.target && e.target.id) || '';
     if (/Cause$/.test(id) && typeof window.toggleFollowupFormFields === 'function') {
       window.toggleFollowupFormFields(String(id).replace(/Cause$/, ''));
     }
+    if (/Cause$/.test(id) && typeof window.applyCauseIcdLinkage === 'function') {
+      window.applyCauseIcdLinkage(String(id).replace(/Cause$/, ''));
+    }
   });
+
+  /* 表单渲染后自动套用一次联动（编辑已有记录时也能正确显示） */
+  function autoApplyCauseIcd() {
+    var sels = document.querySelectorAll('select[id$="Cause"]');
+    for (var i = 0; i < sels.length; i++) {
+      var pid = String(sels[i].id).replace(/Cause$/, '');
+      if (document.getElementById(pid + 'CauseIcd')) {
+        try { window.applyCauseIcdLinkage(pid); } catch (err) { /* ignore */ }
+      }
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.autoApplyCauseIcd = autoApplyCauseIcd;
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', function () { setTimeout(autoApplyCauseIcd, 60); });
+    }
+  }
 
   var CONTACT = ['存活', '死亡', '移居', '失访', '不详'];
   var CHECK = ['未校验', '校验通过', '校验错误'];
@@ -162,8 +328,371 @@
     extras.forEach(function (e) {
       if (!list.some(function (x) { return x.id === e.id; })) list.push(e);
     });
+
+    /* ===== 演示数据：追加 50 条死亡记录（直接进入死亡信息列表）===== */
+    appendDemoDeathRows(list);
+
+    /* ===== 演示数据：为「死亡」行补齐标准化死因编码字段（PRD F1/F6/F7/F13 需要）=====
+       按报告卡 ID 稳定分配，保证每次进入页面数据一致、可复现。 */
+    seedDeathCodeDemo(list);
     return list;
   }
+
+  /* 演示用死因编码数据（死亡ID → 编码明细）*/
+  var DEATH_CODE_DEMO = {
+    'JX-2026-000125': {
+      causeCat: '肿瘤', rootCode: 'C22.0', rootName: '肝细胞癌',
+      directCause: '肝衰竭', mediate: ['肝恶性肿瘤'],
+      other: ['高血压'], chain: '肝细胞癌(C22.0) → 肝衰竭',
+      coder: '周敏', tumorNo: 'Z-2026-0125', createTime: '2026-06-30 14:20'
+    },
+    'JX-2026-000091': {
+      causeCat: '肿瘤', rootCode: 'C34.9', rootName: '肺恶性肿瘤',
+      directCause: '呼吸衰竭', mediate: ['肺恶性肿瘤'],
+      other: ['慢性阻塞性肺疾病'], chain: '肺恶性肿瘤(C34.9) → 呼吸衰竭',
+      coder: '李伟', tumorNo: 'Z-2026-0091', createTime: '2026-06-16 09:35'
+    },
+    'JX-2026-000102': {
+      causeCat: '肿瘤', rootCode: 'C50.9', rootName: '乳腺恶性肿瘤',
+      directCause: '颅内转移', mediate: ['乳腺恶性肿瘤', '脑转移瘤'],
+      other: ['2型糖尿病'], chain: '乳腺恶性肿瘤(C50.9) → 脑转移瘤 → 颅内转移',
+      coder: '周敏', tumorNo: 'Z-2026-0102', createTime: '2026-06-20 16:05'
+    },
+    'JX-2026-000092': {
+      causeCat: '肿瘤', rootCode: 'C34.9', rootName: '肺恶性肿瘤',
+      directCause: '恶病质', mediate: ['肺恶性肿瘤'],
+      other: ['高血压'], chain: '肺恶性肿瘤(C34.9) → 恶病质',
+      coder: '李伟', tumorNo: 'Z-2026-0092', createTime: '2026-06-18 11:40'
+    },
+    'JX-2026-000118': {
+      causeCat: '肿瘤', rootCode: 'C16.9', rootName: '胃恶性肿瘤',
+      directCause: '消化道出血', mediate: ['胃恶性肿瘤'],
+      other: [], chain: '胃恶性肿瘤(C16.9) → 消化道出血',
+      coder: '张伟', tumorNo: 'Z-2026-0118', createTime: '2026-06-25 10:15'
+    },
+    'JX-2026-000148': {
+      causeCat: '心脑血管疾病', rootCode: 'I61.9', rootName: '脑出血',
+      directCause: '脑疝', mediate: ['脑出血'],
+      other: ['高血压'], chain: '高血压 → 脑出血(I61.9) → 脑疝',
+      coder: '周敏', tumorNo: 'Z-2026-0148', createTime: '2026-06-22 08:50'
+    },
+    'JX-2026-000156': {
+      causeCat: '呼吸系统疾病', rootCode: 'J18.9', rootName: '肺炎',
+      directCause: '呼吸衰竭', mediate: ['肺炎'],
+      other: ['2型糖尿病'], chain: '肺炎(J18.9) → 呼吸衰竭',
+      coder: '李伟', tumorNo: 'Z-2026-0156', createTime: '2026-06-28 13:30'
+    },
+    'JX-2026-000179': {
+      causeCat: '死因不详', rootCode: '', rootName: '死因不详',
+      directCause: '心源性猝死', mediate: [],
+      other: [], chain: '死亡原因不详',
+      coder: '张伟', tumorNo: 'Z-2026-0179', createTime: '2026-06-29 17:10'
+    },
+    'JX-2026-000201': {
+      causeCat: '肿瘤', rootCode: 'C34.9', rootName: '肺恶性肿瘤',
+      directCause: '呼吸衰竭', mediate: ['肺恶性肿瘤'],
+      other: ['慢性阻塞性肺疾病'], chain: '肺恶性肿瘤(C34.9) → 呼吸衰竭',
+      coder: '周敏', tumorNo: 'Z-2026-0201', createTime: '2026-07-01 09:20'
+    },
+    'JX-2026-000202': {
+      causeCat: '肿瘤', rootCode: 'C16.9', rootName: '胃恶性肿瘤',
+      directCause: '恶病质', mediate: ['胃恶性肿瘤'],
+      other: [], chain: '胃恶性肿瘤(C16.9) → 恶病质',
+      coder: '李伟', tumorNo: 'Z-2026-0202', createTime: '2026-07-01 11:05'
+    },
+    'JX-2026-000203': {
+      causeCat: '心脑血管疾病', rootCode: 'I21.9', rootName: '急性心肌梗死',
+      directCause: '心力衰竭', mediate: ['急性心肌梗死'],
+      other: ['2型糖尿病'], chain: '急性心肌梗死(I21.9) → 心力衰竭',
+      coder: '周敏', tumorNo: 'Z-2026-0203', createTime: '2026-07-02 08:40'
+    },
+    'JX-2026-000204': {
+      causeCat: '肿瘤', rootCode: 'C18.9', rootName: '结肠恶性肿瘤',
+      directCause: '肠梗阻', mediate: ['结肠恶性肿瘤'],
+      other: ['高血压'], chain: '结肠恶性肿瘤(C18.9) → 肠梗阻',
+      coder: '张伟', tumorNo: 'Z-2026-0204', createTime: '2026-07-02 14:15'
+    },
+    'JX-2026-000205': {
+      causeCat: '呼吸系统疾病', rootCode: 'J44.9', rootName: '慢性阻塞性肺疾病',
+      directCause: '呼吸衰竭', mediate: ['慢性阻塞性肺疾病'],
+      other: [], chain: '慢性阻塞性肺疾病(J44.9) → 呼吸衰竭',
+      coder: '李伟', tumorNo: 'Z-2026-0205', createTime: '2026-07-03 10:30'
+    },
+    'JX-2026-000206': {
+      causeCat: '肿瘤', rootCode: 'C50.9', rootName: '乳腺恶性肿瘤',
+      directCause: '多器官衰竭', mediate: ['乳腺恶性肿瘤'],
+      other: ['2型糖尿病'], chain: '乳腺恶性肿瘤(C50.9) → 多器官衰竭',
+      coder: '周敏', tumorNo: 'Z-2026-0206', createTime: '2026-07-03 16:50'
+    },
+    'JX-2026-000207': {
+      causeCat: '肿瘤', rootCode: 'C22.0', rootName: '肝细胞癌',
+      directCause: '肝衰竭', mediate: ['肝恶性肿瘤'],
+      other: [], chain: '肝细胞癌(C22.0) → 肝衰竭',
+      coder: '张伟', tumorNo: 'Z-2026-0207', createTime: '2026-07-04 09:10'
+    },
+    'JX-2026-000208': {
+      causeCat: '其他', rootCode: 'N18.5', rootName: '慢性肾衰竭',
+      directCause: '尿毒症', mediate: ['慢性肾衰竭'],
+      other: ['高血压'], chain: '慢性肾衰竭(N18.5) → 尿毒症',
+      coder: '李伟', tumorNo: 'Z-2026-0208', createTime: '2026-07-04 13:25'
+    },
+    'JX-2026-000209': { causeCat: '肿瘤', rootCode: 'C15.9', rootName: '食管恶性肿瘤', directCause: '吸入性肺炎', mediate: ['食管恶性肿瘤', '纵隔侵犯'], other: ['长期饮酒史'], chain: '食管恶性肿瘤(C15.9) → 纵隔侵犯 → 食管气管瘘 → 吸入性肺炎', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0209', createTime: '2026-07-05 08:55' },
+    'JX-2026-000210': { causeCat: '肿瘤', rootCode: 'C25.9', rootName: '胰腺恶性肿瘤', directCause: '肝功能衰竭', mediate: ['胰头癌', '胆道梗阻'], other: ['2型糖尿病'], chain: '胰头癌(C25.9) → 胆道梗阻 → 梗阻性黄疸 → 肝功能衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0210', createTime: '2026-07-05 15:40' },
+    'JX-2026-000211': { causeCat: '肿瘤', rootCode: 'C53.9', rootName: '宫颈恶性肿瘤', directCause: '尿毒症', mediate: ['宫颈恶性肿瘤', '输尿管梗阻'], other: [], chain: '宫颈恶性肿瘤(C53.9) → 双侧输尿管梗阻 → 肾后性肾衰竭 → 尿毒症', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0211', createTime: '2026-07-06 10:20' },
+    'JX-2026-000212': { causeCat: '肿瘤', rootCode: 'C61', rootName: '前列腺恶性肿瘤', directCause: '病理性骨折', mediate: ['前列腺恶性肿瘤', '多发骨转移'], other: ['高血压', '冠心病'], chain: '前列腺恶性肿瘤(C61) → 多发骨转移(C79.5) → 病理性骨折 → 卧床并发症', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0212', createTime: '2026-07-06 16:10' },
+    'JX-2026-000213': { causeCat: '心脑血管疾病', rootCode: 'I63.9', rootName: '脑梗死', directCause: '坠积性肺炎', mediate: ['大面积脑梗死', '意识障碍'], other: ['心房颤动', '高血压'], chain: '心房颤动 → 脑栓塞 → 大面积脑梗死(I63.9) → 长期卧床 → 坠积性肺炎', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0213', createTime: '2026-07-07 09:05' },
+    'JX-2026-000214': { causeCat: '肿瘤', rootCode: 'C56', rootName: '卵巢恶性肿瘤', directCause: '肠梗阻', mediate: ['卵巢恶性肿瘤', '腹膜广泛转移'], other: ['恶性腹水'], chain: '卵巢恶性肿瘤(C56) → 腹膜广泛转移 → 恶性腹水 → 肠梗阻', auditStatus: '待修改', coder: '张伟', tumorNo: 'Z-2026-0214', createTime: '2026-07-07 14:30' },
+    'JX-2026-000215': { causeCat: '肿瘤', rootCode: 'C71.9', rootName: '脑恶性肿瘤', directCause: '脑疝', mediate: ['胶质母细胞瘤', '颅内压增高'], other: [], chain: '胶质母细胞瘤(C71.9) → 瘤周水肿 → 颅内压增高 → 脑疝', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0215', createTime: '2026-07-08 08:15' },
+    'JX-2026-000216': { causeCat: '其他', rootCode: 'K72.9', rootName: '肝衰竭', directCause: '肝性脑病', mediate: ['慢加急性肝衰竭'], other: ['乙型病毒性肝炎', '肝硬化'], chain: '乙型病毒性肝炎 → 肝硬化 → 慢加急性肝衰竭(K72.9) → 肝性脑病', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0216', createTime: '2026-07-08 11:50' },
+    'JX-2026-000217': { causeCat: '肿瘤', rootCode: 'C67.9', rootName: '膀胱恶性肿瘤', directCause: '尿毒症', mediate: ['膀胱恶性肿瘤', '双侧肾积水'], other: ['慢性膀胱炎'], chain: '膀胱恶性肿瘤(C67.9) → 双侧输尿管口浸润 → 肾积水 → 尿毒症', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0217', createTime: '2026-07-09 09:40' },
+    'JX-2026-000218': { causeCat: '肿瘤', rootCode: 'C81.9', rootName: '淋巴瘤', directCause: '感染性休克', mediate: ['弥漫大B细胞淋巴瘤', '粒细胞缺乏'], other: [], chain: '弥漫大B细胞淋巴瘤(C81.9) → 化疗后粒细胞缺乏 → 肺部感染 → 感染性休克', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0218', createTime: '2026-07-09 15:20' },
+    'JX-2026-000219': { causeCat: '呼吸系统疾病', rootCode: 'J96.9', rootName: '呼吸衰竭', directCause: '多器官功能衰竭', mediate: ['急性呼吸窘迫综合征'], other: ['重症胰腺炎'], chain: '重症胰腺炎 → 全身炎症反应 → 急性呼吸窘迫综合征 → 呼吸衰竭(J96.9)', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0219', createTime: '2026-07-10 08:30' },
+    'JX-2026-000220': { causeCat: '肿瘤', rootCode: 'C73', rootName: '甲状腺恶性肿瘤', directCause: '窒息', mediate: ['甲状腺未分化癌', '气管侵犯'], other: [], chain: '甲状腺未分化癌(C73) → 气管侵犯 → 气道梗阻 → 窒息', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0220', createTime: '2026-07-10 13:45' },
+    'JX-2026-000221': { causeCat: '肿瘤', rootCode: 'C64', rootName: '肾恶性肿瘤', directCause: '呼吸功能衰竭', mediate: ['肾透明细胞癌', '肺转移'], other: ['高血压'], chain: '肾透明细胞癌(C64) → 肺转移(C78.0) → 呼吸功能衰竭', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0221', createTime: '2026-07-11 09:00' },
+    'JX-2026-000222': { causeCat: '心脑血管疾病', rootCode: 'I10', rootName: '高血压', directCause: '失血性休克', mediate: ['高血压3级', '主动脉夹层'], other: ['动脉粥样硬化'], chain: '高血压3级(I10) → 主动脉夹层 → 破裂 → 失血性休克', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0222', createTime: '2026-07-11 16:25' },
+    'JX-2026-000223': { causeCat: '肿瘤', rootCode: 'C19', rootName: '直肠乙状结肠交界处恶性肿瘤', directCause: '肝功能衰竭', mediate: ['结直肠癌', '肝转移'], other: ['2型糖尿病'], chain: '结直肠癌(C19) → 肝转移(C78.7) → 肝功能衰竭', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0223', createTime: '2026-07-12 10:10' },
+    'JX-2026-000224': { causeCat: '其他', rootCode: 'A41.9', rootName: '脓毒症', directCause: '感染性休克', mediate: ['脓毒症', '多器官功能障碍'], other: ['2型糖尿病', '长期卧床'], chain: '长期卧床 → 压疮感染 → 脓毒症(A41.9) → 感染性休克', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0224', createTime: '2026-07-12 15:35' },
+    'JX-2026-000225': { causeCat: '肿瘤', rootCode: 'C90.0', rootName: '多发性骨髓瘤', directCause: '肾衰竭', mediate: ['多发性骨髓瘤', '轻链肾病'], other: ['肾性贫血'], chain: '多发性骨髓瘤(C90.0) → 轻链沉积 → 肾小管损伤 → 肾衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0225', createTime: '2026-07-13 08:50' },
+    'JX-2026-000226': { causeCat: '肿瘤', rootCode: 'C92.0', rootName: '急性髓系白血病', directCause: '颅内出血', mediate: ['急性髓系白血病', '血小板重度减少'], other: [], chain: '急性髓系白血病(C92.0) → 血小板重度减少 → 颅内出血', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0226', createTime: '2026-07-13 14:00' },
+    'JX-2026-000227': { causeCat: '呼吸系统疾病', rootCode: 'J18.9', rootName: '肺炎', directCause: '感染性休克', mediate: ['重症社区获得性肺炎'], other: ['阿尔茨海默病'], chain: '阿尔茨海默病 → 吞咽功能障碍 → 误吸 → 重症肺炎(J18.9) → 感染性休克', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0227', createTime: '2026-07-14 09:30' },
+    'JX-2026-000228': { causeCat: '肿瘤', rootCode: 'C54.1', rootName: '子宫内膜恶性肿瘤', directCause: '呼吸衰竭', mediate: ['子宫内膜癌', '肺转移'], other: ['肥胖', '2型糖尿病'], chain: '子宫内膜癌(C54.1) → 肺转移(C78.0) → 呼吸衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0228', createTime: '2026-07-14 16:15' },
+    'JX-2026-000229': { causeCat: '其他', rootCode: 'R64', rootName: '恶病质', directCause: '多器官功能衰竭', mediate: ['重度营养不良'], other: ['食管狭窄'], chain: '食管狭窄 → 长期摄食不足 → 重度营养不良 → 恶病质(R64)', auditStatus: '待修改', coder: '张伟', tumorNo: 'Z-2026-0229', createTime: '2026-07-15 10:45' },
+    'JX-2026-000230': { causeCat: '肿瘤', rootCode: 'C34.0', rootName: '主支气管恶性肿瘤', directCause: '失血性休克', mediate: ['中央型肺癌', '支气管动脉侵蚀'], other: ['吸烟史30年'], chain: '中央型肺癌(C34.0) → 支气管动脉侵蚀 → 大咯血 → 失血性休克', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0230', createTime: '2026-07-15 15:20' },
+    'JX-2026-000231': { causeCat: '肿瘤', rootCode: 'C18.9', rootName: '结肠恶性肿瘤', directCause: '肠穿孔', mediate: ['结肠恶性肿瘤', '完全性肠梗阻'], other: ['高血压'], chain: '结肠恶性肿瘤(C18.9) → 完全性肠梗阻 → 肠穿孔 → 弥漫性腹膜炎', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-0231', createTime: '2026-07-16 09:15' },
+    'JX-2026-000232': { causeCat: '心脑血管疾病', rootCode: 'I50.9', rootName: '心力衰竭', directCause: '心源性休克', mediate: ['扩张型心肌病', '慢性心力衰竭'], other: ['心房颤动'], chain: '扩张型心肌病 → 慢性心力衰竭(I50.9) → 急性加重 → 心源性休克', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0232', createTime: '2026-07-16 14:40' },
+    'JX-2026-000233': { causeCat: '肿瘤', rootCode: 'C77.0', rootName: '淋巴结继发恶性肿瘤', directCause: '上腔静脉综合征', mediate: ['肺癌', '纵隔淋巴结转移'], other: [], chain: '肺癌 → 纵隔淋巴结转移(C77.0) → 上腔静脉压迫 → 上腔静脉综合征', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0233', createTime: '2026-07-17 08:20' },
+    'JX-2026-000234': { causeCat: '其他', rootCode: 'E11.9', rootName: '2型糖尿病', directCause: '糖尿病酮症酸中毒', mediate: ['2型糖尿病', '血糖控制不良'], other: ['高血压', '高脂血症'], chain: '2型糖尿病(E11.9) → 血糖控制不良 → 糖尿病酮症酸中毒 → 昏迷', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0234', createTime: '2026-07-17 13:55' },
+    'JX-2026-000235': { causeCat: '肿瘤', rootCode: 'C78.7', rootName: '肝继发恶性肿瘤', directCause: '肝功能衰竭', mediate: ['结直肠癌', '肝多发转移'], other: ['乙型病毒性肝炎'], chain: '结直肠癌 → 肝多发转移(C78.7) → 肝功能衰竭 → 肝性脑病', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-0235', createTime: '2026-07-18 10:05' },
+    'JX-2026-000236': { causeCat: '呼吸系统疾病', rootCode: 'J44.9', rootName: '慢性阻塞性肺疾病', directCause: '肺源性心脏病', mediate: ['慢性阻塞性肺疾病', '肺动脉高压'], other: ['吸烟史40年'], chain: '慢性阻塞性肺疾病(J44.9) → 肺动脉高压 → 肺源性心脏病 → 右心衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0236', createTime: '2026-07-18 15:30' },
+    'JX-2026-000237': { causeCat: '肿瘤', rootCode: 'C16.9', rootName: '胃恶性肿瘤', directCause: '腹膜转移', mediate: ['胃恶性肿瘤', '腹膜种植'], other: [], chain: '胃恶性肿瘤(C16.9) → 腹膜种植转移 → 恶性腹水 → 腹腔感染', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-0237', createTime: '2026-07-19 09:45' },
+    'JX-2026-000238': { causeCat: '心脑血管疾病', rootCode: 'I61.9', rootName: '脑出血', directCause: '呼吸衰竭', mediate: ['基底节区脑出血', '昏迷'], other: ['高血压3级'], chain: '高血压3级 → 基底节区脑出血(I61.9) → 昏迷 → 中枢性呼吸衰竭', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-0238', createTime: '2026-07-19 14:20' },
+    'JX-2026-000239': { causeCat: '肿瘤', rootCode: 'C50.9', rootName: '乳腺恶性肿瘤', directCause: '骨转移', mediate: ['乳腺恶性肿瘤', '多发骨转移'], other: ['2型糖尿病'], chain: '乳腺恶性肿瘤(C50.9) → 多发骨转移(C79.5) → 高钙血症 → 肾功能衰竭', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-0239', createTime: '2026-07-20 08:35' },
+    'JX-2026-000240': { causeCat: '其他', rootCode: 'N18.5', rootName: '慢性肾衰竭', directCause: '心力衰竭', mediate: ['慢性肾衰竭', '水钠潴留'], other: ['高血压', '肾性贫血'], chain: '慢性肾衰竭(N18.5) → 水钠潴留 → 容量负荷过重 → 心力衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-0240', createTime: '2026-07-20 13:10' },
+    'JX-2026-000241': { causeCat: '肿瘤', rootCode: 'C34.9', rootName: '肺恶性肿瘤', directCause: '呼吸衰竭', mediate: ['肺恶性肿瘤', '胸膜转移'], other: ['慢性阻塞性肺疾病'], chain: '肺恶性肿瘤(C34.9) → 胸膜转移 → 恶性胸腔积液 → 呼吸衰竭', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-241', createTime: '2026-07-17 09:45' },
+    'JX-2026-000242': { causeCat: '肿瘤', rootCode: 'C16.9', rootName: '胃恶性肿瘤', directCause: '上消化道出血', mediate: ['胃恶性肿瘤', '肿瘤溃破'], other: ['幽门螺杆菌感染史'], chain: '胃恶性肿瘤(C16.9) → 肿瘤溃破 → 急性上消化道出血 → 失血性休克', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-242', createTime: '2026-07-18 10:20' },
+    'JX-2026-000243': { causeCat: '肿瘤', rootCode: 'C50.9', rootName: '乳腺恶性肿瘤', directCause: '多器官功能衰竭', mediate: ['乳腺恶性肿瘤', '肺转移', '骨转移'], other: ['2型糖尿病'], chain: '乳腺恶性肿瘤(C50.9) → 肺转移(C78.0)、骨转移(C79.5) → 多器官功能衰竭', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-243', createTime: '2026-07-19 11:15' },
+    'JX-2026-000244': { causeCat: '心脑血管疾病', rootCode: 'I61.9', rootName: '脑出血', directCause: '脑疝', mediate: ['右侧基底节区脑出血', '颅内压增高'], other: ['高血压3级'], chain: '高血压3级 → 右侧基底节区脑出血(I61.9) → 颅内压增高 → 脑疝', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-244', createTime: '2026-07-20 13:40' },
+    'JX-2026-000245': { causeCat: '肿瘤', rootCode: 'C22.0', rootName: '肝细胞癌', directCause: '肝性脑病', mediate: ['肝细胞癌', '肝功能失代偿'], other: ['乙型病毒性肝炎', '酒精性肝病史'], chain: '乙型病毒性肝炎 → 肝硬化 → 肝细胞癌(C22.0) → 肝功能失代偿 → 肝性脑病', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-245', createTime: '2026-07-21 14:25' },
+    'JX-2026-000246': { causeCat: '呼吸系统疾病', rootCode: 'J18.9', rootName: '肺炎', directCause: '呼吸衰竭', mediate: ['重症肺炎', '急性呼吸窘迫'], other: ['阿尔茨海默病'], chain: '阿尔茨海默病 → 吞咽障碍 → 误吸 → 重症肺炎(J18.9) → 急性呼吸窘迫 → 呼吸衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-246', createTime: '2026-07-22 15:50' },
+    'JX-2026-000247': { causeCat: '肿瘤', rootCode: 'C25.9', rootName: '胰腺恶性肿瘤', directCause: '恶病质', mediate: ['胰体尾癌', '腹腔神经丛侵犯'], other: ['2型糖尿病'], chain: '胰体尾癌(C25.9) → 腹腔神经丛侵犯 → 顽固性疼痛 → 进食障碍 → 恶病质', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-247', createTime: '2026-07-23 16:35' },
+    'JX-2026-000248': { causeCat: '肿瘤', rootCode: 'C18.9', rootName: '结肠恶性肿瘤', directCause: '肠梗阻', mediate: ['乙状结肠癌', '肠腔狭窄'], other: ['高血压'], chain: '乙状结肠癌(C18.9) → 肠腔狭窄 → 完全性肠梗阻 → 肠壁缺血坏死', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-248', createTime: '2026-07-24 08:30' },
+    'JX-2026-000249': { causeCat: '其他', rootCode: 'N18.5', rootName: '慢性肾衰竭', directCause: '尿毒症性脑病', mediate: ['慢性肾小球肾炎', '慢性肾衰竭5期'], other: ['肾性贫血', '继发性甲状旁腺功能亢进'], chain: '慢性肾小球肾炎 → 慢性肾衰竭5期(N18.5) → 尿毒症性脑病 → 昏迷', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-249', createTime: '2026-07-25 09:45' },
+    'JX-2026-000250': { causeCat: '肿瘤', rootCode: 'C15.9', rootName: '食管恶性肿瘤', directCause: '食管气管瘘', mediate: ['食管中段癌', '纵隔侵犯'], other: ['长期饮酒史', '吸烟史'], chain: '食管中段癌(C15.9) → 纵隔侵犯 → 食管气管瘘 → 反复吸入性肺炎', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-250', createTime: '2026-07-26 10:20' },
+    'JX-2026-000251': { causeCat: '肿瘤', rootCode: 'C53.9', rootName: '宫颈恶性肿瘤', directCause: '尿毒症', mediate: ['宫颈鳞癌', '双侧输尿管浸润'], other: [], chain: '宫颈鳞癌(C53.9) → 双侧输尿管浸润 → 肾后性肾衰竭 → 尿毒症', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-251', createTime: '2026-07-27 11:15' },
+    'JX-2026-000252': { causeCat: '心脑血管疾病', rootCode: 'I21.9', rootName: '急性心肌梗死', directCause: '心室颤动', mediate: ['急性下壁心肌梗死', '心律失常'], other: ['2型糖尿病', '高脂血症'], chain: '冠状动脉粥样硬化 → 急性下壁心肌梗死(I21.9) → 室性心律失常 → 心室颤动', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-252', createTime: '2026-07-10 13:40' },
+    'JX-2026-000253': { causeCat: '肿瘤', rootCode: 'C61', rootName: '前列腺恶性肿瘤', directCause: '尿毒症', mediate: ['前列腺腺癌', '双侧输尿管口梗阻'], other: ['高血压', '冠心病'], chain: '前列腺腺癌(C61) → 双侧输尿管口梗阻 → 双侧肾积水 → 尿毒症', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-253', createTime: '2026-07-11 14:25' },
+    'JX-2026-000254': { causeCat: '肿瘤', rootCode: 'C71.9', rootName: '脑恶性肿瘤', directCause: '脑疝', mediate: ['胶质母细胞瘤', '瘤内出血'], other: [], chain: '胶质母细胞瘤(C71.9) → 瘤内出血 → 颅内压急剧升高 → 小脑幕切迹疝', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-254', createTime: '2026-07-12 15:50' },
+    'JX-2026-000255': { causeCat: '呼吸系统疾病', rootCode: 'J44.9', rootName: '慢性阻塞性肺疾病', directCause: 'II型呼吸衰竭', mediate: ['慢性阻塞性肺疾病急性加重', '二氧化碳潴留'], other: ['肺源性心脏病', '吸烟史50年'], chain: '吸烟 → 慢性阻塞性肺疾病(J44.9) → 急性加重 → 二氧化碳潴留 → II型呼吸衰竭', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-255', createTime: '2026-07-13 16:35' },
+    'JX-2026-000256': { causeCat: '肿瘤', rootCode: 'C56', rootName: '卵巢恶性肿瘤', directCause: '肠梗阻', mediate: ['卵巢高级别浆液性癌', '腹膜广泛转移'], other: ['恶性腹水'], chain: '卵巢高级别浆液性癌(C56) → 腹膜广泛转移 → 恶性腹水 → 粘连性肠梗阻', auditStatus: '待修改', coder: '刘芳', tumorNo: 'Z-2026-256', createTime: '2026-07-14 08:30' },
+    'JX-2026-000257': { causeCat: '肿瘤', rootCode: 'C67.9', rootName: '膀胱恶性肿瘤', directCause: '尿毒症', mediate: ['膀胱尿路上皮癌', '双侧输尿管口浸润'], other: ['慢性膀胱炎'], chain: '膀胱尿路上皮癌(C67.9) → 双侧输尿管口浸润 → 梗阻性肾病 → 尿毒症', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-257', createTime: '2026-07-15 09:45' },
+    'JX-2026-000258': { causeCat: '其他', rootCode: 'K72.9', rootName: '肝衰竭', directCause: '肝性脑病', mediate: ['慢加急性肝衰竭', '凝血功能障碍'], other: ['乙型病毒性肝炎'], chain: '乙型病毒性肝炎 → 慢加急性肝衰竭(K72.9) → 凝血功能障碍 → 肝性脑病 → 脑水肿', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-258', createTime: '2026-07-16 10:20' },
+    'JX-2026-000259': { causeCat: '肿瘤', rootCode: 'C81.9', rootName: '淋巴瘤', directCause: '感染性休克', mediate: ['弥漫大B细胞淋巴瘤', '化疗后骨髓抑制'], other: [], chain: '弥漫大B细胞淋巴瘤(C81.9) → 化疗后Ⅳ度骨髓抑制 → 中性粒细胞缺乏伴发热 → 感染性休克', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-259', createTime: '2026-07-17 11:15' },
+    'JX-2026-000260': { causeCat: '肿瘤', rootCode: 'C73', rootName: '甲状腺恶性肿瘤', directCause: '窒息', mediate: ['甲状腺未分化癌', '气管腔内侵犯'], other: [], chain: '甲状腺未分化癌(C73) → 气管腔内侵犯 → 气道完全梗阻 → 窒息', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-260', createTime: '2026-07-18 13:40' },
+    'JX-2026-000261': { causeCat: '心脑血管疾病', rootCode: 'I63.9', rootName: '脑梗死', directCause: '脑水肿', mediate: ['左侧大脑中动脉供血区梗死', '大面积脑水肿'], other: ['心房颤动'], chain: '心房颤动 → 左心耳血栓脱落 → 左侧大脑中动脉栓塞 → 大面积脑梗死(I63.9) → 脑水肿 → 脑疝', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-261', createTime: '2026-07-19 14:25' },
+    'JX-2026-000262': { causeCat: '肿瘤', rootCode: 'C64', rootName: '肾恶性肿瘤', directCause: '肺转移', mediate: ['肾透明细胞癌', '双肺多发转移'], other: ['高血压'], chain: '肾透明细胞癌(C64) → 双肺多发转移(C78.0) → 呼吸功能衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-262', createTime: '2026-07-20 15:50' },
+    'JX-2026-000263': { causeCat: '肿瘤', rootCode: 'C90.0', rootName: '多发性骨髓瘤', directCause: '急性肾损伤', mediate: ['IgG型多发性骨髓瘤', '轻链管型肾病'], other: ['贫血', '高钙血症'], chain: 'IgG型多发性骨髓瘤(C90.0) → 轻链管型肾病 → 急性肾损伤 → 尿毒症', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-263', createTime: '2026-07-21 16:35' },
+    'JX-2026-000264': { causeCat: '其他', rootCode: 'A41.9', rootName: '脓毒症', directCause: '多器官功能障碍综合征', mediate: ['脓毒症休克', '急性肾损伤', '急性呼吸窘迫'], other: ['2型糖尿病', '长期卧床'], chain: '骶尾部压疮感染 → 脓毒症(A41.9) → 脓毒症休克 → 多器官功能障碍综合征', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-264', createTime: '2026-07-22 08:30' },
+    'JX-2026-000265': { causeCat: '肿瘤', rootCode: 'C92.0', rootName: '急性髓系白血病', directCause: '颅内出血', mediate: ['急性髓系白血病M2', '重度血小板减少'], other: [], chain: '急性髓系白血病M2(C92.0) → 化疗后血小板<10×10⁹/L → 自发性颅内出血 → 脑疝', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-265', createTime: '2026-07-23 09:45' },
+    'JX-2026-000266': { causeCat: '肿瘤', rootCode: 'C19', rootName: '直肠乙状结肠交界处恶性肿瘤', directCause: '肝功能衰竭', mediate: ['直肠乙状结肠交界处腺癌', '肝多发转移'], other: ['2型糖尿病'], chain: '直肠乙状结肠交界处腺癌(C19) → 肝多发转移(C78.7) → 肝功能衰竭 → 肝性脑病', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-266', createTime: '2026-07-24 10:20' },
+    'JX-2026-000267': { causeCat: '心脑血管疾病', rootCode: 'I10', rootName: '高血压', directCause: '脑出血', mediate: ['高血压3级极高危', '左侧丘脑出血'], other: ['慢性肾脏病3期'], chain: '高血压3级(I10) → 左侧丘脑出血 → 破入脑室 → 中枢性衰竭', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-267', createTime: '2026-07-25 11:15' },
+    'JX-2026-000268': { causeCat: '肿瘤', rootCode: 'C34.0', rootName: '主支气管恶性肿瘤', directCause: '大咯血', mediate: ['右主支气管鳞癌', '支气管动脉侵蚀'], other: ['吸烟史40年'], chain: '右主支气管鳞癌(C34.0) → 支气管动脉侵蚀 → 大咯血 → 失血性休克 → 窒息', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-268', createTime: '2026-07-26 13:40' },
+    'JX-2026-000269': { causeCat: '肿瘤', rootCode: 'C54.1', rootName: '子宫内膜恶性肿瘤', directCause: '肺转移', mediate: ['子宫内膜样腺癌', '双肺转移'], other: ['肥胖', '2型糖尿病'], chain: '子宫内膜样腺癌(C54.1) → 双肺转移(C78.0) → 呼吸衰竭', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-269', createTime: '2026-07-27 14:25' },
+    'JX-2026-000270': { causeCat: '其他', rootCode: 'R64', rootName: '恶病质', directCause: '多器官功能衰竭', mediate: ['重度营养不良', '全身衰竭'], other: ['食管狭窄', '脑血管病后遗症'], chain: '脑血管病后遗症 → 吞咽障碍 → 食管狭窄 → 长期摄食不足 → 恶病质(R64)', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-270', createTime: '2026-07-10 15:50' },
+    'JX-2026-000271': { causeCat: '肿瘤', rootCode: 'C78.7', rootName: '肝继发恶性肿瘤', directCause: '肝功能衰竭', mediate: ['结肠癌肝转移', '肝转移灶破裂'], other: ['高血压'], chain: '结肠癌 → 肝多发转移(C78.7) → 转移灶自发性破裂 → 腹腔内出血 → 肝功能衰竭', auditStatus: '待修改', coder: '张伟', tumorNo: 'Z-2026-271', createTime: '2026-07-11 16:35' },
+    'JX-2026-000272': { causeCat: '呼吸系统疾病', rootCode: 'J96.9', rootName: '呼吸衰竭', directCause: '多器官功能衰竭', mediate: ['急性呼吸窘迫综合征', '机械通气依赖'], other: ['重症急性胰腺炎'], chain: '重症急性胰腺炎 → 全身炎症反应综合征 → 急性呼吸窘迫综合征 → 呼吸衰竭(J96.9) → 多器官功能衰竭', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-272', createTime: '2026-07-12 08:30' },
+    'JX-2026-000273': { causeCat: '肿瘤', rootCode: 'C83.3', rootName: '弥漫大B细胞淋巴瘤', directCause: '肿瘤溶解综合征', mediate: ['弥漫大B细胞淋巴瘤Ⅳ期', '化疗后肿瘤溶解'], other: ['慢性肾脏病'], chain: '弥漫大B细胞淋巴瘤Ⅳ期(C83.3) → 化疗后肿瘤溶解综合征 → 高钾血症 → 心搏骤停', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-273', createTime: '2026-07-13 09:45' },
+    'JX-2026-000274': { causeCat: '肿瘤', rootCode: 'C16.0', rootName: '贲门恶性肿瘤', directCause: '食管气管瘘', mediate: ['贲门腺癌', '纵隔淋巴结转移'], other: ['吸烟史'], chain: '贲门腺癌(C16.0) → 纵隔淋巴结转移 → 食管气管瘘 → 吸入性肺炎 → 呼吸衰竭', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-274', createTime: '2026-07-14 10:20' },
+    'JX-2026-000275': { causeCat: '心脑血管疾病', rootCode: 'I50.9', rootName: '心力衰竭', directCause: '心源性休克', mediate: ['扩张型心肌病', '慢性心力衰竭急性失代偿'], other: ['心房颤动', '高血压'], chain: '扩张型心肌病 → 慢性心力衰竭急性失代偿(I50.9) → 心源性休克 → 多器官低灌注', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-275', createTime: '2026-07-15 11:15' },
+    'JX-2026-000276': { causeCat: '肿瘤', rootCode: 'C22.1', rootName: '肝内胆管癌', directCause: '胆道感染', mediate: ['肝内胆管细胞癌', '胆道梗阻'], other: ['肝内胆管结石病史'], chain: '肝内胆管结石 → 反复胆道感染 → 肝内胆管细胞癌(C22.1) → 胆道梗阻 → 化脓性胆管炎', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-276', createTime: '2026-07-16 13:40' },
+    'JX-2026-000277': { causeCat: '肿瘤', rootCode: 'C77.0', rootName: '淋巴结继发恶性肿瘤', directCause: '上腔静脉综合征', mediate: ['右肺癌', '纵隔淋巴结广泛转移'], other: ['吸烟史30年'], chain: '右肺癌 → 纵隔淋巴结广泛转移(C77.0) → 上腔静脉受压 → 上腔静脉综合征 → 颅内高压', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-277', createTime: '2026-07-17 14:25' },
+    'JX-2026-000278': { causeCat: '其他', rootCode: 'E11.9', rootName: '2型糖尿病', directCause: '糖尿病酮症酸中毒', mediate: ['2型糖尿病', '血糖长期控制不佳'], other: ['高血压', '高脂血症', '糖尿病肾病'], chain: '2型糖尿病(E11.9) → 血糖长期控制不佳 → 糖尿病酮症酸中毒 → 高渗性昏迷', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-278', createTime: '2026-07-18 15:50' },
+    'JX-2026-000279': { causeCat: '肿瘤', rootCode: 'C18.7', rootName: '乙状结肠恶性肿瘤', directCause: '肠穿孔', mediate: ['乙状结肠腺癌', '肿瘤性肠穿孔'], other: ['高血压', '冠心病'], chain: '乙状结肠腺癌(C18.7) → 肿瘤性肠穿孔 → 弥漫性粪性腹膜炎 → 感染性休克', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-279', createTime: '2026-07-19 16:35' },
+    'JX-2026-000280': { causeCat: '呼吸系统疾病', rootCode: 'J44.0', rootName: '慢性阻塞性肺疾病伴急性下呼吸道感染', directCause: '呼吸衰竭', mediate: ['慢性阻塞性肺疾病急性加重', '铜绿假单胞菌肺炎'], other: ['肺源性心脏病', '吸烟史45年'], chain: '慢性阻塞性肺疾病(J44.0) → 急性加重伴铜绿假单胞菌肺炎 → II型呼吸衰竭 → 肺性脑病', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-280', createTime: '2026-07-20 08:30' },
+    'JX-2026-000281': { causeCat: '肿瘤', rootCode: 'C61', rootName: '前列腺恶性肿瘤', directCause: '骨转移', mediate: ['前列腺腺癌', '多发成骨性骨转移'], other: ['高血压'], chain: '前列腺腺癌(C61) → 多发成骨性骨转移(C79.5) → 脊髓压迫 → 截瘫 → 坠积性肺炎', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-281', createTime: '2026-07-21 09:45' },
+    'JX-2026-000282': { causeCat: '肿瘤', rootCode: 'C50.9', rootName: '乳腺恶性肿瘤', directCause: '脑转移', mediate: ['乳腺浸润性导管癌', '脑多发转移'], other: ['2型糖尿病'], chain: '乳腺浸润性导管癌(C50.9) → 脑多发转移(C79.3) → 颅内压增高 → 脑疝', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-282', createTime: '2026-07-22 10:20' },
+    'JX-2026-000283': { causeCat: '心脑血管疾病', rootCode: 'I60.9', rootName: '蛛网膜下腔出血', directCause: '脑血管痉挛', mediate: ['前交通动脉瘤破裂', '迟发性脑血管痉挛'], other: ['高血压'], chain: '前交通动脉瘤破裂 → 蛛网膜下腔出血(I60.9) → 迟发性脑血管痉挛 → 脑梗死', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-283', createTime: '2026-07-23 11:15' },
+    'JX-2026-000284': { causeCat: '其他', rootCode: 'N17.9', rootName: '急性肾衰竭', directCause: '高钾血症', mediate: ['急性肾小管坏死', '无尿期'], other: ['脓毒症', '多器官功能障碍'], chain: '脓毒症 → 急性肾小管坏死 → 急性肾衰竭(N17.9) → 无尿期 → 高钾血症 → 心搏骤停', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-284', createTime: '2026-07-24 13:40' },
+    'JX-2026-000285': { causeCat: '肿瘤', rootCode: 'C34.9', rootName: '肺恶性肿瘤', directCause: '肺栓塞', mediate: ['肺腺癌', '高凝状态'], other: ['深静脉血栓形成', '长期卧床'], chain: '肺腺癌(C34.9) → 高凝状态 → 下肢深静脉血栓 → 肺动脉栓塞 → 猝死', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-285', createTime: '2026-07-25 14:25' },
+    'JX-2026-000286': { causeCat: '肿瘤', rootCode: 'C13.9', rootName: '下咽恶性肿瘤', directCause: '气道梗阻', mediate: ['下咽鳞癌', '喉部侵犯'], other: ['长期饮酒史', '吸烟史'], chain: '下咽鳞癌(C13.9) → 喉部侵犯 → 上气道梗阻 → 窒息', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-286', createTime: '2026-07-26 15:50' },
+    'JX-2026-000287': { causeCat: '肿瘤', rootCode: 'C91.0', rootName: '急性淋巴细胞白血病', directCause: '中枢神经系统浸润', mediate: ['急性B淋巴细胞白血病', '中枢神经系统浸润'], other: [], chain: '急性B淋巴细胞白血病(C91.0) → 中枢神经系统浸润 → 颅内压增高 → 脑疝', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-287', createTime: '2026-07-27 16:35' },
+    'JX-2026-000288': { causeCat: '心脑血管疾病', rootCode: 'I64', rootName: '脑卒中', directCause: '肺部感染', mediate: ['脑出血后遗症', '长期卧床'], other: ['高血压', '2型糖尿病'], chain: '脑出血后遗症(I64) → 长期卧床 → 坠积性肺炎 → 呼吸衰竭', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-288', createTime: '2026-07-10 08:30' },
+    'JX-2026-000289': { causeCat: '肿瘤', rootCode: 'C25.0', rootName: '胰头恶性肿瘤', directCause: '胆道梗阻', mediate: ['胰头腺癌', '胆总管下端侵犯'], other: ['2型糖尿病'], chain: '胰头腺癌(C25.0) → 胆总管下端侵犯 → 梗阻性黄疸 → 化脓性胆管炎 → 感染性休克', auditStatus: '已归档', coder: '周敏', tumorNo: 'Z-2026-289', createTime: '2026-07-11 09:45' },
+    'JX-2026-000290': { causeCat: '其他', rootCode: 'K74.6', rootName: '肝硬化和纤维化', directCause: '食管胃底静脉破裂出血', mediate: ['乙肝肝硬化失代偿期', '门静脉高压'], other: ['乙型病毒性肝炎', '脾功能亢进'], chain: '乙型病毒性肝炎 → 肝硬化失代偿期(K74.6) → 门静脉高压 → 食管胃底静脉破裂出血 → 失血性休克', auditStatus: '已归档', coder: '李伟', tumorNo: 'Z-2026-290', createTime: '2026-07-12 10:20' },
+    'JX-2026-000291': { causeCat: '肿瘤', rootCode: 'C79.3', rootName: '脑继发恶性肿瘤', directCause: '脑疝', mediate: ['肺癌脑转移', '多发转移灶伴水肿'], other: ['吸烟史'], chain: '肺癌 → 脑多发转移(C79.3) → 瘤周水肿 → 颅内压增高 → 脑疝', auditStatus: '已归档', coder: '张伟', tumorNo: 'Z-2026-291', createTime: '2026-07-13 11:15' },
+    'JX-2026-000292': { causeCat: '呼吸系统疾病', rootCode: 'J18.9', rootName: '肺炎', directCause: '脓毒性休克', mediate: ['医院获得性肺炎', '多重耐药菌感染'], other: ['慢性肾脏病4期', '2型糖尿病'], chain: '慢性肾脏病4期 → 免疫功能低下 → 医院获得性肺炎(J18.9) → 脓毒性休克 → 多器官功能衰竭', auditStatus: '已归档', coder: '刘芳', tumorNo: 'Z-2026-292', createTime: '2026-07-14 13:40' }
+  };
+
+  /* 兜底分配：未在表中出现的死亡行，按 ID 哈希稳定生成一套演示编码 */
+  function fallbackDemoFor(r) {
+    var cats = ['肿瘤', '心脑血管疾病', '呼吸系统疾病', '其他'];
+    var pick = {
+      '肿瘤': { code: 'C34.9', name: '肺恶性肿瘤', direct: '呼吸衰竭' },
+      '心脑血管疾病': { code: 'I21.9', name: '急性心肌梗死', direct: '心力衰竭' },
+      '呼吸系统疾病': { code: 'J18.9', name: '肺炎', direct: '呼吸衰竭' },
+      '其他': { code: 'N18.5', name: '慢性肾衰竭', direct: '尿毒症' }
+    };
+    var coders = ['编码员·周敏', '编码员·李伟', '编码员·张伟'];
+    var h = 0;
+    String(r.id || '').split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) % 99991; });
+    var cat = cats[h % cats.length];
+    var d = pick[cat];
+    return {
+      causeCat: cat, rootCode: d.code, rootName: d.name,
+      directCause: d.direct, mediate: [d.name], other: [],
+      chain: d.name + '(' + d.code + ') → ' + d.direct,
+      coder: coders[h % coders.length],
+      tumorNo: 'Z-2026-' + String(r.id || '').replace(/\D/g, '').slice(-4),
+      createTime: (r.deathDate && r.deathDate !== '-' ? r.deathDate : '2026-06-20') + ' 10:00'
+    };
+  }
+
+  /* 把演示编码字段写入死亡行 + 登记到 deathCauseCodeStore（供弹窗读多条中介/其他） */
+  /* ===== 追加 50 条演示死亡记录（真实进入死亡信息列表）===== */
+  function appendDemoDeathRows(list) {
+    if (window.__demoDeathAppended) return;
+    window.__demoDeathAppended = true;
+
+    var REGIONS = ['南昌市东湖区', '南昌市西湖区', '南昌市青云谱区', '南昌市青山湖区',
+      '九江市浔阳区', '赣州市章贡区', '上饶市信州区', '宜春市袁州区',
+      '抚州市临川区', '吉安市吉州区', '景德镇市珠山区', '萍乡市安源区'];
+    var HOSPITALS = ['江西省肿瘤医院', '南昌大学第一附属医院', '南昌大学第二附属医院',
+      '九江市第一人民医院', '赣南医学院第一附属医院', '上饶市人民医院',
+      '宜春市人民医院', '抚州市第一人民医院'];
+    var SITES = [['肺', 'C34.9'], ['胃', 'C16.9'], ['肝', 'C22.0'], ['乳腺', 'C50.9'],
+      ['结直肠', 'C18.9'], ['食管', 'C15.9'], ['宫颈', 'C53.9'], ['前列腺', 'C61'],
+      ['胰腺', 'C25.9'], ['卵巢', 'C56'], ['膀胱', 'C67.9'], ['脑', 'C71.9']];
+    var SURNAME = '王李张刘陈杨黄赵吴周徐孙马朱胡郭何高林罗郑梁谢宋唐许韩冯邓曹彭曾萧田董袁潘于蒋蔡余杜叶程苏魏吕丁任沈姚卢姜崔钟谭陆汪范金石廖贾夏韦付方白邹孟熊秦邱江尹薛闫段雷侯龙史陶黎贺顾毛郝龚邵万钱严覃武戴莫孔向汤';
+    var GIVEN = ['建国', '秀英', '伟', '芳', '娜', '敏', '静', '丽', '强', '磊', '军', '洋',
+      '勇', '艳', '杰', '娟', '涛', '明', '超', '秀兰', '桂英', '玉兰', '国强', '志强',
+      '海燕', '晓东', '文博', '雅琴', '建华', '淑珍'];
+
+    // 50 条：仅两种状态 —— 已归档 40 / 待修改 10
+    var STATUS_PLAN = [];
+    for (var i = 0; i < 40; i++) STATUS_PLAN.push('已归档');
+    for (i = 0; i < 10; i++) STATUS_PLAN.push('待修改');
+
+    var CODERS = ['周敏', '李伟', '张伟', '刘芳', '陈静'];
+
+    for (var n = 0; n < 50; n++) {
+      var seq = 301 + n;
+      var id = 'JX-2026-000' + seq;
+      if (list.some(function (x) { return x.id === id; })) continue;
+
+      var site = SITES[n % SITES.length];
+      var region = REGIONS[n % REGIONS.length];
+      var status = STATUS_PLAN[n];
+      var coder = CODERS[n % CODERS.length];
+
+      // 稳定伪随机
+      var h = 0;
+      String(id).split('').forEach(function (c) { h = (h * 31 + c.charCodeAt(0)) % 99991; });
+      var surname = SURNAME.charAt(n % SURNAME.length);
+      var given = GIVEN[Math.floor(n / 3) % GIVEN.length];
+      var sex = ((n + h) % 2) ? '女' : '男';
+      var birthYear = 1945 + ((h * 7 + n * 13) % 45);
+      var birthMonth = ((h + n * 5) % 12) + 1;
+      var birthDay = ((h * 3 + n * 11) % 28) + 1;
+      function p2(x) { return (x < 10 ? '0' : '') + x; }
+      var birth = birthYear + '-' + p2(birthMonth) + '-' + p2(birthDay);
+      var diagYear = 2024 + (h % 3);
+      var diagDate = diagYear + '-' + p2((h % 12) + 1) + '-' + p2((h % 27) + 1);
+      var deathMonth = (h % 7) + 1;
+      var deathDate = '2026-' + p2(deathMonth) + '-' + p2((h % 27) + 1);
+      var lastContact = deathDate;
+      var reportDate = diagDate;
+
+      list.push({
+        id: id,
+        reportCardId: id,
+        name: surname + given,
+        sex: sex,
+        birth: birth,
+        idNo: '3601' + p2((h % 90) + 10) + birthYear + p2(birthMonth) + p2(birthDay) + String(1000 + n).slice(-4),
+        phone: '1' + (3 + (h % 6)) + String(100000000 + (h * 7919) % 900000000).slice(0, 9),
+        contactName: surname + given + '家属',
+        contactPhone: '1' + (3 + (h % 6)) + String(200000000 + (h * 6151) % 800000000).slice(0, 9),
+        diagDate: diagDate,
+        site: site[0],
+        icd10: site[1],
+        region: region,
+        lastContact: lastContact,
+        status: '死亡',
+        deathDate: deathDate,
+        cause: '-',
+        causeIcd: '-',
+        place: ['医院', '家中', '医院', '疗养院'][h % 4],
+        doctor: ['王医生', '李医生', '刘医生', '陈医生', '周医生'][h % 5],
+        unit: region + '疾控中心',
+        reportDate: reportDate,
+        cardType: h % 5 === 0 ? '补报卡' : '原始卡',
+        checkStatus: h % 7 === 0 ? '校验错误' : (h % 3 === 0 ? '未校验' : '校验通过'),
+        source: ['死因比对', '电话随访', '门诊随访', '被动比对'][h % 4],
+        event: h % 4 === 0 ? '转移' : '无',
+        reporter: surname + '上报员',
+        // 死因编码相关（由 seedDeathCodeDemo 补全，这里先占位确保字段存在）
+        coder: coder,
+        tumorNo: 'Z-2026-' + String(seq).padStart(4, '0'),
+        createTime: deathDate + ' ' + p2((h % 9) + 8) + ':' + p2((h % 6) * 10),
+        directCause: '',
+        directCauseIcd: ''
+      });
+    }
+    return list;
+  }
+
+  /* 操作留痕（PRD F9）：审核状态已移除，只生成一条「保存」记录 */
+  function buildDemoLog(r, d) {
+    var t = d.createTime || '2026-06-20 10:00';
+    var coder = r.coder || '编码员';
+    return [{ time: t, operator: coder, action: '保存', before: '', after: '已保存' }];
+  }
+
+  function seedDeathCodeDemo(list) {
+    var store = window.deathCauseCodeStore = window.deathCauseCodeStore || {};
+    (list || []).forEach(function (r) {
+      if (r.status !== '死亡') return;
+      var d = DEATH_CODE_DEMO[r.id] || fallbackDemoFor(r);
+      r.causeCat = r.causeCat || d.causeCat;
+      r.cause = (r.cause && r.cause !== '-') ? r.cause : d.rootName;
+      r.causeIcd = (r.causeIcd && r.causeIcd !== '-') ? r.causeIcd : d.rootCode;
+      r.directCause = r.directCause || d.directCause;
+      r.coder = r.coder || d.coder;
+      r.tumorNo = r.tumorNo || d.tumorNo;
+      r.createTime = r.createTime || d.createTime;
+      // 修改时间：统一取创建时间后 2 小时
+      if (!r.updateTime) {
+        var ct = d.createTime || '2026-06-20 10:00';
+        var base = ct.slice(0, 10);
+        var hh = parseInt(ct.slice(11, 13), 10) || 10;
+        r.updateTime = base + ' ' + String(Math.min(hh + 2, 23)).padStart(2, '0') + ':30';
+      }
+      /* 判定时间：判定趋势按此分桶统计「每月判定次数」。
+         种子数据没有独立判定动作时间，取修改时间（即判定产出时刻）兜底。 */
+      if (!r.judgeTime) r.judgeTime = r.updateTime || r.createTime || '';
+      r.region = r.region || '南昌市东湖区';
+
+      var key = r.reportCardId || r.id;
+      if (!store[key]) {
+        store[key] = {
+          causeId: 'CY-' + String(key).replace(/\D/g, '').slice(-5),
+          rootCat: r.causeCat,
+          rootCode: r.causeIcd === '-' ? '' : (r.causeIcd || ''),
+          rootName: r.cause === '-' ? '' : (r.cause || ''),
+          directCode: '',
+          directName: r.directCause || '',
+          mediate: (d.mediate || []).map(function (x) { return { code: '', name: x }; }),
+          other: (d.other || []).map(function (x) { return { code: '', name: x }; }),
+          chainText: d.chain || '',
+          coder: r.coder,
+          createTime: r.createTime,
+          updateTime: r.updateTime || '',
+          judgeTime: r.judgeTime || r.updateTime || r.createTime || '',
+          editLog: buildDemoLog(r, d)
+        };
+      }
+    });
+  }
+  window.seedDeathCodeDemo = seedDeathCodeDemo;
 
   function ensureFollowupStore() {
     if (window.__fuDeathBizSeeded) {

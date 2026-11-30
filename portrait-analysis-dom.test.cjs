@@ -130,3 +130,4 @@ check('数据更新日期、跨患者数据隔离和缺失住院标识',()=>{
  live([{...raw,encounterId:null}]);assert.equal(kpi(2),'—元');assert.equal(sub(2),'住院就诊标识待补全');
 });
 console.log(checks+' DOM integration checks passed (no browser launched).');
+

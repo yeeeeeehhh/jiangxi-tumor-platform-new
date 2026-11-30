@@ -40,6 +40,13 @@
 # ==== Node 等 ====
 node_modules/
 *.log
+# 独立前端子工程（含 node_modules / 构建产物，非 Pages 运行时）
+/audit-workflow/
+/death-monitor/
+/tumor-monitor/
+# 截图/符号等调试产物（下划线前缀 + 根级 png/syms）
+/*.png
+/*.syms
 # ==== 临时/草稿目录（审查快照、恢复备份、PRD 前后对照）====
 /.dsh-review-warning/
 /.prd-review-*/
