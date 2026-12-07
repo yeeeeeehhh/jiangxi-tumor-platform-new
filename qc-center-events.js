@@ -348,6 +348,14 @@
     /* 事件只由专科画像同步产生（2026-12-07 收敛）：不再提供手工新建入口。
        画像之外的临时问题走对应业务模块的质控页面，不在这里造单。 */
     var actions = '';
+    /* 时限与升级配置：功能点 3 / 4 的入口。壳层仍按这里的配置决定建单时限与自动升级，
+       入口从已删除的派单提示条挪到页头，避免为了一个按钮保留整条状态条。 */
+    if (QCC.slaCfg && QCC.escalationCfg) {
+      var cfg = QCC.slaCfg();
+      actions += '<button type="button" class="btn btn-outline btn-sm qce-sla-btn" data-qcc="evSlaCfg" ' +
+        'title="严重 ' + cfg['严重'] + 'h / 重要 ' + cfg['重要'] + 'h / 一般 ' + cfg['一般'] + 'h；点击配置升级机制">' +
+        '时限与升级 <span class="qce-sla-brief">' + cfg['严重'] + '/' + cfg['重要'] + '/' + cfg['一般'] + 'h</span></button>';
+    }
     actions += '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evExport">导出</button>';
     /* 来源同步入口：事件不是凭空来的，页面要能说清「从专科画像拉了什么、什么时候拉的」 */
     if (QCC.sources && typeof QCC.sources.sync === 'function') {
@@ -1244,6 +1252,82 @@
     });
   };
 
+  /* ---- 时限与升级设置 ----
+     功能点 3 / 4：三档处理时限 + 三个升级开关。配置本身存在壳层
+     （QCC.slaCfg / escalationCfg），建单、指派与超时扫描都读同一份。 */
+  var slaModal = null;
+  QCC.evSlaCfg = function () {
+    var sla = QCC.slaCfg();
+    var esc = QCC.escalationCfg();
+    var numField = function (sev, hint) {
+      return '<div class="form-group qcc-field" data-field="sla' + sev + '">' +
+        '<label for="sla' + sev + '">' + E(sev) + '</label>' +
+        '<div class="qce-sla-row"><input id="sla' + sev + '" type="number" min="1" max="720" step="1" value="' +
+          E(sla[sev]) + '"><span class="qce-sla-unit">小时</span></div>' +
+        '<div class="qcc-hint">' + E(hint) + '</div></div>';
+    };
+    var chk = function (id, label, on, hint) {
+      return '<label class="qce-chk"><input type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '>' +
+        '<span>' + E(label) + '</span></label>' +
+        (hint ? '<div class="qcc-hint" style="margin:-4px 0 8px 24px">' + E(hint) + '</div>' : '');
+    };
+    var body =
+      QCC.panel('处理时限',
+        '<div class="qcc-hint" style="margin-bottom:10px">从接单时刻起算，严重程度越高时限越短。</div>' +
+        '<div class="qce-sla-grid">' +
+          numField('严重', '例如 24 小时：严重偏差须当天处理完') +
+          numField('重要', '例如 48 小时') +
+          numField('一般', '例如 72 小时') +
+        '</div>') +
+      '<div style="height:12px"></div>' +
+      QCC.panel('升级机制',
+        chk('escOverdue', '超过处理时限自动升级', esc.onOverdue,
+          '升级后状态变为「已升级」，在列表和待办里置顶标红') +
+        chk('escNotify', '升级时通知督办人', esc.notifyReviewer,
+          '督办人收到升级通知，可介入指派或催办') +
+        chk('esc2x', '超时达到时限两倍时上报管理员', esc.remindAt2x,
+          '第二档催办，只在超过两倍时限时发一次'));
+
+    slaModal = QCC.modal({
+      title: '时限与升级设置',
+      wide: true,
+      body: body,
+      foot: '<button type="button" class="btn btn-ghost" data-qcc="evSlaReset">恢复默认</button>' +
+        '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
+        '<button type="button" class="btn btn-primary" data-qcc="evSlaSave">保存</button>',
+      onClose: function () { slaModal = null; }
+    });
+  };
+  QCC.evSlaSave = function () {
+    var box = slaModal ? slaModal.el : null;
+    if (!box) return;
+    var get = function (id) { var n = box.querySelector('#' + id); return n ? n.value : ''; };
+    var checked = function (id) { var n = box.querySelector('#' + id); return !!(n && n.checked); };
+    var obj = {}, bad = null;
+    QCC.SEVERITIES.forEach(function (sev) {
+      var v = Number(get('sla' + sev));
+      if (!isFinite(v) || v < 1 || v > 720) { bad = sev; return; }
+      obj[sev] = v;
+    });
+    if (bad) { QCC.toast('「' + bad + '」的时限应为 1–720 小时', 'error'); return; }
+    QCC.saveSlaCfg(obj);
+    QCC.saveEscalationCfg({
+      onOverdue: checked('escOverdue'),
+      notifyReviewer: checked('escNotify'),
+      remindAt2x: checked('esc2x')
+    });
+    if (slaModal) { slaModal.close(); slaModal = null; }
+    QCC.toast('已保存：严重 ' + obj['严重'] + 'h / 重要 ' + obj['重要'] + 'h / 一般 ' + obj['一般'] + 'h');
+    QCC.rerender();
+  };
+  QCC.evSlaReset = function () {
+    QCC.saveSlaCfg(QCC.SLA_DEFAULT);
+    QCC.saveEscalationCfg(QCC.ESCALATE_DEFAULT);
+    if (slaModal) { slaModal.close(); slaModal = null; }
+    QCC.toast('已恢复默认时限');
+    QCC.rerender();
+  };
+
   QCC.evGoPatient = function (recordId) {
     /* 优先按记录定位患者，取不到时退到专科画像患者列表 */
     var rec = findRecord(recordId);
@@ -1278,6 +1362,7 @@
   var ACTIONS = {
     evOpen: 'evOpen', evBack: 'evBack', evQuick: 'evQuick',
     evFilterReset: 'evFilterReset', evPage: 'evPage', evSort: 'evSort', evExport: 'evExport',
+    evSlaCfg: 'evSlaCfg', evSlaSave: 'evSlaSave', evSlaReset: 'evSlaReset',
     evAssign: 'evAssign', evAssignRec: 'evAssignRec', evPickOk: 'evPickOk',
     evPickScope: 'evPickScope',
     evFixToggle: 'evFixToggle', evFixCancel: 'evFixCancel', evFixSubmit: 'evFixSubmit',
@@ -1313,6 +1398,18 @@
     '.qcc-modal .qce-pick-due-row input:not([type=checkbox]):not([type=radio]){flex:0 0 auto;width:96px;min-width:0;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:4px;font-size:14px}',
     '.qce-sla-unit{flex:0 0 auto;color:var(--color-text-muted);font-size:13px;white-space:nowrap}',
     '.qce-pick-due-hint{font-size:12px}',
+    /* 「时限与升级」按钮与设置弹窗 */
+    '.qce-sla-btn{display:inline-flex;align-items:center;gap:6px}',
+    '.qce-sla-brief{font-family:var(--font-num,monospace);font-size:11.5px;color:#64748b;' +
+      'background:rgba(15,23,42,.06);padding:1px 5px;border-radius:3px}',
+    '.qce-sla-btn:hover .qce-sla-brief{color:inherit;background:rgba(15,23,42,.10)}',
+    '.qce-sla-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 16px}',
+    '@media(max-width:900px){.qce-sla-grid{grid-template-columns:1fr}}',
+    '.qce-sla-row{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}',
+    '.qcc-modal .qce-sla-row input:not([type=checkbox]):not([type=radio]){flex:0 0 auto;width:96px;min-width:0;' +
+      'height:34px;padding:0 10px;border:1px solid var(--border);border-radius:4px;font-size:14px}',
+    '.qce-chk{display:flex;align-items:center;gap:8px;font-size:13.5px;margin:8px 0 2px;cursor:pointer}',
+    '.qce-chk input{width:15px;height:15px}',
     '.qce-lane-missing{background:#eef4ff;color:#2b5fb8}',
     '.qce-lane-abnormal{background:#fdecec;color:#c0392b}',
     '.qce-lane-verify{background:#fff4e5;color:#8a6100}',
