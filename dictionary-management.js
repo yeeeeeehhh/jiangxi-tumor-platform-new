@@ -441,6 +441,19 @@
     {id:'Q-AGE0',name:'0岁组异常比例',def:'年龄<1岁且非幼年特有瘤种占比',target:'极低且符合出生队列',redline:'异常偏高',basis:'IARC年龄分布检验',th:null}
   ];
   window.dictQuality = QUALITY;
+  /* 单卡数据质量评分阈值（quality-score.js 读取；群体指标见上方 QUALITY，两者口径不同勿混用）
+     scoreLine   上报分数线，低于此分不允许上报
+     lateDays    迟报判定天数（报告日期 - 确诊日期）
+     deduct      每条问题扣分 */
+  window.dictQualitySingle = {
+    passMin: 81,
+    warnMin: 60,
+    warnMax: 79,
+    blockMax: 59,
+    scoreLine: 80,
+    lateDays: 30,
+    basis: '站内口径：通过 81–100 / 警告 60–79 / 阻断 0–59，区间内分数由数据完整性决定'
+  };
   window.dictCatalogs = DICTIONARIES;
 
   var state = {domain:'', dictionary:'A1', keyword:'', ruleLevel:'', ruleNature:''};
@@ -701,3 +714,4 @@
 
   validateAll();
 })();
+

@@ -133,7 +133,9 @@
       return matched?eventKeys[matched]:(r.patientEventId||r.tumorIds[0]||r.key);
     }
     var active=linked.filter(function(r){return r.total>0}),patientKeys=new Set(active.map(patientKey));
-    return {available:true,demo:demoMode,asOf:asOf,stats:aggregate(linked),patients:patientKeys.size,cohort:ctx.cohortSize||keys.size,
+    // 省外就医患者：与省外费用同一条判定（医疗机构所在地在江西省外）；有结算的所在地区缺失时不推断。
+    var outPatients=active.some(function(r){return hospitalProvince(r)===null})?null:new Set(active.filter(function(r){return hospitalProvince(r)!=='36'}).map(patientKey)).size;
+    return {available:true,demo:demoMode,asOf:asOf,stats:aggregate(linked),patients:patientKeys.size,cohort:ctx.cohortSize||keys.size,outOfProvincePatients:outPatients,
       shared:shared.length,sharedTotal:sum(shared,'total'),
       pending:records.filter(function(r){return !r.tumorIds.length&&r.attribution!=='非肿瘤费用'}).length,issues:normalized.issues};
   }

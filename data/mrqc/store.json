@@ -1,6 +1,6 @@
 {
  "schemaVersion": 1,
- "revision": 6,
+ "revision": 7,
  "cases": [
   {
    "cid": "CJ-2026-0001",
@@ -1165,6 +1165,507 @@
      "cls": "done"
     }
    ]
+  },
+  {
+   "qcId": "QC-2026-0014",
+   "ipNo": "ZY20260101",
+   "ruleVer": "v3.2",
+   "ruleId": "—",
+   "errType": "无",
+   "sevLevel": "一般",
+   "fmtState": "通过",
+   "missing": [],
+   "conflicts": [],
+   "score": 100,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260101 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "全部规则通过，评分 100",
+     "cls": "done"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0015",
+   "ipNo": "ZY20260102",
+   "ruleVer": "v3.2",
+   "ruleId": "—",
+   "errType": "无",
+   "sevLevel": "一般",
+   "fmtState": "通过",
+   "missing": [],
+   "conflicts": [],
+   "score": 100,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260102 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "全部规则通过，评分 100",
+     "cls": "done"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0016",
+   "ipNo": "ZY20260103",
+   "ruleVer": "v3.2",
+   "ruleId": "—",
+   "errType": "无",
+   "sevLevel": "一般",
+   "fmtState": "通过",
+   "missing": [],
+   "conflicts": [],
+   "score": 100,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260103 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "全部规则通过，评分 100",
+     "cls": "done"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0017",
+   "ipNo": "ZY20260104",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B02",
+   "errType": "编码错误",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "建议修正为 C50.9"
+   ],
+   "score": 88,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260104 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B02：肿瘤部位 ICD-10 — 建议修正为 C50.9",
+     "cls": "warn"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "判定待修正",
+     "cls": "warn"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0018",
+   "ipNo": "ZY20260105",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B01",
+   "errType": "字段缺失",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [
+    "发病/死亡/随访标识"
+   ],
+   "conflicts": [],
+   "score": 76,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260105 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B01：发病/死亡/随访标识 — 补充发病/死亡/随访标识",
+     "cls": "warn"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "判定待修正",
+     "cls": "warn"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0019",
+   "ipNo": "ZY20260105",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B03",
+   "errType": "编码错误",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "建议修正为 M-8140/3"
+   ],
+   "score": 76,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260105 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B03：肿瘤形态学 ICD-O-3 — 建议修正为 M-8140/3",
+     "cls": "warn"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "判定待修正",
+     "cls": "warn"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0020",
+   "ipNo": "ZY20260106",
+   "ruleVer": "v3.2",
+   "ruleId": "—",
+   "errType": "无",
+   "sevLevel": "一般",
+   "fmtState": "通过",
+   "missing": [],
+   "conflicts": [],
+   "score": 100,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260106 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "全部规则通过，评分 100",
+     "cls": "done"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0021",
+   "ipNo": "ZY20260107",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-L01",
+   "errType": "逻辑冲突",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "诊断日期早于入院日期，请核对首诊时间线"
+   ],
+   "score": 88,
+   "blocked": true,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260107 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-L01：诊断日期 — 诊断日期早于入院日期，请核对首诊时间线",
+     "cls": "fail"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "严重问题，阻断上报",
+     "cls": "fail"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0022",
+   "ipNo": "ZY20260108",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-L02",
+   "errType": "逻辑冲突",
+   "sevLevel": "严重",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "病理为浸润性癌，动态编码 /2（原位癌）矛盾，建议修正为 /3"
+   ],
+   "score": 70,
+   "blocked": true,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260108 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-L02：肿瘤形态学 ICD-O-3 — 病理为浸润性癌，动态编码 /2（原位癌）矛盾，建议修正为 /3",
+     "cls": "fail"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "严重问题，阻断上报",
+     "cls": "fail"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0023",
+   "ipNo": "ZY20260109",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B02",
+   "errType": "编码错误",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "建议修正为 C61"
+   ],
+   "score": 88,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260109 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B02：肿瘤部位 ICD-10 — 建议修正为 C61",
+     "cls": "warn"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "判定待修正",
+     "cls": "warn"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0024",
+   "ipNo": "ZY20260110",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B02",
+   "errType": "编码错误",
+   "sevLevel": "严重",
+   "fmtState": "不通过",
+   "missing": [],
+   "conflicts": [
+    "病理描述为恶性，D 类编码不适用，建议修正为 C 编码"
+   ],
+   "score": 70,
+   "blocked": true,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260110 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B02：肿瘤部位 ICD-10 — 病理描述为恶性，D 类编码不适用，建议修正为 C 编码",
+     "cls": "fail"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "严重问题，阻断上报",
+     "cls": "fail"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0025",
+   "ipNo": "ZY20260111",
+   "ruleVer": "v3.2",
+   "ruleId": "MRQ-B01",
+   "errType": "字段缺失",
+   "sevLevel": "重要",
+   "fmtState": "不通过",
+   "missing": [
+    "发病/死亡/随访标识"
+   ],
+   "conflicts": [],
+   "score": 88,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260111 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "规则命中",
+     "detail": "MRQ-B01：发病/死亡/随访标识 — 补充发病/死亡/随访标识",
+     "cls": "warn"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "判定待修正",
+     "cls": "warn"
+    }
+   ]
+  },
+  {
+   "qcId": "QC-2026-0026",
+   "ipNo": "ZY20260112",
+   "ruleVer": "v3.2",
+   "ruleId": "—",
+   "errType": "无",
+   "sevLevel": "一般",
+   "fmtState": "通过",
+   "missing": [],
+   "conflicts": [],
+   "score": 100,
+   "blocked": false,
+   "state": "待复核",
+   "execTime": "2026-12-04 09:56",
+   "qcBy": "质控引擎",
+   "opinion": "",
+   "logs": [
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "系统",
+     "action": "加载数据",
+     "detail": "加载病案 ZY20260112 基础信息",
+     "cls": "done"
+    },
+    {
+     "time": "2026-12-04 09:56",
+     "actor": "质控引擎",
+     "action": "生成结论",
+     "detail": "全部规则通过，评分 100",
+     "cls": "done"
+    }
+   ]
   }
  ],
  "storages": [
@@ -1422,6 +1923,14 @@
    "action": "执行质控引擎",
    "target": "批量",
    "detail": "生成 0 条，阻断 0 份，跳过 12 份"
+  },
+  {
+   "id": "AUD-mx8c1k577e05",
+   "at": "2026-12-04T01:56:24.763Z",
+   "actor": "质控员",
+   "action": "执行质控引擎",
+   "target": "批量",
+   "detail": "生成 13 条，阻断 3 份，跳过 0 份"
   }
  ],
  "reportMirror": {

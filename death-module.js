@@ -1515,7 +1515,7 @@
       '<div class="fu-modal-b" style="max-height:72vh;overflow:auto;background:#f1f5f9;padding:12px">' + body + '</div>' +
       '<div class="fu-modal-f">' +
       '<button class="btn btn-ghost btn-sm" onclick="this.closest(\'.dcc-trend-report-mask\').remove()">关闭</button>' +
-      '<button class="btn btn-outline btn-sm" onclick="deathCodeTrendReportExport(\'print\')">打印 / 存为 PDF</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="deathCodeTrendReportExport(\'print\')">导出 PDF</button>' +
       '<button class="btn btn-primary btn-sm" onclick="deathCodeTrendReportExport(\'word\')">导出 Word</button>' +
       '</div></div>';
     document.body.appendChild(wrap);

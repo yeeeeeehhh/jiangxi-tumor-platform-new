@@ -520,8 +520,21 @@
     } catch (e) { /* 损坏则重建 */ }
     return buildSeed();
   }
+  /* 死亡核对日志只保留「在途 + 最近处理完」的记录，防止无上限增长撑爆配额 */
+  function trimLogs(list, cap) {
+    var live = [], done = [];
+    (list || []).forEach(function (l) {
+      if (String((l && l.handleStatus) || '').indexOf('待') === 0) live.push(l); else done.push(l);
+    });
+    if (done.length > cap) done = done.slice(-cap);
+    return live.concat(done);
+  }
   function save() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); } catch (e) { /* 超限降级为内存态 */ }
+    DB.logs = trimLogs(DB.logs, 300);
+    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); } catch (e) {
+      /* 配额仍不足：已处理日志再收到 50 条重试一次，本轮未处理完的记录不动 */
+      try { DB.logs = trimLogs(DB.logs, 50); localStorage.setItem(LS_KEY, JSON.stringify(DB)); } catch (e2) { /* 超限降级为内存态 */ }
+    }
   }
   var DB = loadDb();
 
@@ -1221,7 +1234,7 @@
   function openReport() {
     openScopeReport();
   }
-  /* 报告弹窗骨架：A4 版面预览 + 打印/存 PDF */
+  /* 报告弹窗骨架：A4 版面预览 + 导出 PDF */
   function showReportOverlay(title, html, printTitle, extraBtns) {
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
@@ -1235,7 +1248,7 @@
       '<div style="padding:10px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px">' +
         (extraBtns || '') +
         '<button class="btn btn-ghost btn-sm" data-dcl-close="1">关闭</button>' +
-        '<button class="btn btn-primary btn-sm" id="dcl-print">打印 / 存 PDF</button>' +
+        '<button class="btn btn-primary btn-sm" id="dcl-print">导出 PDF</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
     overlay.addEventListener('click', function (e) {

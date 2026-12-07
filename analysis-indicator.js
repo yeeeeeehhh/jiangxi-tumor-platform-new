@@ -525,6 +525,7 @@
 
     /* 计算与重算 */
     runCalc: function () {
+      var t0 = Date.now();
       var it = dictOf(state.resInd);
       if (!it) return say('请选择指标', 'error');
       if (!it.calc) return say('该指标未接入计算', 'error');
@@ -554,6 +555,10 @@
         say('已计算');
       }
       lsSave(K_RES, list);
+      /* 查询操作日志：指标计算＝一次查询动作，L1~L5 自动留痕 */
+      if (window.DA && window.DA.logOp) {
+        window.DA.logOp('执行查询', { costMs: Math.max(1, Date.now() - t0), rows: 1 });
+      }
       refresh();
     },
     recalc: function (key) {

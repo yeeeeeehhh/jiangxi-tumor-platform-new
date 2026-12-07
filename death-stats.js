@@ -2,7 +2,7 @@
  *
  * 挂载：death-module.js 的「死亡信息列表」工具栏 → view='report'（单页两页签，不新增菜单）
  *   Tab1 统计报表   ：各地区 / 各癌种的死亡统计报表（含关键指标值），只反映当前筛选范围，不落库；
- *                     顶部「生成报告」就地展开文字版分析报告（模板 + 数据填充，可导出 Word / 打印存 PDF）
+ *                     顶部「生成报告」就地展开文字版分析报告（模板 + 数据填充，可导出 Word / PDF）
  *   Tab2 报告记录   ：文字版分析报告留痕（报告ID/名称/统计周期/生成时间/生成人）
  *                     报告记录栏 = 分析报告正文留痕（报告ID/正文快照/结论/快照版本，可回看详情、导出 Word）
  *                     「生成报告」直接落这里
@@ -428,7 +428,7 @@
     return rec;
   }
 
-  /* 工具栏「生成报告」：按当前筛选范围生成报告，直接弹出预览（可导出 Word / 打印），不落库 */
+  /* 工具栏「生成报告」：按当前筛选范围生成报告，直接弹出预览（可导出 Word / PDF），不落库 */
   window.deathStatsGenerateReport = function () {
     var doc = buildDocReport();
     if (!doc.totals.n) { toastMsg('当前条件下没有可纳入的死亡记录，无法生成报告', 'error'); return; }
@@ -447,7 +447,7 @@
       '<div class="ds-modal-sec"><h4>报告正文</h4>' +
       '<div class="ds-doc-paper ds-doc-paper--modal">' + docReportHtml(doc) + '</div></div>';
     dsModal('分析报告预览', body,
-      '<button class="btn btn-outline btn-sm" onclick="deathStatsExportDoc(\'print\')">打印 / 存为 PDF</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="deathStatsExportDoc(\'print\')">导出 PDF</button>' +
       '<button class="btn btn-primary btn-sm" onclick="deathStatsExportDoc(\'word\')">导出 Word</button>');
     window.__dsLastDoc = doc;
   };
@@ -1435,7 +1435,7 @@
         '<div class="ds-trend-note" style="margin-top:10px">本报告为保存当时的快照留痕，正文与数值均按当时数据填充，' +
         '不随源数据变化而改变；如需最新口径，请回「统计报表」页重新点「生成报告」并保存。</div>';
       dsModal('报告记录详情 · ' + rep.reportId, docBody,
-        '<button class="btn btn-outline btn-sm" onclick="deathStatsExportDoc(\'print\',\'' + esc(rep.reportId) + '\')">打印 / 存为 PDF</button>' +
+        '<button class="btn btn-outline btn-sm" onclick="deathStatsExportDoc(\'print\',\'' + esc(rep.reportId) + '\')">导出 PDF</button>' +
         '<button class="btn btn-primary btn-sm" onclick="deathStatsExportDoc(\'word\',\'' + esc(rep.reportId) + '\')">导出 Word</button>');
       return;
     }

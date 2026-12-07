@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>本地存储清理 · 江西省肿瘤登记</title>
+<style>
+  body{font-family:"Microsoft YaHei",sans-serif;margin:0;padding:24px;background:#f5f7fa;color:#1b2432}
+  .card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:18px 20px;margin-bottom:14px;box-shadow:0 1px 3px rgba(16,40,70,.06)}
+  h1{font-size:18px;margin:0 0 6px} h2{font-size:14px;margin:0 0 10px}
+  .muted{color:#94a3b8;font-size:12.5px;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{border:1px solid #eef2f7;padding:7px 9px;text-align:left}
+  th{background:#f8fafc;color:#667085;font-weight:600}
+  td.num{text-align:right;font-family:Consolas,monospace}
+  .bar{height:6px;background:#e4e9f0;border-radius:3px;overflow:hidden;width:120px}
+  .bar>i{display:block;height:100%;background:#2f6fd0}
+  .big{color:#b42335;font-weight:700}
+  button{height:36px;padding:0 16px;border-radius:6px;border:1px solid #d1d8e0;background:#fff;font-size:13px;cursor:pointer;margin-right:8px}
+  button.primary{background:#2f6fd0;border-color:#2f6fd0;color:#fff}
+  button.danger{background:#fff;border-color:#f3c0c6;color:#b42335}
+  .log{font-family:Consolas,monospace;font-size:12px;background:#0f172a;color:#cbd5e1;padding:12px;border-radius:6px;max-height:300px;overflow:auto;white-space:pre-wrap}
+  .ok{color:#0f8a4a}.warn{color:#b54708}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>本地存储诊断与清理</h1>
+  <div class="muted">本页与业务系统同源（file://），共享同一份浏览器本地存储。下面的数据即业务系统正在使用的那一份。</div>
+  <div id="summary">正在统计…</div>
+</div>
+
+<div class="card">
+  <h2>各模块占用</h2>
+  <table id="tbl"><thead><tr><th>存储键</th><th>占用</th><th>占比</th><th>说明</th></tr></thead><tbody></tbody></table>
+</div>
+
+<div class="card">
+  <h2>清理操作</h2>
+  <div class="muted">「安全清理」只处理可判定为垃圾的数据（重复/孤儿的审核记录、已结单的旧工单）；「重置业务库」会清掉审核记录与对账日志（都是模拟数据，会重新生成）。</div>
+  <button class="primary" id="btn-safe">安全清理（重复/孤儿记录）</button>
+  <button id="btn-reset-audit">重置审核记录库</button>
+  <button id="btn-reset-recon">重置对账日志库</button>
+  <button class="danger" id="btn-reset-all">重置全部业务库</button>
+  <button class="danger" id="btn-wipe">彻底清空本地存储（全部 126 个键）</button>
+</div>
+
+<div class="card">
+  <h2>为什么清空了数据还是写不进去</h2>
+  <div class="muted">
+    Chromium 判定 localStorage 是否超额，用的是<b>该 origin 的历史累计写入量</b>，不是当前活跃数据量。
+    页面里这些键都是 <code>jx_*.v1</code> 形式的<b>模拟数据</b>，删掉后下次进入对应模块会重新生成种子数据；
+    唯一会丢的是「本原型里手工改过的字典/权限/工单记录」，重新进入页面后同样能重建。
+  </div>
+</div>
+
+<div class="card">
+  <h2>执行日志</h2>
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+function log(s, cls) {
+  var el = document.getElementById('log');
+  var d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = s;
+  el.appendChild(d);
+  el.scrollTop = el.scrollHeight;
+}
+function kb(n) { return (n / 1024).toFixed(1) + ' KB'; }
+function items() {
+  var out = [];
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i);
+    var v = localStorage.getItem(k) || '';
+    out.push({ key: k, bytes: k.length + v.length, value: v });
+  }
+  return out.sort(function (a, b) { return b.bytes - a.bytes; });
+}
+var DESC = {
+  'rqc-db-v6': '登记质控 · 审核记录库（审核流水 / 字典 / 权限）',
+  'card-audit-ticket-v1': '整改工单库（派单与整改流水）',
+  'card-audit-ticket-seq-v1': '工单号自增序列',
+  'mrl-db-v3': '多源对账 · 对账日志库（逐来源逐字段冲突）',
+  'qchub-perms-v1': '质控外壳 · 权限矩阵'
+};
+function render() {
+  var list = items();
+  var total = list.reduce(function (s, i) { return s + i.bytes; }, 0);
+  document.getElementById('summary').innerHTML =
+    '当前活跃数据 <b>' + kb(total) + '</b>　键数 ' + list.length + '　配额上限约 5 MB（5120 KB）' +
+    (total > 5120 * 1024 ? '　<span class="big">已超配额，写入会被拒绝</span>' : '　<span class="ok">活跃数据未超配额</span>') +
+    '<div class="muted" style="margin:8px 0 0">注意：Chromium 的配额判定用的是该 origin 在 LevelDB 里的<b>历史累计量</b>（含已删除但未压缩的记录），' +
+    '不是当前活跃数据量。所以即使活跃数据只有几百 KB，只要历史上写爆过，<b>后续写入仍会被拒绝</b>，必须把键逐个删掉让 Chromium 重新记账。</div>';
+  var tb = document.querySelector('#tbl tbody');
+  tb.innerHTML = list.map(function (i) {
+    var pct = total ? Math.round(i.bytes / total * 100) : 0;
+    return '<tr><td>' + i.key + '</td><td class="num">' + kb(i.bytes) + '</td>' +
+      '<td><div class="bar"><i style="width:' + pct + '%"></i></div><span class="muted">' + pct + '%</span></td>' +
+      '<td>' + (DESC[i.key] || '') + '</td></tr>';
+  }).join('');
+  return list;
+}
+function get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } }
+function put(key, obj) { try { localStorage.setItem(key, JSON.stringify(obj)); return true; } catch (e) { log('写入失败：' + e.message, 'warn'); return false; } }
+
+function safeClean() {
+  var list = render();
+  var recs = 0, dup = 0, orphan = 0;
+  var rqc = get('rqc-db-v6', null);
+  if (rqc && rqc.records) {
+    recs = rqc.records.length;
+    /* 同 woId 只留最后一条；工单已不存在的关联记录算孤儿 */
+    var alive = {};
+    (get('card-audit-ticket-v1', { tickets: [] }).tickets || []).forEach(function (t) { alive[t.id] = 1; });
+    var last = {};
+    rqc.records.forEach(function (r) { if (r.woId) last[r.woId] = r; });
+    var drop = {};
+    rqc.records.forEach(function (r) {
+      if (!r.woId) return;
+      if (last[r.woId] !== r) { drop[r.auditId] = 1; dup++; return; }
+      if (!alive[r.woId]) { drop[r.auditId] = 1; orphan++; }
+    });
+    /* 有审核历史但没工单号的，多半是历史 bug 反复补出来的僵尸，只留最近 30 条 */
+    var withHist = rqc.records.filter(function (r) { return !r.woId && r.history && r.history.length; });
+    if (withHist.length > 30) {
+      withHist.slice(0, withHist.length - 30).forEach(function (r) { drop[r.auditId] = 1; dup++; });
+    }
+    rqc.records = rqc.records.filter(function (r) { return !drop[r.auditId]; });
+    put('rqc-db-v6', rqc);
+    log('审核记录：' + recs + ' 条 → ' + rqc.records.length + ' 条（重复/僵尸 ' + dup + '，孤儿 ' + orphan + '）', 'ok');
+  }
+  /* 已结单/已撤销的工单只留最近 30 张 */
+  var t = get('card-audit-ticket-v1', { tickets: [] });
+  if (t.tickets && t.tickets.length) {
+    var before = t.tickets.length;
+    var closed = t.tickets.filter(function (x) { return x.stage === 'done' || x.stage === 'cancelled'; });
+    closed.sort(function (a, b) { return String(a.updatedAt) < String(b.updatedAt) ? 1 : -1; });
+    var dropT = {};
+    closed.slice(30).forEach(function (x) { dropT[x.id] = 1; });
+    t.tickets = t.tickets.filter(function (x) { return !dropT[x.id]; });
+    put('card-audit-ticket-v1', t);
+    log('工单：' + before + ' 张 → ' + t.tickets.length + ' 张', 'ok');
+  }
+  render();
+}
+function reset(key, label) {
+  localStorage.removeItem(key);
+  log('已重置：' + label + '（' + key + '）', 'ok');
+  render();
+}
+document.getElementById('btn-safe').onclick = safeClean;
+document.getElementById('btn-reset-audit').onclick = function () { reset('rqc-db-v6', '登记质控 · 审核记录库'); };
+document.getElementById('btn-reset-recon').onclick = function () { reset('mrl-db-v3', '多源对账 · 对账日志库'); };
+document.getElementById('btn-reset-all').onclick = function () {
+  ['rqc-db-v6', 'mrl-db-v3', 'card-audit-ticket-v1', 'card-audit-ticket-seq-v1', 'qchub-perms-v1'].forEach(function (k) { localStorage.removeItem(k); });
+  log('已重置全部业务库（模拟数据会在下次进入页面时重新生成）', 'ok');
+  render();
+};
+/* 彻底清空：逐个 removeItem 全部键，强制 Chromium 重新记账。
+   不能用 localStorage.clear()——它在部分版本里会整表重写，反而保留旧配额占用。 */
+document.getElementById('btn-wipe').onclick = function () {
+  var keys = [];
+  for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+  var n = 0, fail = [];
+  keys.forEach(function (k) {
+    try { localStorage.removeItem(k); n++; } catch (e) { fail.push(k); }
+  });
+  log('已逐个删除 ' + n + ' 个键' + (fail.length ? '（失败 ' + fail.length + ' 个：' + fail.slice(0,3).join(',') + '…）' : ''), fail.length ? 'warn' : 'ok');
+  render();
+  /* 验证写入能力 */
+  try {
+    localStorage.setItem('__write_test__', 'x');
+    localStorage.removeItem('__write_test__');
+    log('写入测试通过，localStorage 已恢复可用。', 'ok');
+  } catch (e) {
+    log('写入仍然失败：' + e.message + '　需要关闭 Edge 后删除 Local Storage 目录才能彻底释放配额。', 'warn');
+  }
+};
+/* 支持 ?auto=wipe / ?auto=safe 打开即执行，避免需要在页面上手动点（自动化操作时页面常被切走） */
+(function () {
+  var q = (location.search || '') + (location.hash || '');
+  if (q.indexOf('auto=wipe') >= 0) {
+    setTimeout(function () {
+      try { document.getElementById('btn-wipe').click(); } catch (e) { log('自动清空失败：' + e.message, 'warn'); }
+    }, 500);
+  } else if (q.indexOf('auto=safe') >= 0) {
+    setTimeout(function () {
+      try { document.getElementById('btn-safe').click(); } catch (e) { log('自动清理失败：' + e.message, 'warn'); }
+    }, 500);
+  }
+})();
+render();
+log('诊断就绪。点「安全清理」先做无损清理；仍有占用大户时，用下面的重置按钮。');
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+/* 画像总览（二级菜单「画像总览」）。类名统一 sov- 前缀；色值、字号、间距只引用宿主设计令牌。
+   结构：页头（范围与规模）→ 组「重点关注」（医保费用、转出治疗）→ 组「画像维度」（四张卡）。
+   数据组件只有指标块 .sov-kpi 与条形列表 .sov-bars；构成条 .sov-share 是指标块的可选部分或独立的带名称的条。
+   橙色在本页只有一个含义：流出去（转出治疗、省外费用）。 */
+.sov{display:flex;flex-direction:column;gap:var(--space-3);color:var(--color-text-body);font-size:var(--fs-body);line-height:var(--lh-snug)}
+
+/* ---- 页头：标题与规模同行，范围摘要一行，筛选条在分隔线下方 ---- */
+.sov-head{background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);padding:var(--space-3) var(--space-5)}
+.sov-title-row{display:flex;align-items:center;gap:var(--space-3);min-height:29px}
+.sov-title{margin:0;font-size:var(--fs-h1);font-weight:var(--fw-semibold);line-height:var(--lh-snug);color:var(--color-text-title)}
+.sov-tag{display:inline-flex;align-items:center;height:24px;padding:0 var(--space-2);border-radius:var(--radius-pill);font-size:var(--fs-xs);font-weight:var(--fw-semibold);background:var(--color-caution-bg);color:var(--color-caution-fg)}
+.sov-scale{margin-left:auto;display:flex;align-items:baseline;gap:var(--space-6)}
+.sov-scale-k{font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--color-text-muted)}
+.sov-scale .sov-kpi{display:flex;align-items:baseline;gap:var(--space-2)}
+.sov-scale .sov-kpi-k{font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--color-text-muted)}
+.sov-scale .sov-kpi-v{margin:0;font-size:var(--fs-stat)}
+.sov-scale .sov-kpi-s{font-size:var(--fs-xs)}
+.sov-scope{margin-top:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--color-border);font-size:var(--fs-sm);color:var(--color-text-muted)}
+
+/* ---- 筛选条：全页唯一可操作区域 ---- */
+.sov-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-2) var(--space-4);margin-top:var(--space-2);padding-top:var(--space-2);border-top:1px solid var(--color-border)}
+.sov-filter-item{display:flex;flex-direction:column;gap:5px}
+.sov-filter-item>span{font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--color-text-muted)}
+.sov-filter-item select,.sov-filter-item input{height:34px;min-width:120px;padding:0 10px;font-family:inherit;font-size:var(--fs-sm);color:var(--color-text-body);background:#fff;border:1px solid var(--color-border-strong);border-radius:var(--radius-sm)}
+.sov-filter-item select:focus,.sov-filter-item input:focus,.sov-filter .btn:focus-visible{outline:none;border-color:var(--color-primary);box-shadow:var(--shadow-focus)}
+
+/* ---- 组与分区：只有「页头—组—分区」三级，分区沿用宿主 .panel ---- */
+.sov-group-title{margin:0;padding-left:var(--space-3);border-left:3px solid var(--color-primary);font-size:var(--fs-h2);font-weight:var(--fw-semibold);line-height:var(--lh-snug);color:var(--color-text-title)}
+.sov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);align-items:stretch}
+.sov-page .panel.sov-sec,.sov .panel.sov-sec{margin:0;display:flex;flex-direction:column}
+.sov-sec-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-5);border-bottom:1px solid var(--color-border)}
+.sov-sec-head h2{margin:0;font-size:var(--fs-h2);font-weight:var(--fw-semibold);line-height:var(--lh-snug);color:var(--color-text-title)}
+/* 画像维度四张卡的标题比重点分区小一档：字号是页面上唯一的主次信号 */
+.sov-dims .sov-sec-head h2{font-size:var(--fs-h3)}
+.sov-sec-meta{font-size:var(--fs-sm);color:var(--color-text-muted);white-space:nowrap}
+.sov-sec-body{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-3) var(--space-5);flex:1}
+.sov-empty-text{padding:var(--space-5) 0;color:var(--color-text-muted)}
+.sov .panel.sov-empty{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-4) var(--space-5);margin:0;color:var(--color-text-muted)}
+
+/* ---- 指标块 ---- */
+.sov-kpis{display:grid;gap:var(--space-4)}
+/* 重点分区：一行 4 个指标块按 3:2 分列太挤，改为 2×2 */
+.sov-kpis-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sov-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sov-kpi{min-width:0}
+.sov-kpi-k{font-size:var(--fs-sm);font-weight:var(--fw-medium);line-height:var(--lh-snug);color:var(--color-text-muted)}
+.sov-kpi-v{margin-top:2px;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:var(--fs-stat);font-weight:var(--fw-bold);line-height:var(--lh-tight);color:var(--color-text-title);white-space:nowrap}
+.sov-kpi-v small{margin-left:4px;font-family:var(--font-sans);font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--color-text-body)}
+.sov-kpi-s{margin-top:2px;font-size:var(--fs-xs);line-height:var(--lh-snug);color:var(--color-text-muted);white-space:nowrap}
+.sov-dims .sov-kpi-v{font-size:var(--fs-stat-sm)}
+
+/* ---- 构成条 ---- */
+.sov-k{font-size:var(--fs-sm);font-weight:var(--fw-medium);line-height:var(--lh-snug);color:var(--color-text-muted)}
+.sov-k-note{margin-left:var(--space-2);font-size:var(--fs-xs);font-weight:var(--fw-regular);color:var(--color-text-muted)}
+.sov-block{min-width:0}
+.sov-block>.sov-k{margin-bottom:var(--space-2)}
+.sov-share{margin-top:var(--space-2)}
+.sov-block>.sov-share{margin-top:0}
+.sov-share-bar{display:flex;height:8px;border-radius:var(--radius-pill);overflow:hidden;background:var(--color-gray-100)}
+.sov-share-bar span{display:block;height:100%}
+.sov-share-legend{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);margin:var(--space-2) 0 0;padding:0;list-style:none;font-size:var(--fs-body);line-height:var(--lh-snug);color:var(--color-text-title)}
+.sov-share-legend li{display:flex;align-items:center;width:var(--item,auto);white-space:nowrap}
+.sov-share-legend i{flex:none;width:8px;height:8px;margin-right:6px;border-radius:var(--radius-pill);background:var(--color-gray-400)}
+.sov-share-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sov-share-legend b{margin-left:4px;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-weight:var(--fw-semibold)}
+.sov-share-legend em{margin-left:auto;padding-left:6px;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-style:normal;font-weight:var(--fw-semibold);color:var(--color-text-muted)}
+
+/* ---- 条形列表：行 = 类别 + 条 + 数值 + 占比，行高 24px ---- */
+.sov-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) var(--space-6)}
+.sov-bars{display:flex;flex-direction:column}
+.sov-bars-row{display:grid;grid-template-columns:var(--label,72px) minmax(80px,1fr) auto;align-items:center;gap:var(--space-2);height:var(--space-6);font-size:var(--fs-body);color:var(--color-text-title)}
+.sov-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sov-track{height:8px;border-radius:var(--radius-pill);overflow:hidden;background:var(--color-gray-100)}
+.sov-track span{display:block;height:100%;border-radius:var(--radius-pill);background:var(--color-primary)}
+.sov-num{display:grid;grid-template-columns:var(--val,34px) 46px;align-items:baseline;gap:var(--space-2);white-space:nowrap}
+.sov-val{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.sov-val small{margin-left:3px;font-family:var(--font-sans);font-size:var(--fs-sm);font-weight:var(--fw-medium);color:var(--color-text-body)}
+.sov-pct{text-align:right;font-family:var(--font-num);font-variant-numeric:tabular-nums;font-weight:var(--fw-semibold)}
+.sov-rest .sov-label{color:var(--color-text-muted)}
+.sov-rest .sov-pct{font-weight:var(--fw-regular);color:var(--color-text-muted)}
+
+/* ---- 响应式：<1100px 单列；任何宽度都不出现横向滚动 ---- */
+@media(max-width:1099px){
+  .sov-grid,.sov-cols{grid-template-columns:minmax(0,1fr)}
+  .sov-title-row{flex-wrap:wrap;row-gap:var(--space-2)}
+  .sov-scale{margin-left:0;width:100%;flex-wrap:wrap;gap:var(--space-2) var(--space-5)}
+}
+@media(max-width:699px){
+  .sov-kpis-2,.sov-kpis-3{grid-template-columns:minmax(0,1fr)}
+  .sov-kpi-v{white-space:normal}
+}

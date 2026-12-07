@@ -813,7 +813,7 @@
       '<td class="ck-num">' + f2(total.mi) + '</td><td class="ck-num">' + fmtInt(total.warnPending) + '</td>' +
       '<td class="ck-op"><button class="ck-link" data-ck-clear="1">全省</button></td></tr>';
     return '<section class="ck-panel">' + panelHead(ST.year + ' 年各地市核心指标明细',
-      '<button class="ck-btn" onclick="navigateTo(\'analysis-stats\')">统计分析</button>' +
+      '<button class="ck-btn" onclick="navigateTo(\'analysis-stats\')">年龄别统计</button>' +
       '<button class="ck-btn" onclick="ckExport()">导出大屏数据</button>') +
       '<div class="ck-tblwrap"><table class="ck-tbl"><thead><tr>' +
       '<th>地市</th><th class="ck-num">' + DOMAIN[ST.domain].short + (ST.year === CUR_YEAR ? '累计（1–' + CUR_MONTH + '月）' : '（例）') + '</th><th class="ck-num">粗率(年化)</th><th class="ck-num">中标率</th>' +
@@ -873,7 +873,7 @@
       '</div>' +
       '<div class="ck-mfoot"><button class="ck-btn" onclick="navigateTo(\'datamgmt-card\')">查看报告卡</button>' +
       '<button class="ck-btn" onclick="navigateTo(\'warning-records\')">关联预警记录</button>' +
-      '<button class="ck-btn" onclick="navigateTo(\'analysis-stats\')">统计分析报表</button>' +
+      '<button class="ck-btn" onclick="navigateTo(\'analysis-stats\')">年龄别统计报表</button>' +
       '<button class="ck-btn primary" onclick="ckCloseModal()">关闭</button></div>' +
       '</div></div></div>';
     return html;
@@ -1045,7 +1045,7 @@
       ta.value = ST.year + ' 年 ' + (ST.city ? META[ST.city].f : '江西省') + ' 数据看板指标\t' + DOMAIN[ST.domain].label + '\n' + head + '\n' + arr.join('\n') + '\n合计\t' + fmtInt(view(r).cnt) + '\t' + f1(view(r).rate);
       document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
       toast('大屏指标已复制到剪贴板（' + CODES.length + ' 个地市）');
-    } catch (e) { toast('复制失败，请在统计分析页面导出', 'error'); }
+    } catch (e) { toast('复制失败，请在年龄别统计页面导出', 'error'); }
   }
 
   window.ckCity = ckCity;

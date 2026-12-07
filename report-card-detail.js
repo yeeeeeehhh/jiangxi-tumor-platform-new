@@ -10,6 +10,14 @@ detailStyle.textContent='.report-tumor-record{margin-top:18px;border:1px solid #
      弹窗层 z-index 取 99，让 showConfirm 的 100 稳稳压在它上面——「使用此版本」的二次确认要盖在版本弹窗之上。 */
   '.data-table tr.card-version-row{cursor:pointer}.data-table tr.card-version-row:hover{background:#f1f7ff}'+
   '.card-version-modal{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99;display:flex;align-items:center;justify-content:center;padding:20px}.card-version-modal .card-version-box{background:#fff;border-radius:8px;max-width:720px;width:100%;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3);overflow:hidden}.card-version-head{display:flex;align-items:center;gap:8px;padding:16px 20px;border-bottom:1px solid var(--border)}.card-version-head h3{font-size:16px;font-weight:600;color:var(--primary)}.card-version-close{margin-left:auto;width:30px;height:30px;border:0;border-radius:4px;background:transparent;color:#64748b;cursor:pointer;font-size:16px}.card-version-close:hover{background:#f1f5f9;color:var(--danger)}.card-version-body{padding:16px 20px;overflow-y:auto;flex:1}.card-version-meta{display:flex;flex-direction:column;gap:6px;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:14px;font-size:13px;line-height:1.6;color:#64748b}.card-version-meta span{color:#334155}.card-version-group{margin-bottom:14px}.card-version-group:last-child{margin-bottom:0}.card-version-group-title{font-size:13px;font-weight:600;color:#17324d;margin-bottom:8px;padding-left:8px;border-left:3px solid var(--primary)}.card-version-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}.card-version-field{display:flex;gap:8px;font-size:13px;line-height:1.6;min-width:0}.card-version-field .k{flex:0 0 92px;color:#8295a7}.card-version-field .v{flex:1 1 auto;min-width:0;color:#17324d;font-weight:600;word-break:break-all}.card-version-field .v.empty{color:#b0bcc9;font-weight:400}.card-version-changed{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:3px;background:#fff4e5;color:#b54708;font-size:11px;font-weight:600;margin-left:6px}.card-version-prev{display:block;font-size:12px;font-weight:400;color:#98a2b3;margin-top:2px}.card-version-foot{display:flex;gap:10px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--border);background:#f8fafc}'+
+  /* 修订记录筛选条：原因 + 时间区间 + 重置 + 导出，与患者档案的 .archive-toolbar 同一套观感 */
+  '.card-revision-toolbar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;background:#f7fafb;border:1px solid #e0e8ed;border-radius:5px}'+
+  '.card-revision-toolbar .crf-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#66809b}'+
+  '.card-revision-toolbar select,.card-revision-toolbar input[type=date]{height:30px;border:1px solid #b9cbd5;border-radius:4px;padding:0 8px;font:inherit;font-size:13px;color:#253b53;background:#fff}'+
+  '.card-revision-toolbar select:focus,.card-revision-toolbar input[type=date]:focus{outline:2px solid #b9e0e2;border-color:#168a94}'+
+  '.card-revision-toolbar .crf-spacer{flex:1 1 auto}'+
+  '.card-revision-toolbar .crf-count{font-size:12px;color:#66809b;padding-bottom:7px}'+
+  '.card-revision-toolbar .crf-actions{display:flex;gap:8px;align-items:center;padding-bottom:0}'+
   '@media(max-width:760px){.report-tumor-record-head{display:block}.report-tumor-record-head .badge{display:inline-flex;margin-top:8px}.card-source-item{flex-direction:column;align-items:flex-start}.card-version-fields{grid-template-columns:minmax(0,1fr)}.card-version-field .k{flex:0 0 78px}}';
 document.head.appendChild(detailStyle);
 
@@ -204,6 +212,99 @@ function revisionRow(item,card){
    ' onclick="openCardVersionModal(\''+cardDetailEscape(card.id)+'\','+item.ver+')">'+
    '<td class="code">V'+cardDetailEscape(item.ver)+'</td><td class="code">'+cardDetailEscape(item.time)+'</td><td class="txt">'+cardDetailEscape(item.by)+'</td><td class="txt">'+cardDetailEscape(item.reason)+'</td><td class="ops">'+ops+'</td></tr>';
 }
+/* ---------- 修订记录筛选 / 导出 ----------
+   筛选只作用于「表格展示与导出」，不动 getCardRevisions 的结果：
+   版本号序列、当前版本判定、版本弹窗、回退逻辑仍按完整修订链走，避免筛掉的行影响版本语义。
+   原因筛选取「冒号前的类别」——保存时写入的格式是「类别：说明」，种子数据同格式，
+   这样「病理报告回补：补充病理类型与分级」归到「病理报告回补」一类，而不是每句说明一个选项。 */
+var cardRevisionFilter={reason:'',from:'',to:''};
+function cardRevisionCategory(reason){
+ var text=String(reason==null?'':reason);
+ var idx=text.search(/[：:]/);
+ var head=(idx>-1?text.slice(0,idx):text).trim();
+ return head||'其他';
+}
+function cardRevisionDay(item){return String(item&&item.time?item.time:'').slice(0,10)}
+function cardRevisionMatch(item){
+ var f=cardRevisionFilter;
+ if(f.reason&&cardRevisionCategory(item.reason)!==f.reason)return false;
+ var day=cardRevisionDay(item);
+ /* 时间筛选按日期比较：YYYY-MM-DD 直接字典序比较即可，含当天的记录两端都算在内 */
+ if(f.from&&day&&day<f.from)return false;
+ if(f.to&&day&&day>f.to)return false;
+ return true;
+}
+function cardRevisionToolbar(card,all,shown){
+ var f=cardRevisionFilter;
+ var cats=[];
+ all.forEach(function(item){var c=cardRevisionCategory(item.reason);if(cats.indexOf(c)<0)cats.push(c)});
+ var opts='<option value="">全部原因</option>'+cats.map(function(c){
+   return '<option value="'+cardDetailEscape(c)+'"'+(f.reason===c?' selected':'')+'>'+cardDetailEscape(c)+'</option>';
+ }).join('');
+ return '<div class="card-revision-toolbar">'+
+  '<label class="crf-field"><span>修改原因</span><select id="crfReason" onchange="cardRevisionFilterChange(\''+cardDetailEscape(card.id)+'\')">'+opts+'</select></label>'+
+  '<label class="crf-field"><span>开始时间</span><input type="date" id="crfFrom" value="'+cardDetailEscape(f.from)+'" onchange="cardRevisionFilterChange(\''+cardDetailEscape(card.id)+'\')"></label>'+
+  '<label class="crf-field"><span>结束时间</span><input type="date" id="crfTo" value="'+cardDetailEscape(f.to)+'" onchange="cardRevisionFilterChange(\''+cardDetailEscape(card.id)+'\')"></label>'+
+  '<div class="crf-spacer"></div>'+
+  '<div class="crf-count">共 '+all.length+' 次'+(shown.length!==all.length?'，筛选出 '+shown.length+' 条':'')+'</div>'+
+  '<div class="crf-actions">'+
+   '<button class="btn btn-ghost btn-sm" onclick="cardRevisionFilterReset(\''+cardDetailEscape(card.id)+'\')">重置</button>'+
+   '<button class="btn btn-outline btn-sm" onclick="exportCardRevisions(\''+cardDetailEscape(card.id)+'\')">导出</button>'+
+  '</div></div>';
+}
+function revisionSectionHtml(card){
+ var all=getCardRevisions(card);
+ var shown=all.filter(cardRevisionMatch);
+ return '<section class="card-detail-section" id="report-card-revision"><div class="card-detail-section-title">修订记录'+
+  (all.length?'<span style="font-weight:400;font-size:12px;color:#66809b;margin-left:8px">共 '+all.length+' 次</span>':'')+
+  '</div>'+cardRevisionToolbar(card,all,shown)+
+  '<div class="table-wrap"><table class="data-table" style="min-width:560px"><thead><tr><th class="code">版本</th><th class="code">修改时间</th><th class="txt">修改人</th><th class="txt">修改原因</th><th class="ops">操作</th></tr></thead><tbody>'+
+  (shown.length?shown.map(function(item){return revisionRow(item,card)}).join(''):'<tr><td colspan="5" style="text-align:center;color:#98a2b3">'+(all.length?'当前筛选条件下没有修订记录':'暂无修订记录')+'</td></tr>')+
+  '</tbody></table></div></section>';
+}
+function refreshCardRevisionSection(cardId){
+ var card=(window.reportCardListData||[]).find(function(item){return item.id===cardId});
+ var sec=document.getElementById('report-card-revision');
+ if(!card||!sec||!sec.parentNode)return;
+ /* 用临时容器换节点：直接写 outerHTML 在部分环境下会留下旧节点，导致表格重复 */
+ var holder=document.createElement('div');
+ holder.innerHTML=revisionSectionHtml(card);
+ var next=holder.firstElementChild;
+ if(next)sec.parentNode.replaceChild(next,sec);
+}
+window.cardRevisionFilterChange=function(cardId){
+ var read=function(id){var el=document.getElementById(id);return el&&el.value?el.value:''};
+ cardRevisionFilter.reason=read('crfReason');
+ cardRevisionFilter.from=read('crfFrom');
+ cardRevisionFilter.to=read('crfTo');
+ refreshCardRevisionSection(cardId);
+};
+window.cardRevisionFilterReset=function(cardId){
+ cardRevisionFilter={reason:'',from:'',to:''};
+ refreshCardRevisionSection(cardId);
+};
+/* 导出当前筛选结果：CSV + BOM，Excel 直接双击可读；字段含逗号/引号/换行也能正确转义 */
+window.exportCardRevisions=function(cardId){
+ var card=(window.reportCardListData||[]).find(function(item){return item.id===cardId});
+ if(!card){toast('未找到该报告卡','error');return}
+ var all=getCardRevisions(card);
+ var rows=all.filter(cardRevisionMatch);
+ if(!rows.length){toast('当前筛选条件下没有可导出的修订记录','warning');return}
+ var cur=getCardCurrentVersion(card);
+ var table=[['版本','修改时间','修改人','修改原因','当前版本']];
+ rows.forEach(function(item){table.push(['V'+item.ver,item.time,item.by,item.reason,item.ver===cur?'是':'否'])});
+ var csv='\ufeff'+table.map(function(row){
+  return row.map(function(cell){return '"'+String(cell==null?'':cell).replace(/"/g,'""')+'"'}).join(',');
+ }).join('\r\n');
+ var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+ var url=URL.createObjectURL(blob);
+ var link=document.createElement('a');
+ link.href=url;
+ link.download='报告卡修订记录_'+card.id+'_'+new Date().toISOString().slice(0,10)+'.csv';
+ document.body.appendChild(link);link.click();link.remove();
+ setTimeout(function(){URL.revokeObjectURL(url)},0);
+ toast('已导出 '+rows.length+' 条修订记录');
+};
 function cardTypeOf(card){return (card.cardType||'').replace(/<[^>]+>/g,'').trim()||'-'}
 function subsite(card){if(card.site==='肺')return '上叶';if(card.site==='胃')return '胃窦';if(card.site==='肝')return '右叶';if(card.site==='乳房')return '左乳';return '-'}
 function tumorFields(card){var diagnosis=(card.site||'-')+'恶性肿瘤（'+(card.icd10||'-')+'）';var topo=card.topoCode||(card.site==='肺'?'C34.9':card.site==='胃'?'C16.9':card.site==='肝'?'C22.0':card.site==='乳房'||card.site==='乳腺'?'C50.9':card.icd10||'-');var morphMap={'鳞状细胞癌':'8070/3','腺癌':'8140/3','小细胞癌':'8041/3','浸润性导管癌':'8500/3','导管癌':'8500/3'};var morph=card.morphCode||morphMap[card.pathology]||'8000/3';return [['发病部位（大类）',card.site],['亚部位',subsite(card)],['病理类型',card.pathology],['肿瘤解剖学部位代码 (ICD-O-3)',topo],['肿瘤形态学代码 (ICD-O-3)',morph],['行为','/3 恶性'],['分级','II级'],['诊断依据','病理学诊断'],['临床分期','IIb期'],['TNM-T','T2'],['TNM-N','N0'],['TNM-M','M0'],['确诊日期',card.diagnosisDate],['自动 ICD10',card.icd10],['ICD10 编码',card.icd10],['治疗信息','手术 + 化疗'],['诊断结果',diagnosis],['详细诊断结果',(card.site||'-')+'部 '+(card.pathology||'-')+'，分级 II 级'],['单位区划',card.region],['诊断单位',card.reportUnit],['门诊号',card.outpatientNo],['住院号',card.inpatientNo],['报告日期',card.reportDate],['报告医师',card.doctor]]}
@@ -223,6 +324,8 @@ window.openCardDetailDialogById=function(id){  var card=(window.reportCardListDa
 };
 
 window.cardListDetail=function(id){
+  /* 每次进详情页重置筛选：筛选条件是页面态，跨卡沿用会让新卡一进来就"看不到记录" */
+  cardRevisionFilter={reason:'',from:'',to:''};
   var cards=window.reportCardListData||[];
   var current=cards.find(function(card){return card.id===id});
   if(!current){toast('未找到该报告卡','error');return}
@@ -251,7 +354,7 @@ window.cardListDetail=function(id){
   var tumor='<section class="card-detail-section" id="report-card-tumor"><div class="card-detail-section-title">肿瘤报告信息</div>'+tumorRecord(shown)+'</section>';
   var followSection='<section class="card-detail-section" id="report-card-follow"><div class="card-detail-section-title">随访信息</div><div class="tumor-form-grid">'+followFields.map(function(f){return cardDetailField(f[0],f[1])}).join('')+'</div></section>';
   var revisions=getCardRevisions(display);
-  var revisionSection='<section class="card-detail-section" id="report-card-revision"><div class="card-detail-section-title">修订记录'+(revisions.length?'<span style="font-weight:400;font-size:12px;color:#66809b;margin-left:8px">共 '+revisions.length+' 次</span>':'')+'</div><div class="table-wrap"><table class="data-table" style="min-width:560px"><thead><tr><th class="code">版本</th><th class="code">修改时间</th><th class="txt">修改人</th><th class="txt">修改原因</th><th class="ops">操作</th></tr></thead><tbody>'+(revisions.length?revisions.map(function(item){return revisionRow(item,display)}).join(''):'<tr><td colspan="5" style="text-align:center;color:#98a2b3">暂无修订记录</td></tr>')+'</tbody></table></div></section>';
+  var revisionSection=revisionSectionHtml(display);
   var nav='<nav class="card-detail-nav" aria-label="报告卡详情导航">'+cardDetailNavItem('report-card-basic','基本信息')+cardDetailNavItem('report-card-tumor','肿瘤报告信息')+cardDetailNavItem('report-card-follow','随访信息')+cardDetailNavItem('report-card-source','关联上报数据',sources.length||'')+cardDetailNavItem('report-card-revision','修订记录',revisions.length||'')+'</nav>';
   /* 摘要条承担原顶部标题的身份信息：姓名 + 编号 + 报告日期，报卡类型以状态徽章呈现。
      报卡类型不再在「基本信息」里重复出现，避免同一值在一屏内出现三次。 */
@@ -266,6 +369,7 @@ window.cardListDetail=function(id){
 window.useCardVersion=useCardVersion;
 window.openCardVersionModal=openCardVersionModal;
 window.closeCardVersionModal=closeCardVersionModal;
+window.cardRevisionCategory=cardRevisionCategory;
 /* 只读访问器：供外部（校验脚本 / 其它模块）查某卡的完整修订链，不暴露内部 store */
 window.getCardRevisions=function(cardId){
  var card=(window.reportCardListData||[]).find(function(item){return item.id===cardId});

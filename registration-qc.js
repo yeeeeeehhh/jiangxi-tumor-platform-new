@@ -6,7 +6,7 @@
  *   · 页面结构 1:1 复刻 death-consistency-log.js（一致性核验日志），仅替换业务字段：
  *     deaths→cases / logs→records / 核验ID→审核ID / 报告卡号→病例ID /
  *     死亡ID→报告机构 / 关联发病ID→诊断 / ICD-10 / 末次随访时间→发病日期 /
- *     逻辑矛盾类型→问题类型 / 需人工干预→审核轮次 / 处理状态→处理状态 /
+ *     逻辑矛盾类型→问题类型 / 需人工干预→处理状态 / 处理状态→处理状态 /
  *     操作人→审核人 / 处理时间→审核时间 / 处理原因→审核意见
  *   · 单页 3 视图（共享筛选/选中/下钻上下文，避免跨页重新查找）：
  *       work     审核流程工作台   —— 清单、审核弹窗、报告、清单导出
@@ -39,7 +39,7 @@
  *   F10 设置审核记录权限          config ▸ 访问权限（沿用既有角色，不新增权限体系）
  *   F11 提供审核记录API接口       config ▸ API 接口（只读查询契约，原型无真实网关）
  *   F12 生成问题处理报告          弹窗内生成单病例 A4 报告（审核人/时间/原因等）
- *   F13 建立审核规则字典          config ▸ 字典（问题类型 / 处理状态 / 审核规则）
+ *   F13 建立审核规则字典          config ▸ 字典（问题类型 / 处理状态）
  *
  * 边界与假设（如实标注，不宣称生产闭环）：
  *   · 全量数据为固定种子模拟数据，localStorage 持久化；未对接病例、发病记录、
@@ -49,7 +49,7 @@
  *   · 「审核意见」为 F12 报告所需但 F01 未明确的字段（假设）。
  *   · 日志写入与病例关联是自动行为；「模拟上游登记」仅为原型演示入口，不是业务按钮。
  *   · 审核事实字段只读（审核ID / 报告机构 / 诊断 / ICD-10 / 发病日期 / 审核结论 /
- *     问题类型 / 是否审核轮次），由上游登记结果写入，页面不提供修改入口。
+ *     问题类型），由上游登记结果写入，页面不提供修改入口。
  *   · 处理结果字段可人工维护（F08）：处理状态 / 审核人 / 审核时间 / 审核意见在「处理」弹窗
  *     「更新处理状态」中变更，需 update 权限；每次变更追加一条处理记录，历史留痕不覆盖。
  * ========================================================================== */
@@ -266,28 +266,21 @@
         }
       ],
       statuses: [
-        { code: 'HS01', name: '待审核', desc: '已记录问题，尚未有人受理' },
-        { code: 'HS02', name: '已驳回', desc: '审核未通过，需修正后重新上报' },
-        { code: 'HS03', name: '已通过', desc: '审核通过，问题已确认消除' }
-      ],
-      rounds: [
-        { code: 'VR01', name: '初审轮', desc: '第一轮初审' },
-        { code: 'VR02', name: '复审轮', desc: '第二轮复审' },
-        { code: 'VR03', name: '终审轮', desc: '第三轮终审' }
-      ],
-      /* F14：审核人角色字典（F04 按角色筛选的取值来源） */
-      auditorRoles: [
-        { code: 'AR01', name: '初审员', desc: '负责初审' },
-        { code: 'AR02', name: '复审员', desc: '负责复审' },
-        { code: 'AR03', name: '终审员', desc: '负责终审' }
+        { code: 'HS01', name: '待定', desc: '已记录问题，尚未有人受理' },
+        { code: 'HS02', name: '驳回', desc: '审核未通过，需修正后重新上报' },
+        { code: 'HS03', name: '通过', desc: '审核通过，问题已确认消除' }
       ]
+      /* 原「审核轮次」（初审轮/复审轮/终审轮）与「审核人角色」（初审员/复审员/终审员）
+         已于 2026-12-02 删除：本模块审核为单级审核，不再有多级轮次与角色分级。 */
     };
   }
   function seedPerms() {
+    /* 角色名里的「复审员 / 初审员」已于 2026-12-02 随多级审核概念一起删除，
+       改为按数据范围命名：省级审核员 / 市级审核员。 */
     return [
       { role: '系统管理员', view: true, export: true, update: true, resolve: true, config: true, scope: '全部' },
-      { role: '省级复审员', view: true, export: true, update: true, resolve: true, config: false, scope: '全部' },
-      { role: '市级初审员', view: true, export: true, update: true, resolve: false, config: false, scope: '本机构' },
+      { role: '省级审核员', view: true, export: true, update: true, resolve: true, config: false, scope: '全部' },
+      { role: '市级审核员', view: true, export: true, update: true, resolve: false, config: false, scope: '本机构' },
       { role: '医院质控员', view: true, export: false, update: false, resolve: false, config: false, scope: '本人' },
       { role: '个人审核员', view: true, export: false, update: false, resolve: false, config: false, scope: '本人' }
     ];
@@ -334,37 +327,35 @@
     var seedTypes = seedDict().problemTypes;
     cases.forEach(function (d, ci) {
       var hit = seedTypes.filter(function (t) { return evalRule(t, d); });
-      /* 错卡的审核轮次（下标确定性分配，刷新不乱跳）：
-         ci%3==0 的卡两轮：首轮已驳回（退回修正）→ 末轮待审核（修正后重报，等复审）；
-         其余一张待审核（未受理）、一张已通过（修正后复审通过，错卡流程的合法终态）。 */
-      var rounds = (ci % 3 === 0) ? 2 : 1;
-      for (var k = 0; k < rounds; k++) {
-        var ct = hit.length ? hit[Math.min(k, hit.length - 1)].name : '编码错误';
-        var sc;
-        if (ct === '日期逻辑异常') sc = '发病日期（' + d.incidenceDate + '）晚于报告日期（' + d.reportDate + '）';
-        else sc = '诊断 ' + d.diagnosis + '，ICD-10 编码 ' + d.icd10 + '，需核实';
-        var hs;
-        if (rounds === 2) hs = (k === 0 ? '已驳回' : '待审核');
-        else hs = (ci === 1 ? '已通过' : '待审核');
-        var handled = hs !== '待审核';
-        seq++;
-        records.push({
-          auditId: 'AUD-2026-' + pad(seq, 5),
-          caseId: d.caseId,                 /* F09：写入时自动关联病例主记录 */
-          icd10: d.icd10,
-          incidenceDate: d.incidenceDate,
-          diagnosis: sc,
-          problemType: ct,
-          roundCode: k === 0 ? '初审轮' : '复审轮',
-          role: k === 0 ? '初审员' : '复审员',
-          status: hs,
-          auditor: handled ? pick(r, AUDITORS) : '—',
-          auditTime: handled ? stampOf(new Date(new Date().getTime() - Math.floor(r() * 20) * 86400000)) : '',
-          opinion: handled ? pick(r, REASONS) : '',
-          durationH: handled ? Math.round((1 + r() * 72) * 10) / 10 : 0,
-          history: []
-        });
-      }
+      /* 单级审核（2026-12-02 删除多级轮次后）：每张错卡一条审核记录。
+         状态按卡片下标确定性分配，刷新不乱跳：
+           ci==1 → 通过（修正后审核通过，错卡流程的合法终态）；
+           ci%3==0 → 驳回（退回修正）；
+           其余 → 待定（未受理）。 */
+      var ct = hit.length ? hit[0].name : '编码错误';
+      var sc;
+      if (ct === '日期逻辑异常') sc = '发病日期（' + d.incidenceDate + '）晚于报告日期（' + d.reportDate + '）';
+      else sc = '诊断 ' + d.diagnosis + '，ICD-10 编码 ' + d.icd10 + '，需核实';
+      var hs = (ci === 1 ? '通过' : (ci % 3 === 0 ? '驳回' : '待定'));
+      var handled = hs !== '待定';
+      /* 处理人（整改责任人）只在「驳回」时挂上——通过 / 待定 没有整改动作 */
+      var HANDLERS = ['王建国', '李静', '陈志强', '张明'];
+      seq++;
+      records.push({
+        auditId: 'AUD-2026-' + pad(seq, 5),
+        caseId: d.caseId,                 /* F09：写入时自动关联病例主记录 */
+        icd10: d.icd10,
+        incidenceDate: d.incidenceDate,
+        diagnosis: sc,
+        problemType: ct,
+        status: hs,
+        handler: hs === '驳回' ? pick(r, HANDLERS) : '',
+        auditor: handled ? pick(r, AUDITORS) : '—',
+        auditTime: handled ? stampOf(new Date(new Date().getTime() - Math.floor(r() * 20) * 86400000)) : '',
+        opinion: handled ? pick(r, REASONS) : '',
+        durationH: handled ? Math.round((1 + r() * 72) * 10) / 10 : 0,
+        history: []
+      });
     });
     return { cases: cases, records: records, dict: seedDict(), perms: seedPerms() };
   }
@@ -374,11 +365,11 @@
       if (raw) {
         var d = JSON.parse(raw);
         if (d && d.cases && d.cases.length && d.records && d.dict && d.perms) {
-          /* 字典键名迁移：旧库可能用 conflictTypes/handleStatuses/rules，统一为新键名 */
+          /* 字典键名迁移：旧库可能用 conflictTypes/handleStatuses，统一为新键名 */
           if (!d.dict.problemTypes) { d.dict.problemTypes = d.dict.conflictTypes || seedDict().problemTypes; delete d.dict.conflictTypes; }
           if (!d.dict.statuses) { d.dict.statuses = d.dict.handleStatuses || seedDict().statuses; delete d.dict.handleStatuses; }
-          if (!d.dict.rounds) { d.dict.rounds = d.dict.rules || seedDict().rounds; delete d.dict.rules; }
-          if (!d.dict.auditorRoles) d.dict.auditorRoles = seedDict().auditorRoles;
+          /* 2026-12-02：删除「审核轮次」「审核人角色」两组字典（含旧键名 rules/auditorRoles） */
+          delete d.dict.rounds; delete d.dict.rules; delete d.dict.auditorRoles;
           /* 问题类型迁移：旧库可能没有判定条件，按名称补回内置条件 */
           if (d.dict.problemTypes) {
             var seedTypes = seedDict().problemTypes;
@@ -390,12 +381,22 @@
               else { t.join = 'and'; t.conditions = []; }
             });
           }
-          /* 处理状态迁移：旧库可能是四态（含待解决），统一为三态（待审核/已驳回/已通过） */
+          /* 处理状态改名迁移（2026-12-04）：旧库里的 待审核 / 已驳回 / 已通过
+             统一换成 待定 / 驳回 / 通过（记录、字典、历史三处都要改，否则筛选与徽标对不上）。 */
+          var RENAME = { '待审核': '待定', '已驳回': '驳回', '已通过': '通过' };
+          (d.records || []).forEach(function (l) {
+            if (RENAME[l.status]) l.status = RENAME[l.status];
+            (l.history || []).forEach(function (h) { if (RENAME[h.status]) h.status = RENAME[h.status]; });
+          });
+          if (d.dict && d.dict.statuses) {
+            d.dict.statuses.forEach(function (x) { if (RENAME[x.name]) x.name = RENAME[x.name]; });
+          }
+          /* 处理状态迁移：旧库可能是四态（含待解决），统一为三态（待定/驳回/通过） */
           if (d.dict.statuses) {
-            var known3 = { '待审核': 1, '已驳回': 1, '已通过': 1 };
+            var known3 = { '待定': 1, '驳回': 1, '通过': 1 };
             var isStd4 = d.dict.statuses.length && d.dict.statuses.every(function (x) { return known3[x.name]; });
             if (!isStd4) {
-              var order3 = { '待审核': 0, '已驳回': 1, '已通过': 2 };
+              var order3 = { '待定': 0, '驳回': 1, '通过': 2 };
               d.dict.statuses.sort(function (a, b) {
                 var ia = order3.hasOwnProperty(a.name) ? order3[a.name] : 9;
                 var ib = order3.hasOwnProperty(b.name) ? order3[b.name] : 9;
@@ -415,9 +416,11 @@
           });
           d.records.forEach(function (l) {
             if (!l.history) l.history = [];
-            /* 旧库补齐：审核人角色（F04 筛选）、审核耗时（F07 统计） */
-            if (!l.role) l.role = /复审/.test(l.roundCode || '') ? '复审员' : (/终审/.test(l.roundCode || '') ? '终审员' : '初审员');
-            if (l.durationH === undefined) l.durationH = l.status === '待审核' ? 0 : Math.round((1 + Math.random() * 72) * 10) / 10;
+            /* 2026-12-02：删除「审核轮次 / 审核人角色」——记录上的旧字段一并清掉 */
+            delete l.roundCode; delete l.role;
+            /* 2026-12-03：处理人只在「驳回」时保留，其余状态清掉 */
+            if (l.status !== '驳回') l.handler = '';
+            if (l.durationH === undefined) l.durationH = l.status === '待定' ? 0 : Math.round((1 + Math.random() * 72) * 10) / 10;
           });
           /* 错卡池保险：剔除不在 QC_POOL 错卡集合内的病例及其审核记录
              （v6 换库后正常不会命中；防的是将来 QC_POOL 变化时出现半新半旧的库） */
@@ -449,8 +452,28 @@
     } catch (e) { /* 损坏则重建 */ }
     return buildSeed();
   }
+  /* 写入审核记录库。之前超限时静默失败（catch 里什么都不做），调用方以为写成功了，
+     结果「内存里有、磁盘上没有」——刷新后数据回退，工单反复补记录直到把配额撑爆。
+     现在改成：超限时先裁剪旧的审核历史再写，仍失败则明确暴露失败，让调用方知道。 */
   function save() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); } catch (e) { /* 超限降级为内存态 */ }
+    var raw;
+    try { raw = JSON.stringify(DB); } catch (e) { return false; }
+    try { localStorage.setItem(LS_KEY, raw); return true; }
+    catch (e) {
+      /* 配额不足：裁剪审核历史的冗余（history 只留最近 3 条；records 超过 200 条裁最早的），
+         再写一次。这是本模块自己能安全丢的数据：历史明细与超量旧记录。 */
+      try {
+        DB.records.forEach(function (l) {
+          if (l.history && l.history.length > 3) l.history = l.history.slice(-3);
+        });
+        if (DB.records.length > 200) DB.records = DB.records.slice(-200);
+        localStorage.setItem(LS_KEY, JSON.stringify(DB));
+        return true;
+      } catch (e2) {
+        try { console.warn('[rqc] 审核记录库写入失败（本地存储空间不足）', e2); } catch (e3) {}
+        return false;
+      }
+    }
   }
   var DB = loadDb();
 
@@ -459,13 +482,13 @@
     section: 'records',           /* 分区：records | analysis | config | api */
     page: 1,
     role: '系统管理员',            /* 模拟权限视角：切换后权限即时生效 */
-    dictGroup: 'problemTypes',  /* 字典分组：problemTypes | statuses | rounds */
+    dictGroup: 'problemTypes',  /* 字典分组：problemTypes | statuses */
     exportScope: 'current',      /* 清单导出范围：current | all */
     /* 全页唯一一份筛选条件：清单与统计共用，保证「看到的」与「导出的」一致。
        键名与清单列一一对应（2026-11-27 对齐）：审核ID/病例ID/患者/机构/诊断 → caseId 关键词，
        发病日期 → year，问题类型 → problemType，处理状态 → status，
-       审核人角色 → auditorRole，审核人 → auditor，审核时间 → auditStart/auditEnd。 */
-    filters: { caseId: '', problemType: '', status: '', org: '', region: '', cancer: '', year: '', auditorRole: '', auditor: '',
+       审核人 → auditor，审核时间 → auditStart/auditEnd。 */
+    filters: { caseId: '', problemType: '', status: '', org: '', region: '', cancer: '', year: '', auditor: '',
       auditStatus: '', range: '全部', auditStart: '', auditEnd: '' },
     /* 统计表里被收起的地区（默认全部展开） */
     dim: 'org',                  /* F07 统计维度：org | auditor | caseId */
@@ -478,14 +501,13 @@
     { id: 'records', label: '审核记录' }
   ];
   var PER = 10;
-  /* 字典分组（2026-11-27 恢复）：审核状态、问题类型、审核轮次、审核人角色四组，
-     与「死亡—发病一致性核验日志」的字典页同构——同一套 CRUD、同一套字段（编码/名称/说明）。
-     问题类型额外带判定条件（conditions），由规则引擎求值，审核时自动判定问题类型。 */
+  /* 字典分组（2026-12-02 精简）：审核状态、问题类型两组。
+     原有的「审核人角色」（初审员/复审员/终审员）与「审核轮次」（初审轮/复审轮/终审轮）
+     已整体删除——本模块的审核是单级审核，由「发起人 → 处理人 → 复核人」三角色在工单里流转，
+     不再有初审/复审/终审的多级轮次概念。 */
   var DICT_GROUPS = [
-    { key: 'statuses', label: '处理状态', hint: '待审核 / 已驳回 / 已通过，审核结论的取值来源', code: 'HS' },
-    { key: 'problemTypes', label: '问题类型', hint: '上游规则判定的问题分类，带判定条件', code: 'PT' },
-    { key: 'auditorRoles', label: '审核人角色', hint: '初审员 / 复审员 / 终审员，筛选与轮次的取值来源', code: 'AR' },
-    { key: 'rounds', label: '审核轮次', hint: '初审轮 / 复审轮 / 终审轮', code: 'VR' }
+    { key: 'statuses', label: '处理状态', hint: '待定 / 驳回 / 通过，审核结论的取值来源', code: 'HS' },
+    { key: 'problemTypes', label: '问题类型', hint: '上游规则判定的问题分类，带判定条件', code: 'PT' }
   ];
   /* AUDIT_STATUSES 已随「审核状态」筛选与列一起删除（2026-11-27）：
      该字段（未核对/已核对/需复核）仍留在数据层，供 API/JSON 导出带出，只是界面不再展示。 */
@@ -539,7 +561,6 @@
       var j = joined(l);
       if (f.problemType && l.problemType !== f.problemType) return false;
       if (f.status && l.status !== f.status) return false;
-      if (f.auditorRole && l.role !== f.auditorRole) return false;
       if (f.auditor && l.auditor !== f.auditor) return false;
       if (f.auditStatus && j.auditStatus !== f.auditStatus) return false;
       if (f.range && f.range !== '全部' && !since) return false;  /* 未知区间值视同全部 */
@@ -553,9 +574,8 @@
       if (f.cancer && j.cancer !== f.cancer) return false;
       if (f.year && String(j.incidenceDate || '').slice(0, 4) !== f.year) return false;
       if (kw) {
-        /* 关键词匹配范围（2026-11-27 二改）：加入「审核人」与「审核人角色」，
-           这样角色不需要单独下拉——在搜索框里打「初审员」「复审员」即可 */
-        var hay = [l.caseId, l.auditId, j.name, j.org, l.icd10, j.diagnosis, l.auditor, l.role];
+        /* 关键词匹配范围：审核ID / 病例ID / 患者 / 机构 / 诊断·ICD-10 / 审核人 / 审核意见 */
+        var hay = [l.caseId, l.auditId, j.name, j.org, l.icd10, j.diagnosis, l.auditor, l.opinion];
         var hit = false;
         for (var i = 0; i < hay.length; i++) {
           if (String(hay[i] == null ? '' : hay[i]).toLowerCase().indexOf(kw) >= 0) { hit = true; break; }
@@ -565,7 +585,7 @@
       return true;
     });
   }
-  /* 清单排序（2026-11-27）：按审核时间倒序，无审核时间（待审核）的记录排末尾。
+  /* 清单排序（2026-11-27）：按审核时间倒序，无审核时间（待定）的记录排末尾。
      需求文档「审核记录 · 需求文档.md」第 4 节明确要求该排序。 */
   function filteredList() {
     return applyFilters(DB.records).slice().sort(function (a, b) {
@@ -602,7 +622,6 @@
       f.problemType ? '问题类型=' + f.problemType : '',
       f.status ? '处理状态=' + f.status : '',
       f.auditor ? '审核人=' + f.auditor : '',
-      f.auditorRole ? '审核人角色=' + f.auditorRole : '',
       f.auditStatus ? '审核状态=' + f.auditStatus : '',
       (f.auditStart || f.auditEnd)
         ? '审核时间=' + ((f.auditStart || '不限') + ' ~ ' + (f.auditEnd || '不限')) : ''
@@ -725,6 +744,16 @@
     '#pageContainer .rqc-kv .k{flex:0 0 88px;color:var(--muted);font-size:12px;line-height:1.75}',
     '#pageContainer .rqc-kv .v{color:var(--color-text-title);font-weight:500;line-height:1.75;word-break:break-all}',
     '#pageContainer .rqc-kv .wide{grid-column:1/-1}',
+    '#pageContainer .rqc-quote{padding:10px 12px;background:#f8fafc;border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:4px;font-size:13px;line-height:1.75;color:var(--color-text-title);white-space:pre-wrap;word-break:break-word}',
+    /* 审核记录详情弹窗挂在 body 上，不在 #pageContainer 内，需另给一份无前缀样式 */
+    '.cd-overlay .rqc-kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 18px;font-size:13px}',
+    '.cd-overlay .rqc-kv>div{display:flex;gap:8px;min-width:0}',
+    '.cd-overlay .rqc-kv .k{flex:0 0 88px;color:var(--muted);font-size:12px;line-height:1.75}',
+    '.cd-overlay .rqc-kv .v{color:var(--color-text-title);font-weight:500;line-height:1.75;word-break:break-all}',
+    '.cd-overlay .rqc-quote{padding:10px 12px;background:#fff;border:1px solid var(--border);border-left:3px solid var(--primary);border-radius:4px;font-size:13px;line-height:1.75;color:var(--color-text-title);white-space:pre-wrap;word-break:break-word}',
+    '.cd-overlay .rqc-sec{border:1px solid var(--border);border-radius:6px;overflow:hidden;background:#fff}',
+    '.cd-overlay .rqc-sec-hd{padding:8px 12px;background:#f8fafc;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:600;color:var(--color-text-title);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}',
+    '.cd-overlay .rqc-sec-bd{padding:12px}',
     '#pageContainer .rqc-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding:10px 12px;background:#fbfcfe}',
     '#pageContainer .rqc-acts .hint{font-size:11.5px;color:var(--muted)}',
     '#pageContainer .rqc-empty{padding:44px 18px;text-align:center;color:var(--muted);font-size:13px;line-height:2;background:#fff;border:1px solid var(--border);border-radius:var(--radius-md)}',
@@ -788,7 +817,7 @@
     return '<span class="badge badge-' + t + '">' + E(text) + '</span>';
   }
   function statusBadge(s) {
-    var map = { '待审核': 'orange', '已驳回': 'danger', '已通过': 'success' };
+    var map = { '待定': 'orange', '驳回': 'danger', '通过': 'success' };
     return badge(s, map[s] || 'neutral');
   }
   function typeBadge(s) {
@@ -870,7 +899,7 @@
       '<div class="form-group f-plain rqc-f-search">' +
         '<input class="rqc-search-kw" data-rqc-filter="caseId" value="' + E(f.caseId) + '" ' +
           'placeholder="审核ID / 病例ID / 患者 / 机构 / ICD-10 / 审核人 / 角色" ' +
-          'title="模糊匹配：审核ID、患者标识、病例ID、报告机构、诊断 / ICD-10、审核人、审核人角色（如「初审员」）">' +
+          'title="模糊匹配：审核ID、患者标识、病例ID、报告机构、诊断 / ICD-10、审核人、审核意见">' +
       '</div>' +
       /* ② 其余筛选项（与对账页同宽同序）：问题类型 / 处理状态 / 时间起止 */
       sel('problemType', '问题类型', dictNames('problemTypes'), '全部类型') +
@@ -906,7 +935,6 @@
     if (f.problemType) add('problemType', '问题类型', f.problemType);
     if (f.status) add('status', '处理状态', f.status);
     if (f.auditor) add('auditor', '审核人', f.auditor);
-    if (f.auditorRole) add('auditorRole', '审核人角色', f.auditorRole);
     if (f.auditStatus) add('auditStatus', '审核状态', f.auditStatus);
     if (f.auditStart || f.auditEnd) add('auditTime', '审核时间', (f.auditStart || '不限') + ' ~ ' + (f.auditEnd || '不限'));
     return out;
@@ -942,19 +970,24 @@
         /* 上报日期（2026-11-27 由「发病日期」改为「上报日期」）：取报告卡上报日期，
            发病/确诊日期不进清单，审核弹窗的报错框里仍然能看到 */
         '<td class="mono">' + E(l.reportDate || '—') + '</td>' +
-        '<td>' + typeBadge(l.problemType) + '</td>' +
+        /* 问题类型：徽章 + 审核意见摘要（工单派单时的意见，与工单详情同一份文本） */
+        '<td title="' + E(l.opinion || '—') + '">' + typeBadge(l.problemType) +
+          (l.opinion ? '<div class="rqc-sub" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + E(l.opinion) + '</div>' : '') + '</td>' +
+        /* 处理人：只有「驳回」才需要整改，才显示责任人；
+           通过 / 待定 没有整改动作，一律显示「—」（2026-12-03 按用户要求收紧） */
+        '<td>' + (l.status === '驳回' && l.handler ? E(l.handler) : '<span style="color:#98a2b3">—</span>') + '</td>' +
         '<td>' + statusBadge(l.status) + '</td>' +
         /* 审核人：只留姓名（2026-11-27 用户要求去掉角色小字） */
         '<td>' + E(l.auditor || '—') + '</td>' +
         '<td class="mono">' + E(l.auditTime ? l.auditTime.slice(0, 16) : '—') + '</td>' +
-        /* 耗时（F07）：审核耗时小时数，待审核为 0 显示「—」 */
+        /* 耗时（F07）：审核耗时小时数，待定为 0 显示「—」 */
         '<td class="mono">' + (Number(l.durationH) > 0 ? Number(l.durationH).toFixed(1) + ' h' : '—') + '</td>' +
         /* 操作列按钮文案（2026-11-27）：由「审核」改为「审核记录」，
            点开是该病例的审核历史 + 处理状态表单，叫「审核记录」更贴切 */
         '<td class="rqc-col-op" style="white-space:nowrap">' +
           link('审核记录', 'rqc:handle:' + E(l.auditId)) + '</td>' +
       '</tr>';
-    }).join('') : '<tr><td colspan="12"><div class="rqc-empty">当前筛选条件下没有审核记录' +
+    }).join('') : '<tr><td colspan="13"><div class="rqc-empty">当前筛选条件下没有审核记录' +
       (activeChips().length ? '<br>可点筛选条右侧「重置」恢复全部' : '') + '</div></td></tr>';
     var pager = '<div class="rqc-pager">共 <b>' + total + '</b> 条　第 ' + ST.page + '/' + pages + ' 页　' +
       btn('上一页', 'rqc:page:' + Math.max(1, ST.page - 1), 'btn-ghost btn-xs') +
@@ -968,36 +1001,62 @@
       '</span></div><div class="panel-body">' +
       '<div class="table-wrap" style="max-height:396px;overflow:auto"><table class="data-table rqc-tbl" id="rqc-records"><thead><tr>' +
       '<th>审核ID</th><th>患者标识</th><th>病例ID</th><th>报告卡ID</th><th>报告机构</th><th>上报日期</th>' +
-      '<th>问题类型</th><th>处理状态</th><th>审核人</th><th>审核时间</th><th>耗时</th><th class="rqc-col-op" style="width:80px">操作</th>' +
+      '<th>问题类型</th><th>处理人</th><th>处理状态</th><th>审核人</th><th>审核时间</th><th>耗时</th><th class="rqc-col-op" style="width:80px">操作</th>' +
       '</tr></thead><tbody>' + body + '</tbody></table></div>' + pager + '</div></div>';
   }
-  /* 「审核」弹窗：标记处理状态（需 update 权限），写审核人/时间并留痕 */
+  /* 审核记录全量清单弹窗（openRecordsArchive）已删除（2026-12-04 用户要求）：
+     它唯一入口是审核效率分析报告页脚的「审核记录清单」按钮，按钮已删，函数随之移除。
+     审核耗时统计 / 导出表格（CSV）仍由「审核记录」清单头部按钮提供，功能点不受影响。 */
+  /* 「审核记录」详情弹窗（2026-12-03 改为纯只读）：
+     审核记录是对账与审核过程的审计流水，只能看、不能改——处理状态由工单流转自动写入
+     （派单→待定、复核通过→通过、复核退回→驳回），不提供人工改状态的入口。
+     弹窗内容：本条记录的事实 + 该病例的完整审核历史 + 处理留痕。 */
   function openHandle(id) {
     var l = recordOf(id);
     if (!l) { toast('未找到该审核记录', 'error'); return; }
     var p = currentPerm();
     if (!p.view) { toast('当前角色没有查看权限', 'error'); return; }
-    var canEdit = !!p.update;
+    var j = joined(l);
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
-    overlay.innerHTML = '<div class="cd-dialog" style="width:760px">' +
-      '<div class="cd-header"><span>审核 · ' + E(l.auditId) + '</span>' +
+    overlay.innerHTML = '<div class="cd-dialog" style="width:860px">' +
+      '<div class="cd-header"><span>审核记录 · ' + E(l.auditId) + '</span>' +
         '<span class="cd-close" data-rqc-close="1">×</span></div>' +
-      '<div class="cd-body" style="padding:14px 16px;background:#f7f9fc">' +
+      '<div class="cd-body" style="padding:14px 16px;background:#f7f9fc;max-height:74vh;overflow:auto">' +
+        /* 记录信息：字段与顺序严格等于审核记录清单的 12 列，不多加一项。
+           报告机构带上归属地区小字（与清单「报告机构」列的 sub 一致）。 */
+        '<div class="rqc-sec" style="margin-bottom:12px">' +
+          '<div class="rqc-sec-hd"><span>记录信息</span>' +
+            '<span style="font-weight:400;font-size:11.5px;color:var(--muted)">只读 · 由对账与审核流转自动写入</span></div>' +
+          '<div class="rqc-sec-bd"><div class="rqc-kv">' +
+            kv('审核ID', l.auditId) +
+            kv('患者标识', j.name) +
+            kv('病例ID', j.caseId) +
+            kv('报告卡ID', j.reportCardId || '—') +
+            kv('报告机构', j.org) +
+            kv('归属地区', j.region) +
+            kv('上报日期', j.reportDate) +
+            kv('问题类型', l.problemType) +
+            kv('处理人', (l.status === '驳回' && l.handler) ? l.handler : '—') +
+            kv('处理状态', l.status) +
+            kv('审核人', l.auditor || '—') +
+            kv('审核时间', l.auditTime ? String(l.auditTime).slice(0, 16) : '—') +
+            kv('耗时', Number(l.durationH) > 0 ? Number(l.durationH).toFixed(1) + ' h' : '—') +
+          '</div>' +
+          '<div class="rqc-sec-bd" style="padding-top:10px">' +
+            '<div style="font-size:12px;color:var(--muted);margin-bottom:4px">审核意见</div>' +
+            '<div class="rqc-quote">' + (l.opinion ? E(l.opinion) : '（无）') + '</div>' +
+          '</div></div></div>' +
         renderCaseHistory(l) +
-        (canEdit ? renderDispose(l) : renderNoPerm()) +
       '</div>' +
       '<div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;background:#fff">' +
-        '<button class="btn btn-ghost btn-sm" data-rqc-close="1">取消</button>' +
-        (canEdit ? btn('保存', 'rqc:saveStatus:' + E(l.auditId), 'btn-primary btn-sm') : '') +
+        btn('导出该病例审核历史', 'rqc:exportCase:' + E(l.caseId), 'btn-outline btn-sm') +
+        '<button class="btn btn-ghost btn-sm" data-rqc-close="1">关闭</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || (e.target.getAttribute && e.target.getAttribute('data-rqc-close'))) overlay.remove();
     });
-  }
-  function renderNoPerm() {
-    return '<div class="rqc-empty">当前角色「' + E(ST.role) + '」没有更新处理状态权限</div>';
   }
   /* ==================== 跳转：报告卡详情 / 上报数据源记录 ====================
      与「错卡对账」页同一套实现（那边叫 openCardDetailById / openSourceOfCard）：
@@ -1055,7 +1114,7 @@
     }, 320);
   }
   /* 单病例完整审核流程（需求 2）：
-     主入口是「审核」弹窗上半部分的 renderCaseHistory（点任意一行「审核」即可看到全部轮次）。
+     主入口是「审核」弹窗上半部分的 renderCaseHistory（点任意一行「审核」即可看到全部记录）。
      这个独立弹窗不再挂按钮（2026-11-27 删掉行内「轨迹」，避免重复入口），
      仅保留供控制台 / 其它模块调用：window.RQC.trace(caseId)。 */
   function openTrace(caseId) {
@@ -1067,7 +1126,7 @@
     var hist = [];
     rows.forEach(function (x) {
       (x.history || []).forEach(function (h) {
-        hist.push({ auditId: x.auditId, round: caseRoundLabel(x), status: h.status, who: h.auditor, at: h.auditTime, op: h.opinion });
+        hist.push({ auditId: x.auditId, status: h.status, who: h.auditor, at: h.auditTime, op: h.opinion });
       });
     });
     hist.sort(function (a, b) { return String(b.at) > String(a.at) ? 1 : -1; });
@@ -1075,7 +1134,6 @@
     var roundRows = rows.map(function (x) {
       return '<tr>' +
         '<td class="mono">' + E(x.auditId) + '</td>' +
-        '<td>' + E(caseRoundLabel(x)) + '</td>' +
         '<td>' + statusBadge(x.status) + '</td>' +
         '<td>' + E(x.auditor || '—') + '</td>' +
         '<td class="mono">' + E(x.auditTime ? x.auditTime.slice(0, 16) : '—') + '</td>' +
@@ -1085,11 +1143,11 @@
       '</tr>';
     }).join('');
     var histRows = hist.length ? hist.map(function (h) {
-      return '<tr><td class="mono">' + E(h.auditId) + '</td><td>' + E(h.round || '—') + '</td>' +
+      return '<tr><td class="mono">' + E(h.auditId) + '</td>' +
         '<td>' + statusBadge(h.status) + '</td><td>' + E(h.who || '—') + '</td>' +
         '<td class="mono">' + E(String(h.at || '—').slice(0, 16)) + '</td>' +
         '<td class="clip" title="' + E(h.op || '') + '">' + E(h.op || '—') + '</td></tr>';
-    }).join('') : '<tr><td colspan="6"><div class="rqc-empty">该病例暂无人工处理留痕（当前结论由上游登记结果写入）</div></td></tr>';
+    }).join('') : '<tr><td colspan="5"><div class="rqc-empty">该病例暂无人工处理留痕（当前结论由上游登记结果写入）</div></td></tr>';
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
     overlay.innerHTML = '<div class="cd-dialog" style="width:1000px">' +
@@ -1101,13 +1159,13 @@
           '<span style="font-weight:400;font-size:11.5px;color:var(--muted)">' +
             E(c.name || '—') + '　·　' + E(c.org || '—') + '　·　当前「' + E(cur.status || '无审核记录') + '」</span></div>' +
           '<div class="rqc-sec-bd" style="padding:0"><div class="table-wrap"><table class="data-table rqc-tbl">' +
-          '<thead><tr><th>审核ID</th><th>审核轮次</th><th>处理状态</th><th>审核人</th>' +
+          '<thead><tr><th>审核ID</th><th>处理状态</th><th>审核人</th>' +
           '<th>审核时间</th><th class="num">耗时</th><th>问题类型</th><th>审核意见</th></tr></thead>' +
-          '<tbody>' + (roundRows || '<tr><td colspan="8"><div class="rqc-empty">暂无审核记录</div></td></tr>') + '</tbody></table></div></div></div>' +
+          '<tbody>' + (roundRows || '<tr><td colspan="7"><div class="rqc-empty">暂无审核记录</div></td></tr>') + '</tbody></table></div></div></div>' +
         '<div class="rqc-sec"><div class="rqc-sec-hd"><span>处理留痕（每次状态变更）</span>' +
           '<span style="font-weight:400;font-size:11.5px;color:var(--muted)">共 ' + hist.length + ' 次</span></div>' +
           '<div class="rqc-sec-bd" style="padding:0"><div class="table-wrap"><table class="data-table rqc-tbl">' +
-          '<thead><tr><th>审核ID</th><th>轮次</th><th>变更后状态</th><th>操作人</th><th>操作时间</th><th>意见</th></tr></thead>' +
+          '<thead><tr><th>审核ID</th><th>变更后状态</th><th>操作人</th><th>操作时间</th><th>意见</th></tr></thead>' +
           '<tbody>' + histRows + '</tbody></table></div></div></div>' +
       '</div>' +
       '<div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;background:#fff">' +
@@ -1117,34 +1175,12 @@
       if (e.target === overlay || (e.target.getAttribute && e.target.getAttribute('data-rqc-close'))) overlay.remove();
     });
   }
-  /* 审核轮次按「该病例的审查次数」叠加显示：第几次审核就是第几轮，
-     不再用种子里的「初审轮 / 复审轮」这类固定文案。
-     次数按审核ID的数字顺序确定（ID 递增生成，顺序稳定），与展示时的倒序无关。 */
-  function cnNum(n) {
-    var d = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-    if (n < 10) return d[n];
-    if (n < 20) return '十' + (n % 10 ? d[n % 10] : '');
-    return d[Math.floor(n / 10)] + '十' + (n % 10 ? d[n % 10] : '');
-  }
-  function caseRoundLabel(record) {
-    var same = DB.records.filter(function (x) { return x.caseId === record.caseId; })
-      .sort(function (a, b) {
-        var na = parseInt(String(a.auditId).replace(/\D/g, ''), 10) || 0;
-        var nb = parseInt(String(b.auditId).replace(/\D/g, ''), 10) || 0;
-        return na - nb;
-      });
-    for (var i = 0; i < same.length; i++) {
-      if (same[i].auditId === record.auditId) return '第' + cnNum(i + 1) + '轮';
-    }
-    return '第一轮';
-  }
   /* F02：该病例的完整审核流程记录（按审核时间倒序），含每次审核人/意见/状态变更 */
   function renderCaseHistory(cur) {
     var rows = DB.records.filter(function (x) { return x.caseId === cur.caseId; })
       .sort(function (a, b) { return String(a.auditTime) < String(b.auditTime) ? 1 : -1; });
     var body = rows.map(function (x) {
       return '<tr>' +
-        '<td class="mono">' + E(caseRoundLabel(x)) + '</td>' +
         '<td>' + statusBadge(x.status) + '</td>' +
         '<td>' + E(x.auditor || '—') + '</td>' +
         '<td class="mono">' + E(x.auditTime ? x.auditTime.slice(0, 16) : '—') + '</td>' +
@@ -1160,66 +1196,14 @@
         '</span></div>' +
       '<div class="rqc-sec-bd" style="padding:0">' +
         '<div class="table-wrap"><table class="data-table rqc-tbl" id="rqc-history"><thead><tr>' +
-        '<th>审核轮次</th><th>处理状态</th><th>审核人</th><th>审核时间</th><th>审核意见</th>' +
-        '</tr></thead><tbody>' + (body || '<tr><td colspan="5"><div class="rqc-empty">暂无审核记录</div></td></tr>') +
+        '<th>处理状态</th><th>审核人</th><th>审核时间</th><th>审核意见</th>' +
+        '</tr></thead><tbody>' + (body || '<tr><td colspan="4"><div class="rqc-empty">暂无审核记录</div></td></tr>') +
         '</tbody></table></div>' +
       '</div></div>';
   }
-  /* 审核弹窗表单（2026-11-27 收敛）：
-     · 「审核轮次」「审核人角色」整行删除：轮次由系统按该病例的审核历史自动推进
-       （历史表里逐次留痕），角色就是当前操作人，两个都不该让审核人手改
-     · 问题类型、常用意见下拉都删掉：问题类型由上游规则判定，不由审核人手选；
-       审核意见改成纯文本输入，且非必填（空则按结论自动补一句） */
-  function renderDispose(l) {
-    var choices = dictNames('statuses').filter(function (n) { return n !== l.status; });
-    if (!choices.length) return '<div class="rqc-empty">没有其他可切换的处理状态</div>';
-    var prefer = choices.indexOf('已驳回') >= 0 ? '已驳回' : (choices.indexOf('已通过') >= 0 ? '已通过' : choices[0]);
-    var opts = choices.map(function (n) {
-      return '<option value="' + E(n) + '"' + (n === prefer ? ' selected' : '') + '>' + E(n) + '</option>';
-    }).join('');
-    return '<div class="rqc-sec" id="rqc-dispose" style="margin-bottom:0">' +
-      '<div class="rqc-sec-bd"><div class="rqc-form">' +
-        '<div class="form-group"><label>处理状态 <span class="rqc-req">*</span></label>' +
-          '<select data-rqc-input="status">' + opts + '</select></div>' +
-        '<div class="form-group"><label>审核意见<span style="font-weight:400;color:var(--muted);margin-left:8px">选填</span></label>' +
-          '<textarea data-rqc-input="opinion" rows="3" maxlength="200" ' +
-            'placeholder="填写审核依据与结论（选填；留空时按结论自动记录）">' + E(l.opinion || '') + '</textarea>' +
-          '<div class="rqc-err" id="rqc-reason-err"></div></div>' +
-      '</div></div></div>';
-  }
-  /* 保存处理状态：只改结果字段，追加一条处理记录留痕 */
-  function saveStatus(id) {
-    var l = recordOf(id);
-    if (!l) { toast('未找到该审核记录', 'error'); return; }
-    if (!currentPerm().update) { toast('当前角色没有更新处理状态权限', 'error'); return; }
-    var box = document.getElementById('rqc-dispose');
-    if (!box) return;
-    var sel = box.querySelector('[data-rqc-input="status"]');
-    var ta = box.querySelector('[data-rqc-input="opinion"]');
-    var err = box.querySelector('#rqc-reason-err');
-    var status = sel ? sel.value : '';
-    var reason = ta ? String(ta.value || '').trim() : '';
-    if (!status) { if (err) err.textContent = '请选择处理状态'; return; }
-    if (status === l.status) { if (err) err.textContent = '目标状态与当前状态相同'; return; }
-    /* 审核意见选填：留空时按结论自动补一句，保证 history 与报告里不留空 */
-    if (!reason) reason = status === '已通过' ? '审核通过，以主记录为准' : '退回机构修正后重报';
-    var at = nowStr();
-    l.history = l.history || [];
-    l.history.push({ status: status, auditor: CURRENT_USER, auditTime: at, opinion: reason });
-    /* 处理状态 / 审核意见 / 审核时间一并落库；
-       审核轮次与审核人角色不在表单里改：轮次沿用该记录既有值（历史表逐次留痕即轮次），
-       角色就是当前操作人；问题类型由上游规则判定，也不在此改动 */
-    l.status = status; l.auditor = CURRENT_USER; l.auditTime = at; l.opinion = reason;
-    l.durationH = Math.round((1 + Math.random() * 48) * 10) / 10;
-    save();
-    var ov = document.querySelectorAll('.cd-overlay');
-    for (var i = 0; i < ov.length; i++) if (ov[i].querySelector('#rqc-dispose')) ov[i].remove();
-    refresh();
-    toast('已标记为「' + status + '」');
-  }
   /* ==================== 页面装配 ==================== */
   /* 内容只出「筛选条 + 内容 + 页脚说明」；页头（标题 / 页签 / 权限视角）归外壳。
-     合并进「登记质控与数据对账」后，本模块不再自己画标题与页签。 */
+     合并进「登记质控对账」后，本模块不再自己画标题与页签。 */
   function renderBody(section) {
     if (section) ST.section = section;
     var p = currentPerm();
@@ -1230,7 +1214,7 @@
        2026-11-27 新增：原先 API 契约随「规则与权限」一起下线了，
        但外部系统要取审核记录只能靠它，所以单独作为一个页签放回来。 */
     if (ST.section === 'api') return renderApi();
-    /* 字典维护（dict）：维护处理状态 / 问题类型 / 审核人角色 / 审核轮次，
+    /* 字典维护（dict）：维护处理状态 / 问题类型，
        与「一致性核验日志」的字典页同构（编码 / 名称 / 说明 + 增删改）。 */
     if (ST.section === 'dict') return renderDict();
     /* 审核记录（records）：筛选条 + 汇总条 + 清单。
@@ -1245,9 +1229,9 @@
      「按病例」维度已于 2026-11-27 按用户要求删除：单卡耗时在清单「耗时」列已经逐条可见，
      统计表里按病例铺开等于把清单再列一遍，没有额外决策价值。
      口径（与汇总条一致，不另造一套）：
-       · 只统计 durationH > 0 的记录（待审核的记录还没耗时，算进去会把均值拉低）
+       · 只统计 durationH > 0 的记录（待定的记录还没耗时，算进去会把均值拉低）
        · 平均耗时 = 该分组内 durationH 之和 ÷ 有耗时的条数
-       · 驳回率   = 该分组内「已驳回」条数 ÷ 该分组总条数（含待审核，按全量算才有意义）
+       · 驳回率   = 该分组内「驳回」条数 ÷ 该分组总条数（含待定，按全量算才有意义）
        · 最长耗时 = 该分组内最大 durationH，用来看个案卡点 */
   var EFF_DIM = 'org';   /* org | auditor */
   function effRows() {
@@ -1262,8 +1246,8 @@
       g.n += 1;
       var d = Number(l.durationH) || 0;
       if (d > 0) { g.hn += 1; g.sum += d; if (d > g.max) g.max = d; }
-      if (l.status === '已驳回') g.rej += 1;
-      else if (l.status === '已通过') g.pass += 1;
+      if (l.status === '驳回') g.rej += 1;
+      else if (l.status === '通过') g.pass += 1;
       else g.wait += 1;
     });
     return order.map(function (k) { return groups[k]; });
@@ -1306,7 +1290,7 @@
       '<div class="table-wrap"><table class="data-table rqc-tbl rqc-efftbl" id="rqc-eff">' +
         '<thead><tr><th>' + (EFF_DIM === 'auditor' ? '审核人' : '报告机构') + '</th>' +
         '<th class="num">记录数</th><th class="num">有耗时</th><th class="num">平均耗时</th><th class="num">最长耗时</th>' +
-        '<th class="num">已通过</th><th class="num">已驳回</th><th class="num">待审核</th><th class="num">驳回率</th>' +
+        '<th class="num">通过</th><th class="num">驳回</th><th class="num">待定</th><th class="num">驳回率</th>' +
         '</tr></thead><tbody>' + body + '</tbody></table></div>';
   }
   /* 打开「审核耗时统计」弹窗 */
@@ -1319,7 +1303,7 @@
         '<span class="cd-close" data-rqc-close="1">×</span></div>' +
       '<div class="cd-body" style="padding:14px 16px;background:#f7f9fc;max-height:74vh;overflow:auto">' +
         '<div class="rqc-sec" style="margin-bottom:0"><div class="rqc-sec-hd"><span>按维度统计审核耗时</span>' +
-          '<span style="font-weight:400;font-size:11.5px;color:var(--muted)">按当前筛选范围统计 · 待审核记录无耗时，不计入均值</span></div>' +
+          '<span style="font-weight:400;font-size:11.5px;color:var(--muted)">按当前筛选范围统计 · 待定记录无耗时，不计入均值</span></div>' +
           '<div class="rqc-sec-bd" id="rqc-eff-body">' + renderEffStat() + '</div></div>' +
       '</div>' +
       '<div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end;background:#fff">' +
@@ -1391,8 +1375,8 @@
         '<thead><tr><th' + th + '>' + (d[0] === 'auditor' ? '审核人' : d[0] === 'caseId' ? '病例ID' : '报告机构') + '</th>' +
         '<th' + th + ' style="text-align:right">记录数</th><th' + th + ' style="text-align:right">有耗时</th>' +
         '<th' + th + ' style="text-align:right">平均耗时</th><th' + th + ' style="text-align:right">最长耗时</th>' +
-        '<th' + th + ' style="text-align:right">已通过</th><th' + th + ' style="text-align:right">已驳回</th>' +
-        '<th' + th + ' style="text-align:right">待审核</th><th' + th + ' style="text-align:right">驳回率</th>' +
+        '<th' + th + ' style="text-align:right">通过</th><th' + th + ' style="text-align:right">驳回</th>' +
+        '<th' + th + ' style="text-align:right">待定</th><th' + th + ' style="text-align:right">驳回率</th>' +
         '</tr></thead><tbody>' + body + totalRow + '</tbody></table>';
     }).join('');
     EFF_DIM = saved;
@@ -1402,19 +1386,19 @@
     list.forEach(function (l) {
       var d = Number(l.durationH) || 0;
       if (d > 0) { sum += d; cnt += 1; if (d > max) max = d; }
-      if (l.status === '已驳回') rej += 1;
-      else if (l.status === '已通过') pass += 1;
+      if (l.status === '驳回') rej += 1;
+      else if (l.status === '通过') pass += 1;
       else wait += 1;
     });
     var statRows = [
       ['报告范围', scopeText()],
       ['审核记录条数', list.length + ' 条'],
-      ['有耗时记录', cnt + ' 条（待审核记录无耗时，不计入均值）'],
+      ['有耗时记录', cnt + ' 条（待定记录无耗时，不计入均值）'],
       ['整体平均耗时', (cnt ? (sum / cnt).toFixed(1) : '—') + ' h'],
       ['最长单条耗时', (max ? max.toFixed(1) + ' h' : '—')],
-      ['已通过 / 已驳回 / 待审核', pass + ' / ' + rej + ' / ' + wait + ' 条'],
-      ['驳回率', (list.length ? (rej / list.length * 100).toFixed(2) : '0.00') + '%（已驳回 ÷ 总数）'],
-      ['审核完成率', (list.length ? (pass / list.length * 100).toFixed(2) : '0.00') + '%（已通过 ÷ 总数）'],
+      ['通过 / 驳回 / 待定', pass + ' / ' + rej + ' / ' + wait + ' 条'],
+      ['驳回率', (list.length ? (rej / list.length * 100).toFixed(2) : '0.00') + '%（驳回 ÷ 总数）'],
+      ['审核完成率', (list.length ? (pass / list.length * 100).toFixed(2) : '0.00') + '%（通过 ÷ 总数）'],
       ['报告生成人', CURRENT_USER],
       ['报告生成时间', nowStr()]
     ].map(function (kvp) {
@@ -1434,7 +1418,7 @@
 
   /* ==================== 字典维护（2026-11-27） ====================
      参考「死亡—发病一致性核验日志」的字典页：分组按钮 + 列表 + 新增/编辑弹窗。
-     四组字典：处理状态 / 问题类型 / 审核人角色 / 审核轮次。
+     两组字典：处理状态 / 问题类型。
      字段统一为 {code, name, desc}，问题类型额外带 {join, conditions}。
      改字典即时生效：筛选条选项、审核弹窗的状态下拉、问题类型判定都读同一份 DB.dict。 */
   var DICT_GROUP = 'statuses';   /* 当前选中的字典分组 */
@@ -1443,12 +1427,31 @@
     DB.records.forEach(function (l) {
       if (key === 'statuses' && l.status === name) n += 1;
       else if (key === 'problemTypes' && l.problemType === name) n += 1;
-      else if (key === 'auditorRoles' && l.role === name) n += 1;
-      else if (key === 'rounds' && l.roundCode === name) n += 1;
     });
     return n;
   }
   /* 问题类型的判定条件写成一行可读文本（与规则引擎同源） */
+  /* 问题类型行的「关联逻辑校验规则」列文案（2026-12-04）：
+     优先显示字典项上挂的 logicRules（来自「字典管理 ▸ 逻辑字典」）；
+     没有关联时退回旧的 conditions 文本，再没有就是「未关联」。
+     规则本身由逻辑字典维护，这里只按 id 反查名称，规则改名会自动跟着变。 */
+  function logicRulesText(it) {
+    var ids = (it && it.logicRules) || [];
+    if (!ids.length) {
+      var legacy = condText(it || {});
+      return E(legacy === '未设置判定条件' ? '未关联' : legacy);
+    }
+    var rules = [];
+    try { rules = (typeof dictLogicData !== 'undefined' && dictLogicData) ? dictLogicData : []; } catch (e) { rules = []; }
+    var names = ids.map(function (id) {
+      var hit = null;
+      rules.forEach(function (r) { if (String(r.id) === String(id)) hit = r; });
+      return hit
+        ? (String(hit.anatomy || '') + ' × ' + String(hit.pathology || '') + (hit.status === '启用' ? '' : '（已禁用）'))
+        : ('#' + id + '（规则已删除）');
+    });
+    return E(names.join('；'));
+  }
   function condText(t) {
     if (!t.conditions || !t.conditions.length) return '未设置判定条件';
     return t.conditions.map(function (c) {
@@ -1476,7 +1479,7 @@
         '<td class="mono">' + E(it.code) + '</td>' +
         '<td><b>' + E(it.name) + '</b></td>' +
         '<td>' + E(it.desc || '—') + '</td>' +
-        (isType ? '<td style="font-size:11.5px;line-height:1.7">' + E(condText(it)) + '</td>' : '') +
+        (isType ? '<td style="font-size:11.5px;line-height:1.7">' + logicRulesText(it) + '</td>' : '') +
         '<td class="num">' + used + '</td>' +
         '<td style="white-space:nowrap">' +
           link('编辑', 'rqc:dict:edit:' + E(it.code)) +
@@ -1492,7 +1495,7 @@
           (canCfg ? '' : '　·　当前角色「' + E(ST.role) + '」没有配置权限，只能查看') + '</div>' +
         '<div class="table-wrap"><table class="data-table rqc-tbl" id="rqc-dict">' +
           '<thead><tr><th>编码</th><th>名称</th><th>说明</th>' +
-          (isType ? '<th>判定条件（命中即判为该类型）</th>' : '') +
+          (isType ? '<th>关联逻辑校验规则</th>' : '') +
           '<th class="num">被引用</th><th style="width:110px">操作</th></tr></thead>' +
           '<tbody>' + (rows || '<tr><td colspan="' + (isType ? 6 : 5) + '"><div class="rqc-empty">该分组暂无字典项</div></td></tr>') +
         '</tbody></table></div>' +
@@ -1525,8 +1528,41 @@
             '<input id="rqc-d-name" value="' + E(it ? it.name : '') + '" placeholder="字典项显示名称"></div>' +
           '<div class="form-group"><label>说明</label>' +
             '<textarea id="rqc-d-desc" rows="2" placeholder="业务含义 / 使用说明">' + E(it ? it.desc || '' : '') + '</textarea></div>' +
-          (isType ? '<div class="rqc-note" style="margin:0">问题类型的判定条件由规则引擎维护；' +
-            '这里只改名称与说明，改条件请到规则配置。当前条件：' + E(condText(it || {})) + '</div>' : '') +
+          (isType ? (function () {
+            /* 逻辑校验字典关联（2026-12-04 用户要求）：
+               原来是只读提示「判定条件由规则引擎维护…」，现在改成下拉多选，
+               直接关联「字典管理 ▸ 逻辑字典」里的规则（window.dictLogicData）。
+               选中的规则 id 存在字典项的 logicRules 字段，随字典一起落库；
+               规则本身仍由逻辑字典页面维护，这里只做关联，不复制条件。 */
+            var picked = (it && it.logicRules) || [];
+            var rules = [];
+            try { rules = (typeof dictLogicData !== 'undefined' && dictLogicData) ? dictLogicData : []; } catch (e) { rules = []; }
+            var enabled = rules.filter(function (r) { return r && r.status === '启用'; });
+            var opts = enabled.map(function (r) {
+              var id = String(r.id);
+              var label = String(r.anatomy || '') + ' × ' + String(r.pathology || '');
+              var on = picked.map(String).indexOf(id) >= 0;
+              return '<option value="' + E(id) + '"' + (on ? ' selected' : '') + '>' +
+                E(label) + (r.version ? '（' + E(r.version) + '）' : '') + '</option>';
+            }).join('');
+            return '<div class="form-group"><label>关联逻辑校验规则' +
+                '<span style="font-weight:400;font-size:11.5px;color:#94a3b8;margin-left:6px">可多选（Ctrl / ⌘ 点选）</span></label>' +
+              '<select id="rqc-d-rules" multiple size="' + Math.max(4, Math.min(8, enabled.length || 4)) + '" ' +
+                'style="width:100%;min-height:96px;border:1px solid #d1d8e0;border-radius:5px;padding:4px;font-size:12.5px">' +
+                opts + '</select>' +
+              '<div style="margin-top:4px;font-size:11.5px;color:#94a3b8">' +
+                (enabled.length
+                  ? '来自「字典管理 ▸ 逻辑字典」，只列出启用中的规则；规则内容请在那边维护。'
+                  : '逻辑字典里暂无启用中的规则，请先到「字典管理 ▸ 逻辑字典」新增。') +
+                (picked.length ? '　已关联 ' + picked.length + ' 条。' : '') +
+              '</div></div>' +
+              (picked.length ? '<div class="rqc-note" style="margin:0">已关联规则：' +
+                E(picked.map(function (id) {
+                  var hit = null;
+                  rules.forEach(function (r) { if (String(r.id) === String(id)) hit = r; });
+                  return hit ? (hit.anatomy + ' × ' + hit.pathology) : ('#' + id);
+                }).join('；')) + '</div>' : '');
+          })() : '') +
           '<div class="rqc-err" id="rqc-d-err"></div>' +
         '</div>' +
       '</div>' +
@@ -1549,10 +1585,18 @@
     var box = document.querySelector('.cd-overlay');
     if (!box) return;
     var cEl = box.querySelector('#rqc-d-code'), nEl = box.querySelector('#rqc-d-name'), dEl = box.querySelector('#rqc-d-desc');
+    var rEl = box.querySelector('#rqc-d-rules');
     var errEl = box.querySelector('#rqc-d-err');
     var cd = cEl ? String(cEl.value || '').trim() : '';
     var nm = nEl ? String(nEl.value || '').trim() : '';
     var ds = dEl ? String(dEl.value || '').trim() : '';
+    /* 关联的逻辑校验规则 id 列表（仅问题类型分组有该控件） */
+    var logicRules = null;
+    if (rEl) {
+      logicRules = Array.prototype.slice.call(rEl.options)
+        .filter(function (o) { return o.selected; })
+        .map(function (o) { return o.value; });
+    }
     var isNew = code === '__new__';
     if (!isNew) cd = code;   /* 编码是主键，编辑时不允许改 */
     if (!cd) { if (errEl) errEl.textContent = '编码不能为空'; return; }
@@ -1565,7 +1609,9 @@
     items.forEach(function (x) { if (x.name === nm && x.code !== code) nameDup = x; });
     if (nameDup) { if (errEl) errEl.textContent = '名称「' + nm + '」已被 ' + nameDup.code + ' 使用'; return; }
     if (isNew) {
-      items.push({ code: cd, name: nm, desc: ds, join: 'and', conditions: [] });
+      var fresh = { code: cd, name: nm, desc: ds, join: 'and', conditions: [] };
+      if (logicRules) fresh.logicRules = logicRules;
+      items.push(fresh);
     } else {
       var t = null;
       items.forEach(function (x) { if (x.code === code) t = x; });
@@ -1575,11 +1621,11 @@
         DB.records.forEach(function (l) {
           if (g.key === 'statuses' && l.status === t.name) l.status = nm;
           else if (g.key === 'problemTypes' && l.problemType === t.name) l.problemType = nm;
-          else if (g.key === 'auditorRoles' && l.role === t.name) l.role = nm;
-          else if (g.key === 'rounds' && l.roundCode === t.name) l.roundCode = nm;
         });
       }
       t.name = nm; t.desc = ds;
+      /* 关联的逻辑校验规则：只在问题类型分组、且弹窗里确实渲染了该控件时才覆盖 */
+      if (logicRules) t.logicRules = logicRules;
     }
     save();
     box.remove();
@@ -1642,7 +1688,7 @@
       desc: '按病例 / 状态 / 问题类型 / 审核时间范围查询审核记录，返回分页结果。',
       params: [
         ['caseId', 'string', '否', '病例ID，精确匹配'],
-        ['status', 'string', '否', '处理状态：待审核 / 已驳回 / 已通过'],
+        ['status', 'string', '否', '处理状态：待定 / 驳回 / 通过'],
         ['problemType', 'string', '否', '问题类型（取问题类型字典）'],
         ['auditStart', 'date', '否', '审核时间起（含），YYYY-MM-DD'],
         ['auditEnd', 'date', '否', '审核时间止（含），YYYY-MM-DD'],
@@ -1659,7 +1705,7 @@
     {
       id: 'byCase', method: 'GET', path: '/api/registration-qc/cases/{caseId}/audits',
       title: '某病例的审核轨迹',
-      desc: '按病例ID取该病例全部轮次的审核记录，按审核时间倒序。',
+      desc: '按病例ID取该病例全部审核记录，按审核时间倒序。',
       params: [['caseId', 'string', '是', '病例ID，形如 JX-C000091']]
     },
     {
@@ -1795,11 +1841,11 @@
   }
 
   /* ==================== 导出 / 报告 ==================== */
-  /* 导出单个病例的完整审核历史（2026-11-27）：
-     「审核」弹窗里点「导出」把该病例的全部轮次存成 CSV。
-     列与弹窗里的历史表一致（轮次 / 状态 / 审核人 / 时间 / 意见），
+  /* 导出单个病例的完整审核历史：
+     「审核」弹窗里点「导出」把该病例的全部审核记录存成 CSV。
+     列与弹窗里的历史表一致（状态 / 审核人 / 时间 / 意见），
      另补 审核ID、病例ID、耗时、问题类型，方便审计时直接对账。
-     2026-11-27：删除「审核人角色」列，轮次改为按审查次数「第N轮」。 */
+     2026-12-02：删除「审核轮次」「审核人角色」列（多级审核概念已下线）。 */
   function exportCaseHistory(caseId) {
     var p = currentPerm();
     if (!p.export) { toast('当前角色没有导出权限', 'error'); return; }
@@ -1808,7 +1854,7 @@
     var rows = DB.records.filter(function (x) { return x.caseId === caseId; })
       .sort(function (a, b) { return String(a.auditTime) < String(b.auditTime) ? 1 : -1; });
     if (!rows.length) { toast('该病例暂无审核记录可导出', 'error'); return; }
-    var head = ['审核ID', '病例ID', '患者标识', '报告机构', '审核轮次',
+    var head = ['审核ID', '病例ID', '患者标识', '报告机构',
       '处理状态', '审核人', '审核时间', '耗时(h)', '问题类型', '审核意见'];
     var lines = [
       '# 单病例审核历史',
@@ -1817,12 +1863,111 @@
       '# 记录数：' + rows.length,
       head.map(csvCell).join(',')
     ].concat(rows.map(function (x) {
-      return [x.auditId, caseId, c.name || '', c.org || '', caseRoundLabel(x),
+      return [x.auditId, caseId, c.name || '', c.org || '',
         x.status, x.auditor, x.auditTime, Number(x.durationH) || '', x.problemType, x.opinion].map(csvCell).join(',');
     }));
     download('审核历史_' + caseId + '_' + stamp() + '.csv', lines.join('\r\n'));
     toast('已导出该病例 ' + rows.length + ' 条审核历史');
   }
+  /* ==================== 审核流程记录导出（管理分析用） ====================
+     一行 = 一次处理流转（记录 × 其 history 里的一次状态变更），不是一行一条记录。
+     这样才能分析「平均几次审核才通过」「谁退回最多」「各环节停留多久」。
+     CSV 与 JSON 字段完全一致，两份可交叉核对。 */
+  function flowRowsOf(list) {
+    var out = [];
+    list.forEach(function (l) {
+      var j = joined(l);
+      var hist = (l.history && l.history.length) ? l.history : [];
+      if (!hist.length) {
+        /* 没有留痕的记录仍然出一行（当前状态即结论），否则总量会对不上 */
+        out.push({
+          auditId: l.auditId, caseId: j.caseId, reportCardId: j.reportCardId, patient: j.name,
+          org: j.org, region: j.region, problemType: l.problemType,
+          handler: (l.status === '驳回' && l.handler) ? l.handler : '',
+          status: l.status, auditor: l.auditor || '', auditTime: l.auditTime || '',
+          opinion: l.opinion || '', step: 1, stepCount: 1, durationH: Number(l.durationH) || 0,
+          woId: l.woId || ''
+        });
+        return;
+      }
+      hist.forEach(function (h, i) {
+        out.push({
+          auditId: l.auditId, caseId: j.caseId, reportCardId: j.reportCardId, patient: j.name,
+          org: j.org, region: j.region, problemType: l.problemType,
+          handler: (h.status === '驳回' && l.handler) ? l.handler : '',
+          status: h.status || '', auditor: h.auditor || '', auditTime: h.auditTime || '',
+          opinion: h.opinion || '', step: i + 1, stepCount: hist.length,
+          durationH: Number(l.durationH) || 0, woId: l.woId || ''
+        });
+      });
+    });
+    out.sort(function (a, b) {
+      var x = String(a.auditTime || ''), y = String(b.auditTime || '');
+      if (!x && !y) return 0;
+      if (!x) return 1;
+      if (!y) return -1;
+      return x < y ? 1 : x > y ? -1 : 0;
+    });
+    return out;
+  }
+  function exportAuditFlowCsv() {
+    var p = currentPerm();
+    if (!p.export) { toast('当前角色没有导出权限（可在「规则与权限 ▸ 访问权限（共用）」调整）', 'error'); return; }
+    var list = filteredList();
+    if (!list.length) { toast('当前筛选范围内没有审核记录可导出', 'error'); return; }
+    var rows = flowRowsOf(list);
+    var head = ['审核ID', '病例ID', '报告卡ID', '患者标识', '报告机构', '归属地区', '问题类型',
+      '处理人', '流转状态', '审核人', '审核时间', '审核意见', '第几步', '本轮共几步', '记录耗时(h)', '来源工单'];
+    var lines = [
+      '# 审核流程记录（管理分析用）',
+      '# 一行 = 一次流转；同一审核ID出现多行表示被多次退回 / 复核',
+      '# 导出人：' + CURRENT_USER + '　导出时间：' + nowStr(),
+      '# 筛选条件：' + scopeText(),
+      '# 审核记录数：' + list.length + ' 条　流转记录数：' + rows.length + ' 行',
+      head.map(csvCell).join(',')
+    ].concat(rows.map(function (r) {
+      return [r.auditId, r.caseId, r.reportCardId, r.patient, r.org, r.region, r.problemType,
+        r.handler, r.status, r.auditor, r.auditTime, r.opinion, r.step, r.stepCount,
+        r.durationH || '', r.woId].map(csvCell).join(',');
+    }));
+    download('审核流程记录_' + stamp() + '.csv', lines.join(String.fromCharCode(13) + String.fromCharCode(10)));
+    toast('已导出 ' + rows.length + ' 行流转记录（' + list.length + ' 条审核记录）');
+  }
+  function exportAuditFlowJson() {
+    var p = currentPerm();
+    if (!p.export) { toast('当前角色没有导出权限（可在「规则与权限 ▸ 访问权限（共用）」调整）', 'error'); return; }
+    var list = filteredList();
+    if (!list.length) { toast('当前筛选范围内没有审核记录可导出', 'error'); return; }
+    var rows = flowRowsOf(list);
+    var byStatus = {}, byAuditor = {}, byOrg = {}, retry = 0;
+    rows.forEach(function (r) {
+      byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+      if (r.auditor) byAuditor[r.auditor] = (byAuditor[r.auditor] || 0) + 1;
+      byOrg[r.org] = (byOrg[r.org] || 0) + 1;
+    });
+    list.forEach(function (l) { if ((l.history || []).length > 1) retry += 1; });
+    var payload = {
+      schema: 'dsh.registration-qc.audit-flow/v1',
+      exportedBy: CURRENT_USER,
+      exportedAt: nowStr(),
+      range: scopeText(),
+      totalRecords: list.length,
+      totalFlows: rows.length,
+      summary: {
+        byStatus: byStatus, byAuditor: byAuditor, byOrg: byOrg,
+        retriedRecords: retry,
+        avgSteps: list.length ? Number((rows.length / list.length).toFixed(2)) : 0
+      },
+      items: rows
+    };
+    download('审核流程记录_' + stamp() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    toast('已导出 ' + rows.length + ' 行流转记录（含聚合摘要）');
+  }
+  /* 报告 / 清单弹窗底部的「导出流程记录（CSV / JSON）」按钮已删除（2026-12-04 用户要求）：
+     报告页脚只剩「关闭」+「导出 Word」，exportBtnsHtml 随之移除。
+     exportAuditFlowCsv / exportAuditFlowJson 保留——「审核记录」清单头部仍可能调用，
+     且是独立功能点，不随按钮一起删。 */
+
   function exportList() {
     var p = currentPerm();
     if (!p.export) { toast('当前角色没有导出权限（可在「规则与权限 ▸ 访问权限（共用）」调整）', 'error'); return; }
@@ -1830,7 +1975,7 @@
     if (!list.length) { toast('当前范围内没有记录可导出', 'error'); return; }
     /* CSV 列与页面清单保持一致（2026-11-27：「发病日期」→「上报日期」，
        取值换成报告卡上报日期；发病/确诊日期另列一栏，审计时两个都要能查到） */
-    var head = ['审核ID', '病例ID', '患者标识', '报告机构', '诊断 / ICD-10', '上报日期', '发病日期', '审核轮次', '问题类型',
+    var head = ['审核ID', '病例ID', '患者标识', '报告机构', '诊断 / ICD-10', '上报日期', '发病日期', '问题类型',
       '处理状态', '审核状态', '审核人', '审核时间', '审核意见'];
     var lines = [
       '# 登记质控清单',
@@ -1842,7 +1987,7 @@
       head.map(csvCell).join(',')
     ].concat(list.map(function (l) {
       var j = joined(l);
-      return [l.auditId, j.caseId, j.name, j.org, l.icd10, j.reportDate, j.incidenceDate, l.roundCode, l.problemType,
+      return [l.auditId, j.caseId, j.name, j.org, l.icd10, j.reportDate, j.incidenceDate, l.problemType,
         l.status, j.auditStatus, l.auditor, l.auditTime, l.opinion].map(csvCell).join(',');
     }));
     download('登记质控清单_' + stamp() + '.csv', lines.join('\r\n'));
@@ -1858,8 +2003,6 @@
         caseId: l.caseId,
         reportCardId: j.reportCardId || null,
         patientName: j.name,
-        roundCode: l.roundCode,
-        auditorRole: l.role || null,
         problemType: l.problemType,
         status: l.status,
         auditStatus: j.auditStatus || null,
@@ -1912,7 +2055,7 @@
   function openReport() {
     openScopeReport();
   }
-  /* 报告弹窗骨架：A4 版面预览 + 打印/存 PDF */
+  /* 报告弹窗骨架：A4 版面预览 + 导出 Word（2026-12-04 用户要求，原「导出 PDF」改为导出 Word） */
   function showReportOverlay(title, html, printTitle, extraBtns) {
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
@@ -1926,14 +2069,50 @@
       '<div style="padding:10px 20px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px">' +
         (extraBtns || '') +
         '<button class="btn btn-ghost btn-sm" data-rqc-close="1">关闭</button>' +
-        '<button class="btn btn-primary btn-sm" id="rqc-print">打印 / 存 PDF</button>' +
+        '<button class="btn btn-primary btn-sm" id="rqc-word">导出 Word</button>' +
       '</div></div>';
     document.body.appendChild(overlay);
     overlay.addEventListener('click', function (e) {
       if (e.target === overlay || (e.target.getAttribute && e.target.getAttribute('data-rqc-close'))) overlay.remove();
     });
-    overlay.querySelector('#rqc-print').onclick = function () { printHtml(html, printTitle); };
+    overlay.querySelector('#rqc-word').onclick = function () { exportWord(html, printTitle); };
     return overlay;
+  }
+
+  /* 导出 Word（.doc）：把报告 HTML 套上 Word 认的 MIME 头，浏览器下载后用 Word 打开即是正常文档。
+     不依赖任何第三方库，表格边框 / 表头底色 / 分页规则都写在样式里，Word 能识别。
+     生成的是 HTML-in-doc 形式（Word 官方支持的兼容格式），不是 OOXML，但打开与另存 .docx 都正常。 */
+  function exportWord(html, title) {
+    var css =
+      '@page{size:A4;margin:14mm}' +
+      'body{font-family:"Microsoft YaHei",sans-serif;color:#1b2432;font-size:12px;line-height:1.7}' +
+      'h1{font-size:18px;text-align:center;margin:0 0 12px}' +
+      'h2{font-size:13px;margin:16px 0 6px;padding-left:7px;border-left:3px solid #3d5a80}' +
+      'table{border-collapse:collapse;width:100%;font-size:12px}' +
+      'thead{display:table-header-group}tr{page-break-inside:avoid}' +
+      'th,td{border:1px solid #b9c2cd;padding:6px 8px;vertical-align:top;word-break:break-word}' +
+      'th{background:#eef2f7;font-weight:600;text-align:left}';
+    /* \ufeff BOM：Word 打开中文才不会乱码 */
+    var doc = '\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+      'xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">' +
+      '<head><meta charset="utf-8"><title>' + E(title || '报告') + '</title>' +
+      '<style>' + css + '</style></head><body>' + html + '</body></html>';
+    var name = String(title || '报告').replace(/[\\/:*?"<>|]/g, '_') + '_' +
+      (function () {
+        var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+        return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+      })() + '.doc';
+    try {
+      var blob = new Blob([doc], { type: 'application/msword;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 800);
+      toast('已导出 Word：' + name);
+    } catch (e) {
+      toast('导出 Word 失败：' + (e && e.message ? e.message : e), 'error');
+    }
   }
   /* ---------- F12 范围汇总：按当前分析筛选生成「数据一致性问题处理报告」 ----------
      报告对象是「处理结果」而非单条问题事实：审核人、审核时间、审核意见逐条列出，
@@ -1943,8 +2122,11 @@
     if (!p.resolve) { toast('当前角色没有生成处理报告的权限（可在「规则与权限 ▸ 访问权限（共用）」调整）', 'error'); return; }
     var list = analysisRows();
     if (!list.length) { toast('当前筛选范围内没有审核记录，无法生成报告', 'error'); return; }
+    /* 报告页脚按钮（2026-12-04 用户要求）：
+       「审核记录清单」「导出流程记录（CSV）」「导出流程记录（JSON）」三个按钮全部删除，
+       页脚只留「关闭」+「导出 Word」。 */
     showReportOverlay('审核效率分析报告 · 按当前筛选范围', buildScopeReportHtml(list),
-      '审核效率分析报告');
+      '审核效率分析报告', '');
   }
   function buildScopeReportHtml(list) {
     var bd = 'border:1px solid #b9c2cd;padding:5px 7px;vertical-align:top;word-break:break-word';
@@ -1953,24 +2135,24 @@
     var rows = list.map(function (l) { return joined(l); });
 
     /* 一、审核进度统计
-       口径：待审核 = 未受理；已驳回 = 已受理但未通过；已通过 = 已闭环。
-       未闭环数 = 待审核 + 已驳回；完成率按「已闭环 ÷ 总数」，避免把中间态算成已完成。 */
+       口径：待定 = 未受理；驳回 = 已受理但未通过；通过 = 已闭环。
+       未闭环数 = 待定 + 驳回；完成率按「已闭环 ÷ 总数」，避免把中间态算成已完成。 */
     var byStatus = {}, byOperator = {}, closed = 0, open = 0, untouched = 0, inProgress = 0;
     var typeMap = {};
     rows.forEach(function (j) {
       var s = j.status;
       byStatus[s] = (byStatus[s] || 0) + 1;
       typeMap[j.problemType] = (typeMap[j.problemType] || 0) + 1;
-      if (s === '待审核') { open += 1; untouched += 1; }
-      else if (s === '已驳回') { open += 1; inProgress += 1; }
+      if (s === '待定') { open += 1; untouched += 1; }
+      else if (s === '驳回') { open += 1; inProgress += 1; }
       else { closed += 1; byOperator[j.auditor] = (byOperator[j.auditor] || 0) + 1; }
     });
     var statRows = [
       ['报告范围', scopeText()],
       ['审核记录条数', list.length + ' 条'],
       ['已闭环 / 未闭环', closed + ' / ' + open + ' 条'],
-      ['其中：未受理（待审核）', untouched + ' 条'],
-      ['其中：处理中（已驳回）', inProgress + ' 条'],
+      ['其中：未受理（待定）', untouched + ' 条'],
+      ['其中：处理中（驳回）', inProgress + ' 条'],
       ['审核完成率', (list.length ? (closed / list.length * 100).toFixed(2) : '0.00') + '%（已闭环 ÷ 总数）'],
       ['报告生成人', CURRENT_USER],
       ['报告生成时间', nowStr()]
@@ -1979,7 +2161,7 @@
         '<td style="' + bd + '">' + E(kvp[1]) + '</td></tr>';
     }).join('');
 
-    /* 状态分布按字典顺序输出，而不是按名称排序（保持 待审核→已驳回→已通过 的可读顺序） */
+    /* 状态分布按字典顺序输出，而不是按名称排序（保持 待定→驳回→通过 的可读顺序） */
     var statusOrder = dictNames('statuses');
     var statusRows = Object.keys(byStatus).sort(function (a, b) {
       var ia = statusOrder.indexOf(a), ib = statusOrder.indexOf(b);
@@ -2046,7 +2228,7 @@
         '</tr></thead><tbody>' + typeRows + '</tbody></table>' +
       h2('四、按审核人工作量') +
       '<table style="border-collapse:collapse;width:100%;font-size:12px"><thead><tr>' +
-        '<th' + th + ' style="width:42%">审核人</th><th' + th + '>已通过条数</th><th' + th + '>占已通过比例</th>' +
+        '<th' + th + ' style="width:42%">审核人</th><th' + th + '>通过条数</th><th' + th + '>占通过比例</th>' +
         '</tr></thead><tbody>' + opRows + '</tbody></table>' +
       h2('五、审核明细（含审核人 / 时间 / 意见）') +
       '<table style="border-collapse:collapse;width:100%;font-size:11px;table-layout:fixed">' +
@@ -2062,80 +2244,16 @@
       '<div style="margin-top:26px;display:flex;justify-content:flex-end;gap:40px;font-size:12px">' +
         '<span>制表人：' + E(CURRENT_USER) + '</span><span>审核人：</span><span>日期：' + E(nowStr().slice(0, 10)) + '</span></div>';
   }
-  function printHtml(html, title) {
-    var frame = document.createElement('iframe');
-    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
-    document.body.appendChild(frame);
-    var doc = frame.contentDocument;
-    if (!doc) { document.body.removeChild(frame); return; }
-    doc.open();
-    doc.write('<!doctype html><html><head><meta charset="utf-8"><title>' + E(title) + '</title><style>' +
-      '@page{size:A4;margin:14mm}body{font-family:"Microsoft YaHei",sans-serif;color:#1b2432;font-size:12px;line-height:1.7}' +
-      'h1{font-size:18px;text-align:center;margin:0 0 12px}h2{font-size:13px}' +
-      /* 长表格跨页时表头重复、行不撕开，避免汇总报告第二页起看不到列名 */
-      'table{border-collapse:collapse;width:100%;font-size:12px}' +
-      'thead{display:table-header-group}tr{page-break-inside:avoid}' +
-      'th,td{border:1px solid #b9c2cd;padding:6px 8px;vertical-align:top;word-break:break-word}th{background:#eef2f7;font-weight:600;text-align:left}' +
-      '</style></head><body>' + html + '</body></html>');
-    doc.close();
-    frame.onload = function () {
-      try { frame.contentWindow.focus(); frame.contentWindow.print(); }
-      finally { setTimeout(function () { if (frame.parentNode) frame.parentNode.removeChild(frame); }, 1000); }
-    };
-  }
+  /* printHtml 已删除（2026-12-04）：报告页脚改为「导出 Word」，不再走打印对话框。
+     其它模块（死亡一致性 / 多源对账 / 随访分析）各自有独立的同名函数，不受影响。 */
 
-  /* ==================== F08 手动更新处理状态 ==================== */
-  /* 只改处理结果字段（处理状态 / 审核人 / 审核时间 / 审核意见），审核事实字段不变；
-     每次更新向 l.history 追加一条记录，历史不覆盖。 */
-  function saveStatus(id) {
-    var l = recordOf(id);
-    if (!l) { toast('未找到该审核记录', 'error'); return; }
-    var p = currentPerm();
-    if (!p.update) { toast('当前角色没有更新处理状态权限（可在「规则与权限 ▸ 访问权限（共用）」调整）', 'error'); return; }
-    var box = document.getElementById('rqc-dispose');
-    if (!box) { toast('更新区未渲染，请重新打开该日志', 'error'); return; }
-    var sel = box.querySelector('[data-rqc-input="status"]');
-    var ta = box.querySelector('[data-rqc-input="opinion"]');
-    var err = box.querySelector('#rqc-reason-err');
-    var status = sel ? sel.value : '';
-    var reason = ta ? String(ta.value || '').trim() : '';
-    if (!status) { if (err) err.textContent = '请选择处理状态'; return; }
-    if (status === l.status) { if (err) err.textContent = '目标状态与当前状态相同，请选择其他状态'; return; }
-    if (!reason) { if (err) err.textContent = '审核意见为必填（会写入审核效率分析报告）'; if (ta) ta.focus(); return; }
-    if (err) err.textContent = '';
-    /* 审核时间只取一次，保证处理记录与主字段时间一致 */
-    var at = nowStr();
-    l.history = l.history || [];
-    l.history.push({
-      status: status, auditor: CURRENT_USER, auditTime: at, opinion: reason
-    });
-    l.status = status;
-    l.auditor = CURRENT_USER;
-    l.auditTime = at;
-    l.opinion = reason;
-    save();
-    /* 状态闭环（2026-11-26）：审核「已通过」= 该错卡的终态结论，
-       自动把该卡所有「存在冲突」的对账日志置为「已解决」并留痕（MRL_API 落地）；
-       「已驳回」不动对账日志——冲突还要医院修正，对账侧无结论可写。
-       对账模块未加载时静默跳过，不阻塞审核动作本身。 */
-    var resolved = 0;
-    if (status === '已通过' && window.MRL_API && window.MRL_API.resolveByCase) {
-      try { resolved = window.MRL_API.resolveByCase(l.caseId, '审核通过，以主记录为准', CURRENT_USER) || 0; } catch (e2) { resolved = 0; }
-    }
-    /* 保存后关闭弹窗并刷新清单，行内处理状态与审核人 / 时间即时更新 */
-    var ov = document.querySelectorAll('.cd-overlay');
-    for (var i = 0; i < ov.length; i++) if (ov[i].querySelector('#rqc-dispose')) ov[i].remove();
-    refresh();
-    toast('已标记为「' + status + '」，审核人与审核时间已留痕' +
-      (resolved ? '；该病例 ' + resolved + ' 条冲突已随审核通过自动置为已解决' : ''));
-  }
 
   /* ==================== 供外部无界面写审核结论 ====================
      多源对账页的「审核」弹窗走这里：与 saveStatus 同一套规则（只改处理结果字段、
-     history 追加不覆盖、「已通过」联动 MRL 冲突结案），只是不依赖 DOM 表单。 */
+     history 追加不覆盖、「通过」联动 MRL 冲突结案），只是不依赖 DOM 表单。 */
   function auditByCase(caseId, status, opinion, who) {
     if (!caseId) return { ok: false, msg: '缺少病例ID' };
-    if (status !== '待审核' && status !== '已通过' && status !== '已驳回') {
+    if (status !== '待定' && status !== '通过' && status !== '驳回') {
       return { ok: false, msg: '不支持的审核结论：' + status };
     }
     var l = null;
@@ -2143,8 +2261,8 @@
       if (String(r.caseId) !== String(caseId)) return;
       if (!l) { l = r; return; }
       /* auditTime 为空 = 尚未审核过的记录，不能当成「最新」：
-         否则一张卡同时有「已驳回（有时间）」和「待审核（无时间）」时，
-         会写到待审核那条上，已驳回那条的历史就断了。 */
+         否则一张卡同时有「驳回（有时间）」和「待定（无时间）」时，
+         会写到待定那条上，驳回那条的历史就断了。 */
       var a = String(r.auditTime || ''), b = String(l.auditTime || '');
       if (a && (!b || a >= b)) l = r;
     });
@@ -2154,17 +2272,20 @@
     var at = nowStr();
     var actor = who || CURRENT_USER;
     /* 审核意见选填（2026-11-27）：留空时按结论自动补一句，history 与报告不留空 */
-    var txt = reason || (status === '已通过' ? '审核通过，以主记录为准'
-      : status === '已驳回' ? '退回机构修正后重报' : '退回未审核，等待复核受理');
+    var txt = reason || (status === '通过' ? '审核通过，以主记录为准'
+      : status === '驳回' ? '退回机构修正后重报' : '退回未审核，等待复核受理');
     l.history = l.history || [];
     l.history.push({ status: status, auditor: actor, auditTime: at, opinion: txt });
     l.status = status;
     l.auditor = actor;
     l.auditTime = at;
     l.opinion = txt;
+    /* 处理人只在「驳回」（需整改）时有意义：通过 / 待定一律清空，
+       避免清单里出现「通过还给某人挂着整改责任」的错位（2026-12-03） */
+    if (status !== '驳回') l.handler = '';
     save();
     var resolved = 0;
-    if (status === '已通过' && window.MRL_API && window.MRL_API.resolveByCase) {
+    if (status === '通过' && window.MRL_API && window.MRL_API.resolveByCase) {
       try { resolved = window.MRL_API.resolveByCase(l.caseId, '审核通过，以主记录为准', actor) || 0; } catch (e2) { resolved = 0; }
     }
     return { ok: true, status: status, auditTime: at, resolved: resolved };
@@ -2194,8 +2315,7 @@
         ? '发病日期（' + d.incidenceDate + '）晚于报告日期（' + d.reportDate + '）'
         : '诊断 ' + d.diagnosis + '，ICD-10 编码 ' + d.icd10 + '，需核实',
       problemType: hits[0].name,
-      roundCode: '初审轮',
-      status: dictNames('statuses')[0] || '待审核',
+      status: dictNames('statuses')[0] || '待定',
       auditor: '—', auditTime: '', opinion: '',
       history: []
     };
@@ -2251,7 +2371,7 @@
       return;
     }
     if (cmd === 'reset') {
-      ST.filters = { caseId: '', problemType: '', status: '', org: '', region: '', cancer: '', year: '', auditorRole: '', auditor: '',
+      ST.filters = { caseId: '', problemType: '', status: '', org: '', region: '', cancer: '', year: '', auditor: '',
         auditStatus: '', range: '全部', auditStart: '', auditEnd: '' };
       ST.page = 1; refresh(); return;
     }
@@ -2270,6 +2390,7 @@
       return;
     }
     if (cmd === 'effstat') { openEffStat(); return; }
+    /* 审核记录全量清单弹窗已删除（2026-12-04 用户要求），cmd=archive 不再有入口 */
     /* 审核耗时统计报告：从统计弹窗点「生成报告」 */
     if (cmd === 'effReport') { openEffReport(); return; }
     if (cmd === 'effdim') {
@@ -2285,7 +2406,7 @@
       return;
     }
     /* 行内「轨迹」入口已删除（2026-11-27）：需求原文只要求「查看指定病例的完整审核流程记录」，
-       「审核」弹窗上半部分（renderCaseHistory）已经逐轮列出该病例的轮次/角色/状态/审核人/时间/意见，
+       「审核」弹窗上半部分（renderCaseHistory）已经逐条列出该病例的状态/审核人/时间/意见，
        再加一个按钮属于重复入口，还占操作列宽度。openTrace 保留但不再挂按钮，
        需要时可从控制台 window.RQC.trace(caseId) 调用。 */
     /* 病例ID / 报告卡ID 跳转（2026-11-27，与错卡对账页同一套行为）：
@@ -2311,13 +2432,16 @@
     /* 单病例审核历史导出：动作名是 rqc:exportCase:<caseId>，
        按 ':' 拆开后 cmd = 'exportCase'（不是 'export'），必须单独一支，否则落空 */
     if (cmd === 'exportCase') { exportCaseHistory(parts.slice(2).join(':')); return; }
+    /* 审核流程记录导出（管理分析用）：CSV 给 Excel 透视，JSON 给 BI */
+    if (cmd === 'flowCsv') { exportAuditFlowCsv(); return; }
+    if (cmd === 'flowJson') { exportAuditFlowJson(); return; }
     if (cmd === 'push') { pushUpstream(); return; }
     /* 行内「对账明细」：切到外壳「错卡对账」页签并限定该病例 */
     if (cmd === 'torecon') {
       if (window.QC_HUB && window.QC_HUB.go) window.QC_HUB.go('recon', { caseId: parts.slice(2).join(':') });
       return;
     }
-    if (cmd === 'saveStatus') { saveStatus(parts.slice(2).join(':')); return; }
+    /* saveStatus 分支已删除（2026-12-03）：审核记录改为纯只读，不再提供人工改状态入口 */
     /* dictgroup / dict / runapi / copyapi 四个分支已随「规则与权限」下线删除（2026-11-27） */
   }
   document.addEventListener('click', function (e) {
@@ -2412,7 +2536,7 @@
     /* 作为一级菜单注入，插在「质控管理」之前：
        ① 二级菜单藏在默认折叠的分组里，用户多次反馈找不到；
        ② 插在「质控管理」之后会被它展开的十余个子项挤到首屏之外，故放在其前面。 */
-    var item = { id: PAGE, label: '登记质控', icon: '●' };
+    var item = { id: PAGE, label: '登记质控对账', icon: '●' };
     var qcIdx = -1;
     for (var i = 0; i < menuData.length; i++) if (menuData[i] && menuData[i].id === 'quality-control') { qcIdx = i; break; }
     if (qcIdx >= 0) menuData.splice(qcIdx, 0, item);
@@ -2423,7 +2547,7 @@
         var grp = roleMenuTree[k];
         if (!grp || !grp.children) continue;
         for (var m = grp.children.length - 1; m >= 0; m--) if (grp.children[m] && grp.children[m].id === PAGE) grp.children.splice(m, 1);
-        if (grp.group === '审核质控') grp.children.push({ id: PAGE, label: '登记质控' });
+        if (grp.group === '审核质控') grp.children.push({ id: PAGE, label: '登记质控对账' });
       }
     }
   }
@@ -2494,6 +2618,42 @@
       });
       return best ? best.status : '';
     },
+    /* 该病例最新审核记录的审核时间（yyyy-MM-dd HH:mm:ss）；无记录返回 ''。
+       供错卡对账按「审核时间」维度筛选使用。 */
+    latestAuditTimeOf: function (caseId) {
+      var best = null;
+      DB.records.forEach(function (l) {
+        if (String(l.caseId) !== String(caseId)) return;
+        if (!l.auditTime) return;
+        if (!best || String(l.auditTime) >= String(best.auditTime)) best = l;
+      });
+      return best ? String(best.auditTime) : '';
+    },
+    /* 该病例的全部审核记录（2026-12-04：审核记录不再是独立页签，
+       改为在错卡对账的审核弹窗里按病例展示）。只回展示所需事实。 */
+    recordsOfCase: function (caseId) {
+      var out = [];
+      if (!caseId) return out;
+      DB.records.forEach(function (l) {
+        if (String(l.caseId) !== String(caseId)) return;
+        out.push({
+          auditId: l.auditId,
+          /* 来源整改工单号：审核弹窗用它把「处理状态」对齐到工单当前节点 */
+          woId: l.woId || '',
+          status: l.status || '待定',
+          problemType: l.problemType || '',
+          /* 处理人只在「驳回」时才有意义，其它状态一律不带 */
+          handler: (l.status === '驳回' && l.handler) ? l.handler : '',
+          auditor: l.auditor || '',
+          auditTime: l.auditTime || '',
+          durationH: Number(l.durationH) || 0,
+          opinion: l.opinion || '',
+          traceCount: (l.history || []).length
+        });
+      });
+      out.sort(function (a, b) { return String(a.auditTime) < String(b.auditTime) ? 1 : -1; });
+      return out;
+    },
     /* 该病例最新审核记录的完整事实 + 处理历史（对账页审核弹窗只读展示用）
        history 直接返回落库数组，不做「补当前记录」的猜测：
        种子数据 history 为空是事实（那条记录还没有任何处理动作），
@@ -2510,7 +2670,7 @@
       if (!best) return {};
       return {
         status: best.status, auditor: best.auditor, auditTime: best.auditTime,
-        opinion: best.opinion, roundCode: best.roundCode || '',
+        opinion: best.opinion,
         auditId: best.auditId,
         history: (best.history || []).slice()
       };
@@ -2518,6 +2678,68 @@
     /* 写入审核结论（对账页「审核」弹窗的唯一写入口，返回 {ok, msg, resolved}） */
     audit: function (caseId, status, opinion, operator) {
       return auditByCase(caseId, status, opinion, operator);
+    },
+    /* 新增一条审核记录（整改工单派单时调用）：返回新审计ID或 null。
+       与 audit 的区别：audit 改现有记录的状态，createRecord 往列表里加一行，
+       这样「审核记录」页签能直接看到本次派单产生的新审核。
+       woId = 来源整改工单号，用于幂等（同一工单重复调用不会再加行）。
+       info = 工单上的补充字段（处理人 / 涉及字段 / 机校结果 / 轮次 / 审核意见），
+       让审核记录清单与工单详情显示同一套事实，不各存一份。 */
+    createRecord: function (caseId, status, opinion, who, problemType, woId, info) {
+      if (!caseId) return null;
+      /* 幂等：该工单已有记录就直接返回它的审计号，不重复建 */
+      if (woId) {
+        var hit = null;
+        DB.records.forEach(function (r) { if (r.woId === woId) hit = r; });
+        if (hit) return hit.auditId;
+      }
+      var c = null;
+      DB.cases.forEach(function (x) { if (String(x.caseId) === String(caseId)) c = x; });
+      if (!c) return null;
+      info = info || {};
+      var seq = DB.records.length + 1;
+      var at = nowStr();
+      var actor = who || CURRENT_USER;
+      var txt = String(opinion || '').trim() || '审核派单，待整改后复核';
+      var rec = {
+        auditId: 'AUD-2026-' + pad(seq, 5),
+        caseId: c.caseId,
+        woId: woId || '',
+        /* 以下几项来自整改工单，让审核记录与工单详情显示同一事实 */
+        handler: info.handler || '',
+        handlerAccount: info.handlerAccount || '',
+        icd10: c.icd10,
+        incidenceDate: c.incidenceDate,
+        diagnosis: '诊断 ' + (c.diagnosis || '—') + '，ICD-10 编码 ' + (c.icd10 || '—') + '，需核实',
+        problemType: problemType || '编码错误',
+        status: status || '待定',
+        auditor: actor,
+        auditTime: at,
+        opinion: txt,
+        durationH: 0,
+        history: [{ status: status || '待定', auditor: actor, auditTime: at, opinion: txt }]
+      };
+      DB.records.push(rec);
+      var ok = save();
+      /* 需求 9.4：审核结论为「通过」时，该病例所有「存在冲突」的对账日志
+         自动置「已解决」。派单时就选「通过」也走同一条规则，不能只在复核通过时结案。 */
+      if (ok && (status === '通过') && window.MRL_API && window.MRL_API.resolveByCase) {
+        try { window.MRL_API.resolveByCase(c.caseId, '审核通过，以主记录为准', actor); } catch (e) {}
+      }
+      return ok ? rec.auditId : null;
+    },
+    /* 只在「驳回」时设置处理人，其余状态传空字符串清空。
+       工单复核通过 / 退回时调用，保证清单里的责任人跟状态一致。 */
+    setHandler: function (caseId, handlerName) {
+      if (!caseId) return false;
+      var hit = false;
+      DB.records.forEach(function (r) {
+        if (String(r.caseId) !== String(caseId)) return;
+        r.handler = handlerName || '';
+        hit = true;
+      });
+      if (hit) save();
+      return hit;
     }
   };
   window.RQC = {
@@ -2539,9 +2761,11 @@
     trace: function (caseId) { openTrace(caseId); },
     jump: function (caseId) {
       ST.filters.caseId = caseId || '';
-      ST.section = 'records'; ST.page = 1;
+      ST.page = 1;
+      /* 2026-12-04：审核记录页签已下线，定位病例改为落到错卡对账页；
+         该病例的审核记录在对账行内「审核 / 审核中」弹窗里就能看到。 */
       if (window.QC_HUB && window.QC_HUB.embedded && window.QC_HUB.embedded()) {
-        if (typeof window.QC_HUB.open === 'function') window.QC_HUB.open('records');
+        if (typeof window.QC_HUB.go === 'function') window.QC_HUB.go('recon', { caseId: caseId || '' });
         return;
       }
       if (typeof window.navigateTo === 'function') window.navigateTo(PAGE + (caseId ? '|' + caseId : ''));

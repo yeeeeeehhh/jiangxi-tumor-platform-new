@@ -1,5 +1,5 @@
 /* ============================================================================
- * reg-qc-hub.js — 质控管理 ▸ 登记质控与数据对账（合并外壳）
+ * reg-qc-hub.js — 质控管理 ▸ 登记质控对账（合并外壳）
  *
  * 把两个原本并列的模块合成**一个入口、一条页签栏、一份权限**：
  *   registration-qc.js        提供 审核记录 / 审核效率 / 规则字典 / API
@@ -27,32 +27,38 @@
   };
   var PAGE = 'registration-qc';       /* 保留原名：深链与角色权限树不用改 */
   var OLD_PAGE = 'multi-source-recon';/* 旧入口：只做删除与重定向，不再出现在菜单 */
-  var TITLE = '登记质控与数据对账';
+  var TITLE = '登记质控对账';
 
   /* ---------- 页签定义：一处声明，导航与装配共用 ----------
      2026-11-26 页签收窄（5→3）：业务定义 = 多元对账只放报错的卡，审核记录审这些错卡。
        · 原「审核效率」并入「审核记录」页顶部统计区（F07/F13 功能不丢，只是不再单列页签）
        · 原「冲突分析」并入「错卡对账」页顶部统计区（F07 同理）
+     2026-12-02 整改工单闭环融入「错卡对账」（不设独立页签）：列表新增「整改工单」列
+       （发起审核 / 状态徽标+查看），顶部为按登录账号隔离的待办区，均由 card-audit-ticket.js 提供。
      默认落在「错卡对账」：先看哪错了，再看怎么处理。 */
   var TABS = [
-    { id: 'recon', label: '错卡对账', mod: 'mrl', hint: '报错卡的逐来源对账：哪个来源哪个字段对不上、处理到哪' },
-    { id: 'records', label: '审核记录', mod: 'rqc', hint: '这些错卡的审核流水：走到哪一步、谁审的、结论与意见' },
-    { id: 'dict', label: '字典维护', mod: 'rqc', hint: '维护处理状态 / 问题类型 / 审核人角色 / 审核轮次' },
+    { id: 'recon', label: '错卡对账', mod: 'mrl', hint: '报错卡的逐来源对账 + 整改工单：对不上就派单，处理人接单整改、复核人结单（card-audit-ticket.js）' },
+    { id: 'dict', label: '字典维护', mod: 'rqc', hint: '维护处理状态 / 问题类型' },
     { id: 'api', label: 'API 对接', mod: 'rqc', hint: '对外只读查询契约 + 页面内试运行，字段与 JSON 导出一致' }
   ];
-  /* 页签 → 各模块内部视图：analysis 已并入 work/records，深链仍兼容 */
-  var RQC_SECTION = { records: 'records', dict: 'dict', api: 'api' };
+  /* 页签 → 各模块内部视图。
+     2026-12-04：「审核记录」页签已下线——审核记录不再单独占入口，
+     改为在错卡对账行内「审核」弹窗里按病例只读展示（card-audit-ticket.js recordsSectionHtml）。
+     旧深链 registration-qc|records 一律回落到错卡对账。 */
+  var RQC_SECTION = { dict: 'dict', api: 'api' };
   var MRL_VIEW = { recon: 'work' };
 
   var ST = { tab: 'recon', role: '系统管理员' };
 
   /* 权限矩阵 UI（「规则与权限」页签）已于 2026-11-27 整块下线；
      权限数据本身仍保留：页头的「权限视角」切换与 renderBody 的查看/更新判断还在用它。 */
-  /* 系统既有角色（与权限矩阵同一套口径）：个人审核员只能查看，不能导出/更新/生成报告 */
+  /* 系统既有角色（与权限矩阵同一套口径）：个人审核员只能查看，不能导出/更新/生成报告。
+     角色名里的「复审员 / 初审员」已于 2026-12-02 随多级审核概念删除，
+     改为按数据范围命名：省级审核员 / 市级审核员。 */
   var DEFAULT_PERMS = [
     { role: '系统管理员', view: true, export: true, update: true, resolve: true, config: true },
-    { role: '省级复审员', view: true, export: true, update: true, resolve: true, config: false },
-    { role: '市级初审员', view: true, export: true, update: true, resolve: false, config: false },
+    { role: '省级审核员', view: true, export: true, update: true, resolve: true, config: false },
+    { role: '市级审核员', view: true, export: true, update: true, resolve: false, config: false },
     { role: '医院质控员', view: true, export: false, update: false, resolve: false, config: false },
     { role: '个人审核员', view: true, export: false, update: false, resolve: false, config: false }
   ];
@@ -88,7 +94,7 @@
         if (list[i] && list[i].children) strip(list[i].children);
       }
     })(menuData);
-    /* 2. 本入口改名（登记质控 → 登记质控与数据对账），保持在「质控管理」之前的一级位置 */
+    /* 2. 本入口改名为「登记质控对账」，保持在「质控管理」之前的一级位置 */
     var found = false;
     menuData.forEach(function (m) {
       if (m && m.id === PAGE) { m.label = TITLE; found = true; }
@@ -168,15 +174,26 @@
     if (!permOf(ST.role).view) {
       return '<div class="rqc-empty">当前角色「' + E(ST.role) + '」没有查看权限</div>';
     }
+    /* 兜底：ST.tab 若来自旧状态（records / tickets 等已下线页签），一律回落到错卡对账。 */
+    normalizeTab();
     if (ST.tab === 'recon') {
       return (window.MRL && window.MRL.renderBody) ? window.MRL.renderBody('work') :
         '<div class="rqc-empty">多源对账模块未加载</div>';
     }
-    /* 审核记录（含效率统计，原 efficiency 页签已并入） */
+    /* 改派工单已并入错卡对账：行内「审核」+ 顶部待办区，由 CAT 提供 */
     return (window.RQC && window.RQC.renderBody) ? window.RQC.renderBody(RQC_SECTION[ST.tab]) :
       '<div class="rqc-empty">登记质控模块未加载</div>';
   }
+  /* 页签兜底：ST.tab 若来自旧状态 / 旧深链（records、tickets 等已下线页签），
+     一律回落到错卡对账。必须在 renderHead 之前调用，否则页签高亮会落空。 */
+  function normalizeTab() {
+    var known = false;
+    TABS.forEach(function (t) { if (t.id === ST.tab) known = true; });
+    if (!known) ST.tab = 'recon';
+    return ST.tab;
+  }
   function renderPage() {
+    normalizeTab();
     return '<div class="qch-wrap">' + renderHead() + renderBody() + '</div>';
   }
   function refresh() {
@@ -214,10 +231,12 @@
   try { BOOT_HASH = decodeURIComponent((location.hash || '').replace(/^#/, '')).trim(); } catch (e) {}
 
   var TAB_OF_ROUTE = {
-    'registration-qc': 'records',
-    'registration-qc|records': 'records',
-    'registration-qc|analysis': 'records',
-    'registration-qc|efficiency': 'records',
+    'registration-qc': 'recon',
+    'registration-qc|records': 'recon',   /* 2026-12-04 审核记录页签已下线，旧深链回落错卡对账 */
+    'registration-qc|analysis': 'recon',
+    'registration-qc|efficiency': 'recon',
+    'registration-qc|recon': 'recon',
+    'registration-qc|tickets': 'recon',   /* 2026-12-02 合并：整改工单已并入错卡对账，旧深链回落 */
     'multi-source-recon': 'recon',
     'multi-source-recon|work': 'recon',
     'multi-source-recon|analysis': 'recon',
@@ -229,11 +248,11 @@
     var tail = parts.length > 1 ? parts.slice(1).join('|') : '';
     var tab = TAB_OF_ROUTE[s] || null;
     /* 带参深链：registration-qc|<病例ID> / multi-source-recon|<病例ID> 都是「定位这个病例」 */
-    if (!tab && tail) tab = (parts[0] === OLD_PAGE) ? 'recon' : 'records';
+    if (!tab && tail) tab = 'recon';
     if (tab) ST.tab = tab;
     /* 视图名（work / analysis / config / records）不是病例ID，必须先剔掉，
        否则深链 multi-source-recon|work 会被当成「限定病例 work」（既有 bug，2026-11-27 修） */
-    if (tail === 'work' || tail === 'analysis' || tail === 'config' || tail === 'records') tail = '';
+    if (tail === 'work' || tail === 'analysis' || tail === 'config' || tail === 'records' || tail === 'tickets' || tail === 'recon') tail = '';
     if (tail) {
       /* 病例ID：两个模块都支持按病例限定 */
       try { if (window.RQC && window.RQC.state) { window.RQC.state.filters.caseId = tail; window.RQC.state.page = 1; } } catch (e) {}
@@ -254,7 +273,7 @@
     }
     syncRoleToModules();
     if (typeof window.setActiveMenu === 'function') window.setActiveMenu(PAGE);
-    /* 面包屑用「首页 ▸ 登记质控与数据对账 ▸ <页签名>」，与页签栏一致；
+    /* 面包屑用「首页 ▸ 登记质控对账 ▸ <页签名>」，与页签栏一致；
        直接调 updateBreadcrumb(PAGE) 只会拿到菜单里的标签，看不出当前在哪一页签。 */
     var tabLabel = '';
     TABS.forEach(function (t) { if (t.id === ST.tab) tabLabel = t.label; });
@@ -353,18 +372,14 @@
     route: route,
     /* 是否处于「外壳接管」状态：两个模块用它决定自己要不要自绘整页 */
     embedded: function () { return true; },
-    /* 2026-11-26 新增：两个页签之间的互跳入口（错卡对账 ⇄ 审核记录）。
-       go(tabId, { caseId }) = 切到指定页签，并把病例限定写入目标模块筛选状态，
-       两侧行内「对账明细 / 审核」按钮与 MRL_API.jumpToAudit 都走这里。 */
+    /* 页签互跳（2026-12-04 收窄）：审核记录已并入错卡对账的审核弹窗，
+       这里只支持切到错卡对账并限定病例——旧调用传 'records' 也回落过来，不报错。 */
     go: function (tabId, params) {
       var cid = params && params.caseId ? String(params.caseId) : '';
-      if (tabId !== 'recon' && tabId !== 'records') tabId = 'recon';
+      tabId = tabId || 'recon';
       try {
-        if (tabId === 'recon' && window.MRL && window.MRL.state) {
+        if (window.MRL && window.MRL.state) {
           window.MRL.state.filters.caseId = cid; window.MRL.state.page = 1; window.MRL.state.view = 'work';
-        }
-        if (tabId === 'records' && window.RQC && window.RQC.state) {
-          window.RQC.state.filters.caseId = cid; window.RQC.state.page = 1; window.RQC.state.section = 'records';
         }
       } catch (e) {}
       open(tabId);

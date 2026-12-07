@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>画像总览 · 蓝图样张（待评审，未接入 app）</title>
+<style>
+/* 令牌取自宿主 app.html，未新增任何色值与字号 */
+:root{
+  --color-primary-200:#c2d4e6;--color-primary-300:#9ab0c8;--color-primary-400:#6b89ad;--color-primary-500:#4d6d96;--color-primary-600:#3d5a80;--color-primary-700:#31496a;--color-primary-800:#244765;--color-primary-900:#1a3450;
+  --color-gray-50:#f3f6fa;--color-gray-100:#eef2f7;--color-gray-200:#dfe5ec;--color-gray-300:#c7d0dc;--color-gray-400:#94a3b8;--color-gray-500:#667085;--color-gray-600:#4e5a6e;--color-gray-700:#3b4657;--color-gray-800:#2d3745;
+  --color-danger-solid:#dc3545;--color-warning-solid:#dd6b20;--color-success-solid:#2e7d32;
+  --space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;
+  --radius-sm:6px;--radius-md:8px;--radius-pill:999px;
+  --shadow-xs:0 1px 2px rgba(27,36,50,.05);
+  --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  --font-num:"Segoe UI","SF Mono",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --fs-h1:20px;--fs-h2:16px;--fs-h3:15px;--fs-body:14px;--fs-sm:13px;--fs-xs:12px;--fs-stat:24px;--fs-stat-sm:18px;
+  --color-border:var(--color-gray-200);--color-text-title:var(--color-gray-800);--color-text-body:var(--color-gray-700);--color-text-muted:var(--color-gray-500);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:var(--font-sans);font-size:var(--fs-body);color:var(--color-text-body);background:var(--color-gray-50);overflow:hidden}
+/* 以下为宿主外壳的近似还原，仅用于样张定位 */
+.topbar{position:fixed;top:0;left:0;right:0;height:56px;background:var(--color-primary-700);color:#fff;display:flex;align-items:center;padding:0 20px;gap:16px}
+.topbar b{font-size:18px}.topbar span{margin-left:auto;font-size:13px}
+.sidebar{position:fixed;top:56px;left:0;bottom:0;width:240px;background:#fff;border-right:1px solid var(--color-border);padding:12px 0;font-size:13px;overflow:hidden}
+.sidebar div{padding:0 20px;height:32px;line-height:32px;color:var(--color-gray-700)}
+.sidebar .l2{padding-left:36px}.sidebar .on{background:var(--color-primary-50,#e8f2ff);color:var(--color-primary-800);font-weight:600;box-shadow:inset 3px 0 0 var(--color-primary-600)}
+.main{position:fixed;top:56px;left:240px;right:0;bottom:0;padding:20px;overflow:auto}
+.crumbs{height:40px;background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);font-size:13px;display:flex;align-items:center;padding:0 12px;margin-bottom:16px;color:var(--color-gray-600)}
+/* ===== 画像总览：sov- ===== */
+.sov{display:flex;flex-direction:column;gap:var(--space-4)}
+.sov-head,.panel.sov-sec{background:#fff;border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-xs)}
+.sov-head{padding:var(--space-3) var(--space-5)}
+.sov-title-row{display:flex;align-items:center;gap:var(--space-3);min-height:29px}
+.sov-title{margin:0;font-size:var(--fs-h1);font-weight:600;color:var(--color-text-title);line-height:1.35}
+.badge{display:inline-flex;align-items:center;height:24px;border-radius:var(--radius-pill);padding:0 8px;font-size:var(--fs-xs);font-weight:600;background:#fff7db;color:#8a6100}
+.sov-scale{margin-left:auto;display:flex;align-items:baseline;gap:var(--space-6)}
+.sov-scale .sov-kpi-k{display:inline;margin-right:var(--space-2)}
+.sov-scale .sov-kpi-v{display:inline;font-size:var(--fs-stat);margin:0}
+.sov-scale .sov-kpi-s{display:inline;margin-left:var(--space-1)}
+.sov-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--space-3) var(--space-4);margin-top:var(--space-3);padding-top:var(--space-3);border-top:1px solid var(--color-border)}
+.sov-filter label{display:flex;flex-direction:column;gap:5px;font-size:var(--fs-sm);color:var(--color-text-muted)}
+.sov-filter select,.sov-filter input{height:34px;border:1px solid var(--color-gray-300);border-radius:var(--radius-sm);background:#fff;padding:0 10px;font-size:13px;font-family:var(--font-sans);color:var(--color-text-body);min-width:120px}
+.sov-range{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--color-text-muted)}
+.btn{height:34px;padding:0 12px;font-size:13px;border:1px solid var(--color-gray-300);border-radius:var(--radius-sm);background:#fff;color:var(--color-text-body)}
+.sov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:stretch}
+.sov-group-title{margin:0;padding-left:10px;border-left:3px solid var(--color-primary-600);font-size:var(--fs-h2);font-weight:600;color:var(--color-text-title);line-height:1.35}
+.panel.sov-sec{margin:0;display:flex;flex-direction:column}
+.sov-sec-head{padding:12px 20px;border-bottom:1px solid var(--color-border);display:flex;justify-content:space-between;align-items:center;gap:var(--space-3)}
+.sov-sec-head h2{margin:0;font-size:var(--fs-h2);font-weight:600;color:var(--color-text-title);line-height:1.35}
+.sov-dims .sov-sec-head h2{font-size:var(--fs-h3)}
+.sov-sec-meta{font-size:var(--fs-sm);color:var(--color-text-muted);white-space:nowrap}
+.sov-sec-body{padding:var(--space-4) var(--space-5);display:flex;flex-direction:column;gap:var(--space-3);flex:1}
+.sov-kpis{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--space-4)}
+.sov-kpis-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sov-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4) var(--space-6)}
+/* 指标块 */
+.sov-kpi-k{font-size:var(--fs-sm);font-weight:500;color:var(--color-text-muted);line-height:1.35}
+.sov-kpi-v{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-size:var(--fs-stat);font-weight:700;color:var(--color-text-title);line-height:1.15;margin-top:2px;white-space:nowrap}
+.sov-dims .sov-kpi-v{font-size:var(--fs-stat-sm)}
+.sov-kpi-v small{font-size:var(--fs-sm);font-weight:500;color:var(--color-text-body);margin-left:4px}
+.sov-kpi-s{font-size:var(--fs-xs);color:var(--color-text-muted);line-height:1.35;margin-top:2px;white-space:nowrap}
+/* 构成条：指标块内（不带名称）或独立成块（带名称） */
+.sov-k{font-size:var(--fs-sm);font-weight:500;color:var(--color-text-muted);line-height:1.35;margin-bottom:var(--space-2)}
+.sov-share{margin-top:var(--space-2)}
+.sov-share-bar{display:flex;height:8px;border-radius:var(--radius-pill);overflow:hidden;background:var(--color-gray-100)}
+.sov-share-bar span{display:block;width:var(--w);background:var(--c)}
+.sov-share-legend{list-style:none;margin:var(--space-2) 0 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);line-height:1.35;font-size:var(--fs-body);color:var(--color-text-title)}
+.sov-share-legend li{display:flex;align-items:center;white-space:nowrap}
+.sov-share-legend i{width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px}
+.sov-share-legend b{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-weight:600;margin-left:4px}
+/* 条形列表 */
+.sov-bars-row{display:grid;grid-template-columns:var(--label,72px) minmax(24px,1fr) auto;align-items:center;gap:var(--space-2);height:var(--space-6);font-size:var(--fs-body);color:var(--color-text-title)}
+.sov-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sov-track{height:8px;border-radius:var(--radius-pill);overflow:hidden;background:var(--color-gray-100)}
+.sov-track span{display:block;height:100%;width:var(--w);background:var(--c,var(--color-primary-600));border-radius:var(--radius-pill)}
+.sov-num{display:flex;justify-content:flex-end;align-items:baseline;gap:var(--space-2);white-space:nowrap}
+.sov-val{font-family:var(--font-num);font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+.sov-val small{font-size:var(--fs-sm);font-weight:500;color:var(--color-text-body);margin-left:3px}
+.sov-pct{font-family:var(--font-num);font-variant-numeric:tabular-nums;font-weight:600;min-width:46px;text-align:right}
+.sov-rest .sov-label{color:var(--color-text-muted)}
+.sov-rest .sov-track span{background:var(--color-gray-400)}
+@media(max-width:1099px){.sov-grid,.sov-cols{grid-template-columns:minmax(0,1fr)}.sov-title-row{flex-wrap:wrap;row-gap:var(--space-2)}.sov-scale{margin-left:0;width:100%;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<div class="topbar"><b>江西省肿瘤登记直报系统</b><span>南昌市东湖区登记处（区县级登记处）　2026/12/7 08:21:44</span></div>
+<div class="sidebar">
+  <div>首页</div><div>报卡管理</div><div>随访结局管理</div><div>死亡信息管理</div><div>数据中心</div><div>年报</div><div>专科画像</div>
+  <div class="l2 on">画像总览</div><div class="l2">患者专科画像</div><div class="l2">画像指标汇总</div><div class="l2">画像配置</div>
+</div>
+<div class="main">
+  <div class="crumbs">首页　›　专科画像　›　画像总览</div>
+  <div class="sov">
+
+    <header class="sov-head">
+      <div class="sov-title-row">
+        <h1 class="sov-title">画像总览</h1><span class="badge">示例数据</span>
+        <div class="sov-scale">
+          <div class="sov-kpi"><span class="sov-kpi-k">纳入患者数</span><span class="sov-kpi-v">17<small>人</small></span></div>
+          <div class="sov-kpi"><span class="sov-kpi-k">纳入瘤例数</span><span class="sov-kpi-v">18<small>例</small></span></div>
+          <div class="sov-kpi"><span class="sov-kpi-k">关键字段完整患者比例</span><span class="sov-kpi-v">76.5<small>%</small></span><span class="sov-kpi-s">13 / 17 人</span></div>
+        </div>
+      </div>
+      <div class="sov-filter">
+        <label>户籍地市<select><option>全部</option></select></label>
+        <label>瘤种<select><option>全部</option></select></label>
+        <label>确诊日期<span class="sov-range"><input type="text" placeholder="开始日期">　至　<input type="text" placeholder="结束日期"></span></label>
+        <label>统计截止日<input value="2026-12-06"></label>
+        <button class="btn">重置</button>
+      </div>
+    </header>
+
+    <div class="sov-grid">
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>医保费用</h2><span class="sov-sec-meta">费用数据截至 2026-10-30</span></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis">
+            <div class="sov-kpi"><div class="sov-kpi-k">医疗总费用</div><div class="sov-kpi-v">534,720.00<small>元</small></div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">人均医疗费用</div><div class="sov-kpi-v">41,132.31<small>元</small></div><div class="sov-kpi-s">有结算患者 13 / 17 人</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">个人支付占比</div><div class="sov-kpi-v">29.1<small>%</small></div>
+              <div class="sov-share"><div class="sov-share-bar"><span style="--w:66.3%;--c:var(--color-primary-600)"></span><span style="--w:29.1%;--c:var(--color-warning-solid)"></span><span style="--w:4.6%;--c:var(--color-success-solid)"></span></div>
+              <ul class="sov-share-legend"><li style="--c:var(--color-primary-600)"><i></i>医保基金支付<b>66.3%</b></li><li style="--c:var(--color-warning-solid)"><i></i>个人支付<b>29.1%</b></li><li style="--c:var(--color-success-solid)"><i></i>其他保障支付<b>4.6%</b></li></ul></div>
+            </div>
+            <div class="sov-kpi"><div class="sov-kpi-k">省外医疗费用</div><div class="sov-kpi-v">58,600.00<small>元</small></div>
+              <div class="sov-share"><div class="sov-share-bar"><span style="--w:89.0%;--c:var(--color-primary-600)"></span><span style="--w:11.0%;--c:var(--color-warning-solid)"></span></div>
+              <ul class="sov-share-legend"><li style="--c:var(--color-primary-600)"><i></i>省内<b>89.0%</b></li><li style="--c:var(--color-warning-solid)"><i></i>省外<b>11.0%</b></li></ul></div>
+            </div>
+          </div>
+          <div><div class="sov-k">费用类别构成</div>
+            <div class="sov-bars-row"><span class="sov-label">药品费</span><span class="sov-track"><span style="--w:25.6%"></span></span><span class="sov-num"><span class="sov-val">136,800.00<small>元</small></span><span class="sov-pct">25.6%</span></span></div>
+            <div class="sov-bars-row"><span class="sov-label">耗材费</span><span class="sov-track"><span style="--w:22.5%"></span></span><span class="sov-num"><span class="sov-val">120,100.00<small>元</small></span><span class="sov-pct">22.5%</span></span></div>
+            <div class="sov-bars-row"><span class="sov-label">手术费</span><span class="sov-track"><span style="--w:21.5%"></span></span><span class="sov-num"><span class="sov-val">115,000.00<small>元</small></span><span class="sov-pct">21.5%</span></span></div>
+            <div class="sov-bars-row"><span class="sov-label">治疗费</span><span class="sov-track"><span style="--w:11.7%"></span></span><span class="sov-num"><span class="sov-val">62,300.00<small>元</small></span><span class="sov-pct">11.7%</span></span></div>
+            <div class="sov-bars-row"><span class="sov-label">检查检验费</span><span class="sov-track"><span style="--w:11.5%"></span></span><span class="sov-num"><span class="sov-val">61,720.00<small>元</small></span><span class="sov-pct">11.5%</span></span></div>
+            <div class="sov-bars-row"><span class="sov-label">其他费用</span><span class="sov-track"><span style="--w:7.3%"></span></span><span class="sov-num"><span class="sov-val">38,800.00<small>元</small></span><span class="sov-pct">7.3%</span></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>转出治疗</h2></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis sov-kpis-3">
+            <div class="sov-kpi"><div class="sov-kpi-k">转出治疗患者</div><div class="sov-kpi-v">8<small>人</small></div><div class="sov-kpi-s">50.0%（8 / 16 人）</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">跨市治疗患者</div><div class="sov-kpi-v">7<small>人</small></div><div class="sov-kpi-s">43.8%（7 / 16 人）</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">跨省治疗患者</div><div class="sov-kpi-v">1<small>人</small></div><div class="sov-kpi-s">6.3%（1 / 16 人）</div></div>
+          </div>
+          <div><div class="sov-k">治疗去向</div>
+            <div class="sov-share-bar"><span style="--w:47.1%;--c:var(--color-primary-600)"></span><span style="--w:47.1%;--c:var(--color-warning-solid)"></span><span style="--w:5.9%;--c:var(--color-gray-400)"></span></div>
+            <ul class="sov-share-legend"><li style="--c:var(--color-primary-600)"><i></i>市内治疗<b>8 人 47.1%</b></li><li style="--c:var(--color-warning-solid)"><i></i>转出治疗<b>8 人 47.1%</b></li><li style="--c:var(--color-gray-400)"><i></i>无治疗记录<b>1 人 5.9%</b></li></ul>
+          </div>
+          <div class="sov-cols">
+            <div style="--label:60px"><div class="sov-k">转出去向</div>
+              <div class="sov-bars-row"><span class="sov-label">南昌市</span><span class="sov-track"><span style="--w:87.5%"></span></span><span class="sov-num"><span class="sov-val">7<small>人</small></span><span class="sov-pct">87.5%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">浙江省</span><span class="sov-track"><span style="--w:12.5%"></span></span><span class="sov-num"><span class="sov-val">1<small>人</small></span><span class="sov-pct">12.5%</span></span></div>
+            </div>
+            <div style="--label:60px"><div class="sov-k">转出患者户籍地</div>
+              <div class="sov-bars-row"><span class="sov-label">抚州市</span><span class="sov-track"><span style="--w:25.0%"></span></span><span class="sov-num"><span class="sov-val">2<small>人</small></span><span class="sov-pct">25.0%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">赣州市</span><span class="sov-track"><span style="--w:12.5%"></span></span><span class="sov-num"><span class="sov-val">1<small>人</small></span><span class="sov-pct">12.5%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">上饶市</span><span class="sov-track"><span style="--w:12.5%"></span></span><span class="sov-num"><span class="sov-val">1<small>人</small></span><span class="sov-pct">12.5%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">宜春市</span><span class="sov-track"><span style="--w:12.5%"></span></span><span class="sov-num"><span class="sov-val">1<small>人</small></span><span class="sov-pct">12.5%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">其余 3 市</span><span class="sov-track"><span style="--w:37.5%"></span></span><span class="sov-num"><span class="sov-val">3<small>人</small></span><span class="sov-pct">37.5%</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <h2 class="sov-group-title">画像维度</h2>
+    <div class="sov-grid sov-dims">
+
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>患者基础</h2></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis">
+            <div class="sov-kpi"><div class="sov-kpi-k">确诊时年龄中位数</div><div class="sov-kpi-v">60<small>岁</small></div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">队列筛查记录覆盖</div><div class="sov-kpi-v">88.2<small>%</small></div><div class="sov-kpi-s">15 / 17 人</div></div>
+          </div>
+          <div class="sov-cols">
+            <div><div class="sov-k">性别</div>
+              <div class="sov-share-bar"><span style="--w:52.9%;--c:var(--color-primary-600)"></span><span style="--w:47.1%;--c:var(--color-primary-300)"></span></div>
+              <ul class="sov-share-legend"><li style="--c:var(--color-primary-600)"><i></i>女<b>9 人 52.9%</b></li><li style="--c:var(--color-primary-300)"><i></i>男<b>8 人 47.1%</b></li></ul>
+            </div>
+            <div><div class="sov-k">医保类型</div>
+              <div class="sov-share-bar"><span style="--w:58.8%;--c:var(--color-primary-600)"></span><span style="--w:23.5%;--c:var(--color-primary-400)"></span><span style="--w:11.8%;--c:var(--color-primary-300)"></span><span style="--w:5.9%;--c:var(--color-gray-400)"></span></div>
+              <ul class="sov-share-legend"><li style="--c:var(--color-primary-600)"><i></i>职工医保<b>58.8%</b></li><li style="--c:var(--color-primary-400)"><i></i>城镇居民<b>23.5%</b></li><li style="--c:var(--color-primary-300)"><i></i>城乡居民<b>11.8%</b></li><li style="--c:var(--color-gray-400)"><i></i>未记录<b>5.9%</b></li></ul>
+            </div>
+          </div>
+          <div class="sov-cols">
+            <div style="--label:84px"><div class="sov-k">确诊时年龄</div>
+              <div class="sov-bars-row"><span class="sov-label">60–69 岁</span><span class="sov-track"><span style="--w:44.4%"></span></span><span class="sov-num"><span class="sov-val">8<small>例</small></span><span class="sov-pct">44.4%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">40–49 岁</span><span class="sov-track"><span style="--w:27.8%"></span></span><span class="sov-num"><span class="sov-val">5<small>例</small></span><span class="sov-pct">27.8%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">50–59 岁</span><span class="sov-track"><span style="--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">70 岁及以上</span><span class="sov-track"><span style="--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">0–39 岁</span><span class="sov-track"><span style="--w:0%"></span></span><span class="sov-num"><span class="sov-val">0<small>例</small></span><span class="sov-pct">0.0%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">未记录</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+            </div>
+            <div style="--label:60px"><div class="sov-k">户籍地市</div>
+              <div class="sov-bars-row"><span class="sov-label">南昌市</span><span class="sov-track"><span style="--w:23.5%"></span></span><span class="sov-num"><span class="sov-val">4<small>人</small></span><span class="sov-pct">23.5%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">抚州市</span><span class="sov-track"><span style="--w:17.6%"></span></span><span class="sov-num"><span class="sov-val">3<small>人</small></span><span class="sov-pct">17.6%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">赣州市</span><span class="sov-track"><span style="--w:11.8%"></span></span><span class="sov-num"><span class="sov-val">2<small>人</small></span><span class="sov-pct">11.8%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">九江市</span><span class="sov-track"><span style="--w:5.9%"></span></span><span class="sov-num"><span class="sov-val">1<small>人</small></span><span class="sov-pct">5.9%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">其余 7 市</span><span class="sov-track"><span style="--w:41.2%"></span></span><span class="sov-num"><span class="sov-val">7<small>人</small></span><span class="sov-pct">41.2%</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>肿瘤特征</h2></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis sov-kpis-3">
+            <div class="sov-kpi"><div class="sov-kpi-k">记录早期分期占比</div><div class="sov-kpi-v">35.3<small>%</small></div><div class="sov-kpi-s">6 / 17 例</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">记录 IV 期占比</div><div class="sov-kpi-v">17.6<small>%</small></div><div class="sov-kpi-s">3 / 17 例</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">病理学诊断记录占比</div><div class="sov-kpi-v">100<small>%</small></div><div class="sov-kpi-s">17 / 17 例</div></div>
+          </div>
+          <div class="sov-cols">
+            <div style="--label:60px"><div class="sov-k">原发部位</div>
+              <div class="sov-bars-row"><span class="sov-label">乳腺</span><span class="sov-track"><span style="--w:22.2%"></span></span><span class="sov-num"><span class="sov-val">4<small>例</small></span><span class="sov-pct">22.2%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">结直肠</span><span class="sov-track"><span style="--w:16.7%"></span></span><span class="sov-num"><span class="sov-val">3<small>例</small></span><span class="sov-pct">16.7%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">肺</span><span class="sov-track"><span style="--w:16.7%"></span></span><span class="sov-num"><span class="sov-val">3<small>例</small></span><span class="sov-pct">16.7%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">胃</span><span class="sov-track"><span style="--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">其余 4 类</span><span class="sov-track"><span style="--w:33.3%"></span></span><span class="sov-num"><span class="sov-val">6<small>例</small></span><span class="sov-pct">33.3%</span></span></div>
+            </div>
+            <div style="--label:60px"><div class="sov-k">分期期别</div>
+              <div class="sov-bars-row"><span class="sov-label">I 期</span><span class="sov-track"><span style="--c:var(--color-success-solid);--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">II 期</span><span class="sov-track"><span style="--c:var(--color-success-solid);--w:22.2%"></span></span><span class="sov-num"><span class="sov-val">4<small>例</small></span><span class="sov-pct">22.2%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">III 期</span><span class="sov-track"><span style="--c:var(--color-warning-solid);--w:44.4%"></span></span><span class="sov-num"><span class="sov-val">8<small>例</small></span><span class="sov-pct">44.4%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">IV 期</span><span class="sov-track"><span style="--c:var(--color-warning-solid);--w:16.7%"></span></span><span class="sov-num"><span class="sov-val">3<small>例</small></span><span class="sov-pct">16.7%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">未记录</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>诊疗过程</h2></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis sov-kpis-3">
+            <div class="sov-kpi"><div class="sov-kpi-k">MDT 记录占比</div><div class="sov-kpi-v">72.2<small>%</small></div><div class="sov-kpi-s">13 / 18 例</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">治疗启动记录覆盖</div><div class="sov-kpi-v">94.4<small>%</small></div><div class="sov-kpi-s">17 / 18 例</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">多方式治疗记录占比</div><div class="sov-kpi-v">58.8<small>%</small></div><div class="sov-kpi-s">10 / 17 例</div></div>
+          </div>
+          <div class="sov-cols">
+            <div style="--label:60px"><div class="sov-k">治疗方式</div>
+              <div class="sov-bars-row"><span class="sov-label">手术</span><span class="sov-track"><span style="--w:72.2%"></span></span><span class="sov-num"><span class="sov-val">13<small>例</small></span><span class="sov-pct">72.2%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">化疗</span><span class="sov-track"><span style="--w:55.6%"></span></span><span class="sov-num"><span class="sov-val">10<small>例</small></span><span class="sov-pct">55.6%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">放疗</span><span class="sov-track"><span style="--w:16.7%"></span></span><span class="sov-num"><span class="sov-val">3<small>例</small></span><span class="sov-pct">16.7%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">靶向</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">内分泌</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">免疫</span><span class="sov-track"><span style="--w:0%"></span></span><span class="sov-num"><span class="sov-val">0<small>例</small></span><span class="sov-pct">0.0%</span></span></div>
+            </div>
+            <div style="--label:84px"><div class="sov-k">确诊至首次治疗</div>
+              <div class="sov-bars-row"><span class="sov-label">0–7 天</span><span class="sov-track"><span style="--w:44.4%"></span></span><span class="sov-num"><span class="sov-val">8<small>例</small></span><span class="sov-pct">44.4%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">8–14 天</span><span class="sov-track"><span style="--w:44.4%"></span></span><span class="sov-num"><span class="sov-val">8<small>例</small></span><span class="sov-pct">44.4%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">15–30 天</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">未记录</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel sov-sec">
+        <div class="sov-sec-head"><h2>随访与结局</h2></div>
+        <div class="sov-sec-body">
+          <div class="sov-kpis sov-kpis-3">
+            <div class="sov-kpi"><div class="sov-kpi-k">随访在管存活患者</div><div class="sov-kpi-v">13<small>人</small></div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">随访日期记录覆盖</div><div class="sov-kpi-v">88.2<small>%</small></div><div class="sov-kpi-s">15 / 17 人</div></div>
+            <div class="sov-kpi"><div class="sov-kpi-k">失访记录患者占比</div><div class="sov-kpi-v">7.1<small>%</small></div><div class="sov-kpi-s">1 / 14 人</div></div>
+          </div>
+          <div class="sov-cols">
+            <div style="--label:96px"><div class="sov-k">生存状态</div>
+              <div class="sov-bars-row"><span class="sov-label">存活</span><span class="sov-track"><span style="--c:var(--color-success-solid);--w:66.7%"></span></span><span class="sov-num"><span class="sov-val">12<small>例</small></span><span class="sov-pct">66.7%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">存活（带瘤）</span><span class="sov-track"><span style="--c:var(--color-warning-solid);--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">死亡</span><span class="sov-track"><span style="--c:var(--color-gray-500);--w:11.1%"></span></span><span class="sov-num"><span class="sov-val">2<small>例</small></span><span class="sov-pct">11.1%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">失访</span><span class="sov-track"><span style="--c:var(--color-danger-solid);--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">未记录</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+            </div>
+            <div style="--label:96px"><div class="sov-k">观察时长（推算）</div>
+              <div class="sov-bars-row"><span class="sov-label">不足 6 个月</span><span class="sov-track"><span style="--w:83.3%"></span></span><span class="sov-num"><span class="sov-val">15<small>例</small></span><span class="sov-pct">83.3%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">6–11.9 个月</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row"><span class="sov-label">12–23.9 个月</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+              <div class="sov-bars-row sov-rest"><span class="sov-label">未记录</span><span class="sov-track"><span style="--w:5.6%"></span></span><span class="sov-num"><span class="sov-val">1<small>例</small></span><span class="sov-pct">5.6%</span></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+</body>
+</html>

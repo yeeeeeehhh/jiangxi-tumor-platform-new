@@ -578,20 +578,42 @@ function renderStats() {
       state.mode = 'burden';
     }
     var content = '';
-    if (state.mode === 'survival') content = renderSurvival();
-    else {
+    if (state.mode === 'quick') {
+      content = (window.QA && typeof window.QA.renderWorkspace === 'function')
+        ? window.QA.renderWorkspace()
+        : '<div class="da-empty">快捷分析模块未加载</div>';
+    } else if (state.mode === 'survival') {
+      content = renderSurvival();
+    } else {
       content = (window.DA && typeof window.DA.renderBurdenBody === 'function')
         ? window.DA.renderBurdenBody()
         : filterBar() + renderBurdenMode();
     }
-    var headMeta = state.mode === 'burden'
+    var headMeta = state.mode === 'burden' || state.mode === 'quick'
       ? ''
       : '<div class="st-head-meta"><span>' + state.year + ' 年</span><span class="dot"></span><span>' +
         htmlEsc(regionName(state.regionId)) + '</span><span class="dot"></span><span>' +
         htmlEsc(siteName(state.siteId)) + '</span><span class="dot"></span><span>' + htmlEsc(state.sex) + '</span></div>';
-    return '<div class="st-page"><div class="st-head"><h3>统计分析</h3>' + headMeta + '</div>' +
+    return '<div class="st-page"><div class="st-head"><h3>年龄别统计</h3>' + headMeta + '</div>' +
+      statsTabs() +
       '<div class="st-workspace' + (state.mode === 'burden' ? ' st-workspace-da' : '') + '">' + content + '</div></div>';
   }
+
+  /* 页内一级工作模式：常规统计 / 生存分析 / 快捷分析。
+     快捷分析状态由 analysis-quick.js 持有，这里只负责切换与挂载。 */
+  function statsTabs() {
+    var items = [
+      { k: 'burden', l: '常规统计' },
+      { k: 'survival', l: '生存分析' },
+      { k: 'quick', l: '快捷分析' }
+    ];
+    return '<div class="st-tabs" role="tablist">' + items.map(function (it) {
+      return '<button type="button" role="tab" class="st-tab' + (state.mode === it.k ? ' active' : '') +
+        '" aria-selected="' + (state.mode === it.k ? 'true' : 'false') +
+        '" onclick="STATS.setMode(\'' + it.k + '\')">' + it.l + '</button>';
+    }).join('') + '</div>';
+  }
+
 
   /* ========== 生存 ========== */
   function expectedSurvival(years, ageIdx) {
@@ -850,10 +872,269 @@ function renderStats() {
     box.innerHTML = render(state.page);
   }
 
+  /* ========== 快捷分析数据接口（供 analysis-quick.js 调用） ==========
+     口径与常规统计完全同源：casesOf / getPop / ageRates / asr / CN2000_W，
+     不新起数据源、不改率值算法。这里只做「按维度组合拆行 + 排序前聚合」。
+
+     返回：
+       { rows:[{key,label,dims,inc,death,pop,crudeInc,crudeDeath,asrCnInc,asrCnDeath,mi,
+                ci:{crudeInc:{lo,hi,n,method}, crudeDeath:{...}}, z:{crudeInc,crudeDeath}}],
+         dims:['site'], metrics:[...], warnings:[], dataVersion, generatedAt, scopeText }
+
+     95%CI 方法：Poisson 正态近似（rate ± 1.96·√n/pop），仅对有分母的率值给出；
+                 标化率不输出区间（口径未确认，见产品方案 Q1）。
+     Z-score：在当前结果行集合内按指标计算总体标准差；n<2 或 sd=0 返回 null。 */
+  function qaQuery(req) {
+    req = req || {};
+    var filters = req.filters || {};
+    /* 2026-12-02 需求：癌种支持多选，并按癌种各出一行 + 合计行。
+       其余维度（地区/年度/年龄/性别）仍作为筛选条件，不拆行。 */
+    var metricsReq = req.metrics || [];
+    var warnings = [];
+
+    var years = filters.year ? [Number(filters.year)] : [];
+    if (!years.length) { for (var y = 2014; y <= 2023; y++) years.push(y); }
+
+    var regionIds;
+    if (filters.regionId) regionIds = [filters.regionId];
+    else regionIds = ['360000'];
+
+    /* 癌种多选：filters.siteIds 数组（空/含 ALL = 全部癌种）。
+       兼容旧字段 siteId（单选）与空值。 */
+    var picked = filters.siteIds;
+    if (!Array.isArray(picked)) picked = filters.siteId ? [filters.siteId] : [];
+    picked = picked.filter(function (s) { return !!s; });
+    var allSites = picked.length === 0 || picked.indexOf('ALL') >= 0;
+    var siteIds = allSites
+      ? SITES.filter(function (s) { return s.id !== 'ALL'; }).map(function (s) { return s.id; })
+      : SITES.filter(function (s) { return picked.indexOf(s.id) >= 0; }).map(function (s) { return s.id; });
+    if (!siteIds.length) siteIds = ['ALL'];
+
+    var sexList;
+    sexList = [filters.sex && filters.sex !== '合计' ? filters.sex : '合计'];
+
+    /* 年龄筛选：优先使用 ageIds（连续区间多选）；兼容旧字段 ageFrom / ageTo。
+       注意不能用 Number(v) 判断：Number('') === 0 会把「未选择」误判成 0-4 岁组
+       （实测把全年龄例数从 47.8 万压到 4267）。空串/null 一律视为未设置。 */
+    function ageIdxOf(v, dflt) {
+      if (v === '' || v == null) return dflt;
+      var n = Number(v);
+      if (!isFinite(n) || n < 0 || n >= AGE_LABELS.length) return dflt;
+      return Math.round(n);
+    }
+    var ageIds = Array.isArray(filters.ageIds) ? filters.ageIds.filter(function (i) {
+      return isFinite(Number(i)) && Number(i) >= 0 && Number(i) < AGE_LABELS.length;
+    }).map(Number).sort(function (a, b) { return a - b; }) : [];
+    var ageFrom, ageTo;
+    if (ageIds.length) {
+      ageFrom = ageIds[0];
+      ageTo = ageIds[ageIds.length - 1];
+    } else {
+      ageFrom = ageIdxOf(filters.ageFrom, 0);
+      ageTo = ageIdxOf(filters.ageTo, AGE_LABELS.length - 1);
+      if (ageFrom > ageTo) { var tmpA = ageFrom; ageFrom = ageTo; ageTo = tmpA; }
+    }
+    var ageFiltered = !(ageFrom === 0 && ageTo === AGE_LABELS.length - 1);
+    var AGE_FROM = ageFrom, AGE_TO = ageTo;
+
+    var missingPop = false;
+    var AGES = AGE_LABELS.length;
+
+    function ciOf(n, pop) {
+      if (pop == null || pop <= 0) return null;
+      var rate = n / pop * 1e5;
+      var se = Math.sqrt(Math.max(n, 0)) / pop * 1e5;
+      return { lo: Math.max(0, rate - 1.96 * se), hi: rate + 1.96 * se, n: n, method: 'Poisson 正态近似' };
+    }
+
+    /* 人口缺失时用年龄构成权重折算例数（与 AGE_SHARE 同源，不另造比例） */
+    function ageShareRange(from, to, list) {
+      var w = [0.002, 0.003, 0.004, 0.008, 0.012, 0.02, 0.03, 0.04, 0.055, 0.07,
+        0.09, 0.105, 0.115, 0.12, 0.11, 0.09, 0.07, 0.056];
+      var total = 0, part = 0;
+      var pick = {};
+      if (list && list.length) list.forEach(function (i) { pick[i] = true; });
+      for (var i = 0; i < w.length; i++) {
+        total += w[i];
+        if (list && list.length ? pick[i] : (i >= from && i <= to)) part += w[i];
+      }
+      return total ? part / total : 1;
+    }
+
+    /* 选择哪些年龄组：ageIds 优先（可非连续），否则按 ageFrom~ageTo 连续区间 */
+    var AGE_LIST = (ageIds.length ? ageIds.slice() : (function () {
+      var a = [];
+      for (var i = AGE_FROM; i <= AGE_TO; i++) a.push(i);
+      return a;
+    })());
+
+    /* 标化率只按所选年龄组计算，并把标准人口权重在所选区间内重新归一，
+       否则会拿未选年龄的权重当分母，把标化率压低。 */
+    function asrOfSelected(rates, weights) {
+      var num = 0, den = 0;
+      for (var j = 0; j < AGE_LIST.length; j++) {
+        var i = AGE_LIST[j];
+        if (rates[i] == null) return null;
+        num += rates[i] * weights[i];
+        den += weights[i];
+      }
+      return den ? num / den : null;
+    }
+
+    /* 按癌种分桶：每个癌种一行，最后再追加一行合计。
+       率值用各自的分子/分母重算；ASR 需要年龄别数组，分桶时一并累加。 */
+    function newBucket() {
+      return {
+        inc: 0, death: 0, pop: 0, popKnown: true,
+        incAge: new Array(AGES).fill(0),
+        deathAge: new Array(AGES).fill(0),
+        popAge: new Array(AGES).fill(0),
+        /* 标化分母使用完整年龄人口；粗率分母只累计所选年龄 */
+        popAgeFull: new Array(AGES).fill(0),
+        ageMissing: false
+      };
+    }
+    var bySite = {};
+    var order = [];
+    function bucketOf(sid) {
+      if (!bySite[sid]) { bySite[sid] = newBucket(); order.push(sid); }
+      return bySite[sid];
+    }
+    var total = newBucket();
+
+    years.forEach(function (year) {
+      regionIds.forEach(function (rid) {
+        siteIds.forEach(function (sid) {
+          sexList.forEach(function (sex) {
+            var pop = getPop(year, rid);
+            if (pop.missing) missingPop = true;
+            var c = casesOf(year, rid, sid, sex);
+            var popAge = pop.missing ? null : pop.age;
+            var bs = bucketOf(sid);
+
+            if (popAge) {
+              /* 标化分母用完整年龄人口，避免未选年龄把率值判成缺失 */
+              for (var j = 0; j < AGES; j++) {
+                var pvAll = popAge[j] || 0;
+                bs.popAgeFull[j] += pvAll;
+                total.popAgeFull[j] += pvAll;
+              }
+              /* 例数与粗率分母只累计所选年龄组（可非连续） */
+              AGE_LIST.forEach(function (i) {
+                var iv = (c.inc[i] || 0), dv = (c.death[i] || 0), pv = (popAge[i] || 0);
+                bs.inc += iv; bs.death += dv;
+                bs.incAge[i] += iv; bs.deathAge[i] += dv; bs.popAge[i] += pv; bs.pop += pv;
+                total.inc += iv; total.death += dv;
+                total.incAge[i] += iv; total.deathAge[i] += dv; total.popAge[i] += pv; total.pop += pv;
+              });
+            } else {
+              /* 人口缺失：例数按年龄构成折算，率值置空 */
+              var share = ageShareRange(AGE_FROM, AGE_TO, AGE_LIST);
+              var incN = Math.round(c.incTotal * share), dthN = Math.round(c.deathTotal * share);
+              bs.inc += incN; bs.death += dthN; bs.popKnown = false; bs.ageMissing = true;
+              total.inc += incN; total.death += dthN; total.popKnown = false; total.ageMissing = true;
+            }
+          });
+        });
+      });
+    });
+
+    function rowOf(b, key, label, dims) {
+      var pop = b.popKnown ? b.pop : null;
+      var ratesInc = b.ageMissing ? null : ageRates(b.incAge, b.popAgeFull);
+      var ratesDeath = b.ageMissing ? null : ageRates(b.deathAge, b.popAgeFull);
+      return {
+        key: key, label: label, dims: dims || {},
+        inc: b.inc, death: b.death, pop: pop,
+        crudeInc: crude(b.inc, pop),
+        crudeDeath: crude(b.death, pop),
+        asrCnInc: ratesInc ? asrOfSelected(ratesInc, CN2000_W) : null,
+        asrCnDeath: ratesDeath ? asrOfSelected(ratesDeath, CN2000_W) : null,
+        mi: b.inc ? b.death / b.inc : null,
+        ci: { crudeInc: ciOf(b.inc, pop), crudeDeath: ciOf(b.death, pop) }
+      };
+    }
+
+    var rows = order.map(function (sid) {
+      return rowOf(bySite[sid], 'site:' + sid, siteName(sid), { site: sid });
+    });
+    /* 合计行只在选了多个癌种时追加；单选时那一行本身就是合计，避免重复 */
+    if (rows.length > 1) rows.push(rowOf(total, 'total', '合计', {}));
+
+    /* Z-score：在当前结果行集合内按指标标准化（需 n≥2）。
+       只对癌种行计算，合计行不参与（否则会把汇总值混进分布）。 */
+    var siteRows = rows.filter(function (r) { return r.key !== 'total'; });
+    var zKeys = ['crudeInc', 'crudeDeath', 'inc', 'death'];
+    var zStat = {};
+    zKeys.forEach(function (k) {
+      var vals = siteRows.map(function (r) { return r[k]; }).filter(function (v) { return v != null && !isNaN(v); });
+      var n = vals.length;
+      if (n < 2) { zStat[k] = null; return; }
+      var mean = vals.reduce(function (a, b) { return a + b; }, 0) / n;
+      var variance = vals.reduce(function (a, b) { return a + Math.pow(b - mean, 2); }, 0) / n;
+      var sd = Math.sqrt(variance);
+      if (!sd) { zStat[k] = null; return; }
+      zStat[k] = { mean: mean, sd: sd, n: n, method: '总体标准差' };
+    });
+    rows.forEach(function (r) {
+      r.z = {};
+      var isTotal = (r.key === 'total');
+      zKeys.forEach(function (k) {
+        var s = zStat[k];
+        /* 合计行不参与标准化，也不编造 Z 值 */
+        if (isTotal || !s || r[k] == null) { r.z[k] = null; return; }
+        r.z[k] = { value: (r[k] - s.mean) / s.sd, mean: s.mean, sd: s.sd, n: s.n, method: s.method };
+      });
+    });
+
+    if (missingPop) warnings.push('所选范围人口数据缺失，相关率值与置信区间显示为「—」');
+    if (ageFiltered) warnings.push('已按年龄组筛选：' + AGE_LIST.map(function (i) { return AGE_LABELS[i]; }).join('、') +
+      '；例数与人口分母均只计该区间，标化率按该区间的标准人口权重重新归一');
+    if (!siteRows.length) warnings.push('未选择癌种，请至少勾选一个');
+
+    var siteLabelText = allSites ? '全部癌种'
+      : siteIds.map(function (s) { return siteName(s); }).join('、');
+
+    return {
+      rows: rows,
+      dims: ['site'],
+      dimLabels: ['癌种'],
+      metrics: metricsReq,
+      warnings: warnings,
+      dataVersion: qaDataVersion(),
+      generatedAt: nowStr(),
+      scopeText: [
+        filters.year ? filters.year + ' 年' : '2014-2023 年',
+        filters.regionId ? regionName(filters.regionId) : '全省',
+        siteLabelText,
+        filters.sex && filters.sex !== '合计' ? filters.sex : '性别合计',
+        '按癌种分行'
+      ].filter(Boolean).join(' · ')
+    };
+  }
+
+  var DIM_LIST = [
+    { key: 'year', label: '统计年度' },
+    { key: 'region', label: '地区' },
+    { key: 'site', label: '癌种' },
+    { key: 'sex', label: '性别' },
+    { key: 'ageGroup', label: '年龄组' }
+  ];
+
+  /* 原型数据版本：mock 数据本身不变，版本按自然日推进；
+     真实后端应由数据集版本号提供（产品方案 Q5）。 */
+  function qaDataVersion() {
+    var d = new Date();
+    function p2(n) { return (n < 10 ? '0' : '') + n; }
+    return 'dv-' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate());
+  }
+
   window.STATS = {
     handles: function (id) { return !!PAGES[id]; },
     render: render,
     refresh: refresh,
+    qaQuery: qaQuery,
+    qaDataVersion: qaDataVersion,
     isBurdenTabActive: function () {
       return state.page === 'analysis-stats' && state.mode === 'burden';
     },
@@ -868,9 +1149,18 @@ function renderStats() {
       state[key] = value;
       refresh();
     },
-    query: function () {
-      toast('已按当前条件完成统计');
+    setMode: function (mode) {
+      if (mode === 'asr' || mode === 'compare' || mode === 'age' || mode === 'map' || mode === 'joinpoint') mode = 'burden';
+      state.mode = mode;
       refresh();
+    },
+    query: function () {
+      var t0 = Date.now();
+      refresh();
+      /* L1~L5：查询动作自动留痕（时间/耗时/数据量/敏感/操作），口径与「查询操作日志」页一致 */
+      var trs = document.querySelectorAll('#pageContainer .data-table tbody tr').length;
+      if (window.DA && window.DA.logOp) window.DA.logOp('执行查询', { costMs: Date.now() - t0, rows: trs });
+      toast('已按当前条件完成统计');
     },
     resetStats: function () {
       state.year = 2023;
@@ -884,6 +1174,7 @@ function renderStats() {
       refresh();
     },
     exportCurrent: function () {
+      var t0 = Date.now();
       var b = computeBundle(state.year, state.regionId, state.siteId, state.sex);
       downloadCSV('stats_' + state.year + '_' + state.regionId + '.csv',
         ['年度', '地区', '癌种', '性别', '发病数', '死亡数', '粗发病率', '粗死亡率', '中标发病率', '中标死亡率', 'M/I'],
@@ -891,6 +1182,7 @@ function renderStats() {
           b.crudeInc == null ? '' : b.crudeInc.toFixed(4), b.crudeDeath == null ? '' : b.crudeDeath.toFixed(4),
           b.asrCnInc == null ? '' : b.asrCnInc.toFixed(4), b.asrCnDeath == null ? '' : b.asrCnDeath.toFixed(4),
           b.mi == null ? '' : b.mi.toFixed(4)]]);
+      if (window.DA && window.DA.logOp) window.DA.logOp('导出结果', { costMs: Math.max(1, Date.now() - t0), rows: 1 });
       toast('已下载统计结果 CSV');
     },
     drillDown: function (kind, id) { showDrill(kind, id); },
@@ -904,6 +1196,7 @@ function renderStats() {
           return [c.name, c.n, c.censor, c.ratePct.toFixed(2), c.ciLo.toFixed(2), c.ciHi.toFixed(2),
             c.relPct == null ? '' : c.relPct.toFixed(2)];
         }));
+      if (window.DA && window.DA.logOp) window.DA.logOp('导出结果', { rows: curves.length });
     }
   };
 

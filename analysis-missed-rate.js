@@ -1,6 +1,6 @@
 /* analysis-missed-rate.js — 数据中心 ▸ 漏报率分析
  *
- * 一条闭环：选年度与地区 → 生成报告 → 分地区 / 分癌种漏报率表 → 导出 CSV / 打印。
+ * 一条闭环：选年度与地区 → 生成报告 → 分地区 / 分癌种漏报率表 → 导出 CSV。
  *
  * 口径（表头即口径，不另加说明段）：
  *   漏报率估算 = max(0, (参考 M/I − 实际 M/I) ÷ 参考 M/I × 100)
@@ -136,8 +136,7 @@
         return '<option value="' + x.c + '"' + (state.region === x.c ? ' selected' : '') + '>' + esc(x.n) + '</option>';
       }).join('') + '</select></div>' +
       '<button class="btn btn-primary btn-sm" onclick="DAMiss.generate()">生成报告</button>' +
-      (r ? '<div style="flex:1"></div><button class="btn btn-outline btn-sm" onclick="DAMiss.exportCsv()">导出 CSV</button>' +
-        '<button class="btn btn-ghost btn-sm" onclick="DAMiss.print()">打印</button>' : '') +
+      (r ? '<div style="flex:1"></div><button class="btn btn-outline btn-sm" onclick="DAMiss.exportCsv()">导出 CSV</button>' : '') +
       '</div>' +
       (r ? reportHtml(r) : '<div class="ind-empty">暂无报告</div>');
   }
@@ -193,8 +192,57 @@
     var t = String(c == null ? '' : c);
     return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
   }
-  function downloadText(name, text) {
-    try {
+  /* 写入「质量评估报告」库（与 analysis.js 共用 jx.analysis.qcReports.v1）。
+     2026-12-01 按需求：两类报告同库同列表，用 type 区分。
+     编号沿用 DQR-<年度>-<三位序号> 的年度递增规则，避免与质量报告撞号。 */
+  var REPORT_LS = 'jx.analysis.qcReports.v1';
+  function reportLibLoad() {
+    try { var a = JSON.parse(localStorage.getItem(REPORT_LS) || '[]'); return Array.isArray(a) ? a : []; }
+    catch (e) { return []; }
+  }
+  function reportLibSave(list) {
+    try { localStorage.setItem(REPORT_LS, JSON.stringify(list)); } catch (e) {}
+  }
+  function pad3(n) { return (n < 10 ? '00' : n < 100 ? '0' : '') + n; }
+  function saveToReportLib(r) {
+    if (!r) return null;
+    var all = reportLibLoad();
+    var seq = 0;
+    all.forEach(function (x) {
+      if (String(x.year) === String(r.year)) {
+        var n = parseInt(String(x.id).split('-').pop(), 10);
+        if (!isNaN(n) && n > seq) seq = n;
+      }
+    });
+    var rep = {
+      id: 'DQR-' + r.year + '-' + pad3(seq + 1),
+      type: 'miss',
+      typeLabel: '漏报率报告',
+      title: r.year + ' 年 ' + r.regionName + ' 肿瘤漏报率分析报告',
+      year: String(r.year),
+      scope: r.regionName,
+      createdAt: r.at,
+      createdBy: '系统自动生成',
+      /* 漏报率报告专有数据（供详情/导出复用）；2026-12-01 按需求不再分癌种，不落 cancers */
+      miss: {
+        regionName: r.regionName,
+        at: r.at,
+        total: r.total,
+        sites: r.sites,
+        refMi: 0.70
+      },
+      conclusions: [
+        r.year + ' 年 ' + r.regionName + ' 已报肿瘤病例 ' + Math.round(r.total.cases) + ' 例，肿瘤死亡 ' +
+          Math.round(r.total.deaths) + ' 例，M/I = ' + fMi(r.total.mi) + '（参考 0.70），漏报率估算 ' +
+          fPct(missRate(r.total.mi)) + '。'
+      ]
+    };
+    all.unshift(rep);
+    reportLibSave(all);
+    return rep;
+  }
+
+  function downloadText(name, text) {    try {
       var blob = new Blob(['\uFEFF' + text], { type: 'text/csv;charset=utf-8' });
       var a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -210,14 +258,33 @@
     render: render,
     renderEmbedded: renderEmbedded,
     set: function (k, v) { state[k] = v; state.report = null; refresh(); },
-    generate: function () {
+    generate: function (opts) {
+      var silent = !!(opts && opts.silent);
+      var t0 = Date.now();
+      /* 从「生成报告」入口直接调用时页面可能还没渲染过，year 为空会落成 DQR-0-xxx */
+      if (!state.year) state.year = String(years()[0]);
+      if (!state.region) state.region = '360000';
       var r = buildReport(state.year, state.region);
-      if (!r) { say('统计数据未加载', 'error'); return; }
+      if (!r) { if (!silent) say('统计数据未加载', 'error'); return null; }
       state.report = r;
-      say('报告已生成');
+      /* 2026-12-01 按需求：漏报率报告与质量评估报告统一入「质量评估报告」库，
+         用 type 区分（'quality' 质量评估 / 'miss' 漏报率）。 */
+      var saved = saveToReportLib(r);
+      /* 查询操作日志：L1~L5 自动留痕（生成报告＝一次查询动作） */
+      if (window.DA && window.DA.logOp) {
+        window.DA.logOp('执行查询', {
+          costMs: Math.max(1, Date.now() - t0),
+          rows: (r.sites || []).length
+        });
+      }
+      /* silent=true 时交给调用方（统一入口）处理提示与预览，保持两类报告交互一致 */
+      if (silent) return saved;
+      say(saved ? ('报告已生成并存入质量评估报告：' + saved.id) : '报告已生成');
       refresh();
+      return saved;
     },
     exportCsv: function () {
+      var t0 = Date.now();
       var r = state.report;
       if (!r) return;
       var lines = [
@@ -232,44 +299,28 @@
       lines.push([], ['按癌种'], ['癌种', '已报例数', '死亡例数', 'M/I', '漏报率估算']);
       r.cancers.forEach(function (x) { lines.push([x.name, Math.round(x.cases), Math.round(x.deaths), fMi(x.mi), fPct(missRate(x.mi))]); });
       var txt = lines.map(function (row) { return row.map(csvEsc).join(','); }).join('\r\n');
-      if (downloadText('漏报率分析_' + r.year + '_' + dateStamp() + '.csv', txt)) say('已导出 CSV');
-      else say('导出失败', 'error');
-    },
-    print: function () {
-      var r = state.report;
-      if (!r) return;
-      var rows = function (list, head) {
-        return '<table><thead><tr><th>' + head + '</th><th>已报例数</th><th>死亡例数</th><th>M/I</th><th>漏报率估算</th></tr></thead><tbody>' +
-          list.map(function (x) {
-            return '<tr><td>' + esc(x.name) + '</td><td class="n">' + fInt(x.cases) + '</td><td class="n">' + fInt(x.deaths) +
-              '</td><td class="n">' + fMi(x.mi) + '</td><td class="n">' + fPct(missRate(x.mi)) + '</td></tr>';
-          }).join('') + '</tbody></table>';
-      };
-      var html = '<html><head><meta charset="utf-8"><title>漏报率分析 ' + r.year + ' ' + esc(r.regionName) + '</title>' +
-        '<style>body{font-family:"Microsoft YaHei",sans-serif;margin:24px;color:#1f2937}' +
-        'h1{font-size:18px;margin:0 0 4px}p.sub{font-size:12px;color:#64748b;margin:0 0 14px}' +
-        'h2{font-size:14px;margin:18px 0 6px}table{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:6px}' +
-        'td,th{border:1px solid #ccc;padding:6px 8px;text-align:left}th{background:#f2f4f7}.n{text-align:right}' +
-        '@media print{@page{size:A4;margin:14mm}}</style></head><body>' +
-        '<h1>' + r.year + ' 年 ' + esc(r.regionName) + ' 漏报率分析</h1>' +
-        '<p class="sub">参考 M/I 0.70　·　生成时间 ' + esc(r.at) + '</p>' +
-        '<h2>按地区</h2>' + rows(r.sites, '地区') +
-        '<h2>按癌种</h2>' + rows(r.cancers, '癌种') +
-        '</body></html>';
-      var w = window.open('', '_blank');
-      if (!w) { say('浏览器拦截了弹窗', 'error'); return; }
-      w.document.write(html);
-      w.document.close();
-      setTimeout(function () { try { w.print(); } catch (e) { } }, 400);
+      if (downloadText('漏报率分析_' + r.year + '_' + dateStamp() + '.csv', txt)) {
+        /* 导出结果留痕：数据量 = 导出的统计行数 */
+        if (window.DA && window.DA.logOp) {
+          window.DA.logOp('导出结果', { costMs: Math.max(1, Date.now() - t0), rows: (r.sites || []).length + (r.cancers || []).length });
+        }
+        say('已导出 CSV');
+      } else say('导出失败', 'error');
     }
   };
 
   function refresh() {
-    var target = state.embedded ? 'analysis-quality' : PAGE;
-    if (typeof window.renderPage === 'function') window.renderPage(target);
+    /* 2026-12-01：漏报率页签已删除，本模块不再嵌入质量监测页渲染；
+       生成/导出后直接回到「质量评估报告」列表（报告已入库，列表可见）。 */
+    if (typeof window.DA === 'object' && window.DA && typeof window.DA.qcReportBackList === 'function') {
+      window.DA.qcReportTab('data');
+      window.DA.qcReportTab('report');
+      return;
+    }
+    if (typeof window.renderPage === 'function') window.renderPage(PAGE);
     else {
       var box = document.getElementById('pageContainer');
-      if (box) box.innerHTML = state.embedded ? renderEmbedded() : render();
+      if (box) box.innerHTML = render();
     }
   }
 })();

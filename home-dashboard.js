@@ -857,7 +857,7 @@
       '</div>' +
       '<div class="hd-mfoot"><button class="hd-btn" onclick="navigateTo(\'datamgmt-card\')">查看报告卡</button>' +
       '<button class="hd-btn" onclick="navigateTo(\'warning-records\')">关联预警记录</button>' +
-      '<button class="hd-btn" onclick="navigateTo(\'analysis-stats\')">统计分析报表</button>' +
+      '<button class="hd-btn" onclick="navigateTo(\'analysis-stats\')">年龄别统计报表</button>' +
       '<button class="hd-btn primary" onclick="hdCloseModal()">关闭</button></div>' +
       '</div></div></div>';
     return html;
@@ -921,7 +921,7 @@
       /* 2026-10-20 按需求删除页脚「导出看板指标」按钮（原有输出为复制 TSV 到剪贴板），
          连同 hdExport() 与 window.hdExport 一并移除；页脚只留统计范围与截止日。
          恢复见 home-dashboard.js.bak_pre_del_export_20261020。
-         需要导出数据时走「数据中心 ▸ 统计分析」或「报表文件库」。 */
+         需要导出数据时走「数据中心 ▸ 年龄别统计」或「报表文件库」。 */
       '<footer class="hd-foot"><span>' + (ST.city ? META[ST.city].f : '江西省') + ' · ' + ST.year + ' 年度 · 数据截至 ' + cutoff() + '</span></footer>' +
       '</div>';
   }

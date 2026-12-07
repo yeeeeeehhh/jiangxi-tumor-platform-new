@@ -9,6 +9,10 @@ const document=parsed.document;
 const RealDate=Date;
 class FixedDate extends RealDate {constructor(...args){super(...(args.length?args:['2026-10-30T12:00:00+08:00']))}static now(){return new RealDate('2026-10-30T12:00:00+08:00').getTime()}}
 const window={document,__SP_TEST__:true,innerWidth:1440,innerHeight:960};
+window.scrollTo=()=>{};
+window.setActiveMenu=()=>{};
+window.updateBreadcrumb=()=>{};
+window.navigateTo=id=>{document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait(id==='sp-patients'?'workbench':id)};
 const context=vm.createContext({window,document,Date:FixedDate,console,setTimeout,clearTimeout,toast(){}});
 for(const name of ['portrait-transfers.js','portrait-cost.js','specialty-portrait.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,name),'utf8'),context,{filename:name});
 const api=window.__SP_TEST__;
@@ -53,13 +57,13 @@ check('历史患者无需选择日期即可看到累计费用和省外费用',()
  assert.equal(kpi(3),'58,600.00元');assert.equal(sub(3),'占总费用 100.0%');
  window._spOpenDetail('TE001');assert.equal(kpi(3),'0.00元');
 });
-check('全部14份画像、患者列表、群体总览和配置可渲染',()=>{
+check('全部18份画像、患者列表、群体总览和配置可渲染',()=>{
  for(const e of api.tumorEvents()){
   const html=api.spDetailPage(e);assert.ok(html.includes('spCostPanel'),e.id);assert.ok(!html.includes('NaN'),e.id);
  }
  window._spBackList();assert.equal(document.querySelectorAll('.sp-detail-shell').length,0);
  for(const sub of ['overview','config','workbench'])assert.ok(window.renderSpecialtyPortrait(sub).length>100);
- const aggregate=api.spAgg(api.tumorEvents());assert.equal(aggregate.metrics.referral.statisticalUnit,'患者');assert.equal(aggregate.metrics.referral.denominator,13);
+ const aggregate=api.spAgg(api.tumorEvents());assert.equal(aggregate.metrics.referral.statisticalUnit,'患者');assert.equal(aggregate.metrics.referral.denominator,16);
 });
 check('治疗机构变化规则保持一致，不依赖旧转诊布尔值',()=>{
  const e=api.tumorEvents().find(x=>x.id==='TE001');e.referral=false;
@@ -84,7 +88,7 @@ check('独立费用页签显示样例费用指标与占比',()=>{
  assert.equal(values.length,5);assert.ok(!panel.textContent.includes('未接入'));
  assert.ok(document.querySelector('.sp-overview-title').textContent.includes('示例数据'));
  assert.equal(document.querySelectorAll('[data-overview-field]').length,0);
- assert.ok(values[0].textContent.includes('元'));assert.ok(values[1].textContent.includes(' / 13 人'));
+ assert.ok(values[0].textContent.includes('元'));assert.ok(values[1].textContent.includes(' / 17 人'),values[1].textContent);
  assert.match(values[3].textContent,/\d+\.\d+%/);assert.match(values[4].textContent,/\d+\.\d+%/);
  assert.equal(panel.querySelectorAll('.sp-cost-overview-distributions section').length,2);
  assert.ok(panel.textContent.includes('医保基金支付'));assert.ok(panel.textContent.includes('药品费'));
@@ -108,12 +112,12 @@ check('群体总览按所选患者和瘤例聚合真实结算并更新占比',()
  live([{...raw,id:'OV1',patientKey:firstKey,tumorIds:[first.id],total:48600,fund:34020,other:2000,account:3580,cash:9000,items:[{category:'药品费',amount:8600},{category:'检查检验费',amount:5600},{category:'治疗费',amount:5800},{category:'手术费',amount:12000},{category:'耗材费',amount:13000},{category:'其他费用',amount:3600}]},{...raw,id:'OV2',patientKey:secondKey,tumorIds:[second.id],total:58600,fund:35160,other:3000,account:2440,cash:18000,region:'浙江省',hospitalProvinceCode:'330000',items:[{category:'药品费',amount:8000},{category:'检查检验费',amount:6600},{category:'治疗费',amount:7000},{category:'手术费',amount:16000},{category:'耗材费',amount:16000},{category:'其他费用',amount:5000}]}]);
  document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait('overview');
  const panel=document.querySelector('.sp-cost-overview'),values=panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v');
- assert.equal(values[0].textContent,'107,200.00元');assert.equal(values[1].textContent,'2 / 13 人');assert.equal(values[2].textContent,'53,600.00元');
+ assert.equal(values[0].textContent,'107,200.00元');assert.equal(values[1].textContent,'2 / 17 人');assert.equal(values[2].textContent,'53,600.00元');
  assert.equal(values[3].textContent,'30.8%');assert.equal(values[4].textContent,'54.7%');
  assert.equal(panel.querySelectorAll('.sp-cost-overview-distributions section').length,2);
  live([{...raw,id:'OV1',patientKey:firstKey,tumorIds:[first.id],total:48600,fund:34020,other:2000,account:3580,cash:9000,items:[{category:'药品费',amount:8600},{category:'检查检验费',amount:5600},{category:'治疗费',amount:5800},{category:'手术费',amount:12000},{category:'耗材费',amount:13000},{category:'其他费用',amount:3600}]}]);
  assert.equal(panel.querySelector('.sp-cost-overview-kpis .sp-cost-kpi .v').textContent,'48,600.00元');
- assert.equal(panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v')[1].textContent,'1 / 13 人');
+ assert.equal(panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v')[1].textContent,'1 / 17 人');
  live([]);document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait('overview');
  assert.ok(document.querySelector('.sp-cost-overview').textContent.includes('暂无已关联的有效医保费用'));
  mount();window._spOpenDetail('TE001');
@@ -128,6 +132,26 @@ check('数据更新日期、跨患者数据隔离和缺失住院标识',()=>{
  live([raw,{...raw,id:'OTHER',patientKey:'another-patient'}]);assert.equal(kpi(0),'48,600.00元');
  live([raw],'2026-01-01');assert.equal(kpi(0),'0.00元');assert.ok(read().includes('2026-01-01'));
  live([{...raw,encounterId:null}]);assert.equal(kpi(2),'—元');assert.equal(sub(2),'住院就诊标识待补全');
+});
+check('随访与结局提供「查看随访」并进入该患者随访列表详情页',()=>{
+ mount();window._spOpenDetail('TE001');
+ const block=document.querySelectorAll('.sp-profile-block')[3];
+ const button=block.querySelector('.sp-block-action');
+ assert.equal(block.querySelector('.sp-block-title').textContent,'随访与结局');
+ assert.equal(button.textContent,'查看随访');
+ window._spViewFollowup('TE001');
+ assert.match(document.querySelector('.panel-header').textContent,/查看随访 · 陈建国/);
+ assert.equal(document.querySelectorAll('.sp-fu-list-table tbody tr').length,2);
+ assert.ok(document.querySelector('.sp-fu-list-table').textContent.includes('JX-2026-000902'));
+ assert.ok(document.querySelector('.sp-fu-list-table').textContent.includes('JX-2026-000318'));
+ window._spBackDetail();
+ assert.ok(document.querySelector('.sp-detail-shell'));
+ assert.equal(document.querySelector('.sp-patient-name').textContent.includes('陈建国'),true);
+ window._spViewFollowup('TE013');
+ assert.equal(document.querySelectorAll('.sp-fu-list-table tbody tr').length,1);
+ assert.ok(document.querySelector('.sp-fu-list-table').textContent.includes('死亡结案'));
+ window._spViewFollowup('TE016');
+ assert.ok(document.querySelector('.sp-fu-list-empty'));
 });
 console.log(checks+' DOM integration checks passed (no browser launched).');
 

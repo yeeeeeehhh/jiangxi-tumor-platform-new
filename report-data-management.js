@@ -55,15 +55,26 @@ if(typeGroup){var label=typeGroup.querySelector('label');if(label)label.textCont
 renderPage=function(id){
 if(id==='datamgmt-source'){
 var detailView=reportDataState.view==='source-detail';
-document.getElementById('pageContainer').innerHTML=detailView?renderSourceDataDetail():renderSourceDataManagement();
+var todoView=reportDataState.view==='todo';if(window.wbTodoSyncLock)window.wbTodoSyncLock(todoView);
+var body;
+if(detailView)body=renderSourceDataDetail();
+else if(todoView)body=(window.CAT&&window.CAT.renderTodoPage)?window.CAT.renderTodoPage():'<div class="panel"><div class="panel-body">待办模块未加载（card-audit-ticket.js）</div></div>';
+else body=renderSourceDataManagement();
+/* 三个视图共用同一条页签栏（2026-12-04：「我的待办」作为本页第三个页签，
+   不是独立菜单项，所以页签只在列表 / 待办两种非详情视图里出现） */
+document.getElementById('pageContainer').innerHTML=(detailView?'':renderReportDataTabs())+body;
 setActiveMenu('datamgmt-source');
-updateBreadcrumb('datamgmt-source',detailView?'上报数据详情':'上报数据管理');
+updateBreadcrumb('datamgmt-source',detailView?'上报数据详情':(todoView?'我的待办':'上报数据管理'));
 if(detailView){var firstSourceNav=document.querySelector('#pageContainer .src-nav-item,#pageContainer .card-detail-nav button');if(firstSourceNav)firstSourceNav.classList.add('active')}
-else{autoSizeSelects();alignReportDataToolbar();normalizeReportListFilters(true)}
+else{if(!todoView){autoSizeSelects();alignReportDataToolbar();normalizeReportListFilters(true)}}
 return;
 }
-baseRenderPageForSource(id);
-if(id==='datamgmt-card'){alignReportDataToolbar();normalizeReportListFilters(false)}
+baseRenderPageForSource(id);if(window.wbTodoSyncLock)window.wbTodoSyncLock(false);
+if(id==='datamgmt-card'){
+/* 「报告卡列表」页也铺同一条页签栏：否则切到本页后三个页签全消失，只能靠侧边栏回去 */
+var pc=document.getElementById('pageContainer');
+if(pc&&!pc.querySelector('.report-data-tabs'))pc.innerHTML=renderReportDataTabs()+pc.innerHTML;
+alignReportDataToolbar();normalizeReportListFilters(false)}
 if(id==='collection-death')normalizeReportListFilters(false)
 };
 
@@ -74,10 +85,16 @@ return baseRenderReportCardList()
 };
 
 function renderReportDataTabs(){
-return '<div class="report-data-tabs" role="tablist"><button class="report-data-tab '+(reportDataState.view==='cards'?'active':'')+'" onclick="switchReportDataView(\'cards\')">报告卡列表<span class="count">'+((window.reportCardListData||[]).length||7)+'</span></button><button class="report-data-tab '+(reportDataState.view==='source'?'active':'')+'" onclick="switchReportDataView(\'source\')">上报数据管理<span class="count">'+sourceDataRecords.length+'</span></button></div>'
+/* 2026-12-04：上报数据管理页加「我的待办」页签——指派给当前账号的整改任务
+   （以及待我复核 / 我发起的工单）都在这里，数据源是 card-audit-ticket.js 的 CAT.todoItems。 */
+var todoN=0;try{if(window.CAT&&window.CAT.todoCount)todoN=window.CAT.todoCount()}catch(e){todoN=0}
+return '<div class="report-data-tabs" role="tablist"><button class="report-data-tab '+(reportDataState.view==='cards'?'active':'')+'" onclick="switchReportDataView(\'cards\')">报告卡列表<span class="count">'+((window.reportCardListData||[]).length||7)+'</span></button><button class="report-data-tab '+(reportDataState.view==='source'?'active':'')+'" onclick="switchReportDataView(\'source\')">上报数据管理<span class="count">'+sourceDataRecords.length+'</span></button><button class="report-data-tab '+(reportDataState.view==='todo'?'active':'')+'" onclick="switchReportDataView(\'todo\')">我的待办<span class="count">'+todoN+'</span></button></div>'
 }
 
-function switchReportDataView(view){reportDataState.view=view;reportDataState.editing=false;navigateTo(view==='source'?'datamgmt-source':'datamgmt-card')}
+function switchReportDataView(view){reportDataState.view=view;reportDataState.editing=false;
+/* 我的待办不是独立菜单项，仍挂在「上报数据管理」页面下，所以只重绘本页不换菜单 */
+if(view==='todo'){renderPage('datamgmt-source');return}
+navigateTo(view==='source'?'datamgmt-source':'datamgmt-card')}
 
 function sourceBadge(text){var cls=text==='通过'?'badge-success':text==='警告'||text==='疑似重卡'?'badge-warning':text==='错误'?'badge-danger':'badge-muted';return '<span class="badge '+cls+'">'+text+'</span>'}
 function reportCardTypeBadge(record,card){if(record&&record.duplicate==='疑似重卡')return '<span class="badge badge-warning">重卡</span>';var type=card&&card.cardType?card.cardType.replace(/<[^>]+>/g,'').trim():'';if(!type)type=record&&record.sourceType==='克隆'?'克隆卡':(record&&record.linkedCards.length>1?'合并卡':'原始卡');var cls=type.indexOf('合并')>-1?'badge-success':type.indexOf('重卡')>-1||type==='克隆卡'?'badge-warning':'badge-info';return '<span class="badge '+cls+'">'+type+'</span>'}
@@ -206,6 +223,14 @@ var tableRows=rows.map(function(record){var card=(window.reportCardListData||[])
    顶部工具条随之整体移除，页面直接从筛选面板开始；导出Excel 仍保留在筛选区操作按钮里。 */
 return '<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter" style="min-width:200px"><label>行政区划</label>'+renderRegionCascader()+'</div><div class="form-group"><label>校验状态</label><select onchange="reportDataState.cardStatus=this.value;renderPage(\'datamgmt-source\')"><option value="">全部状态</option><option value="linked" '+(reportDataState.cardStatus==='linked'?'selected':'')+'>已关联报告卡</option><option value="unlinked" '+(reportDataState.cardStatus==='unlinked'?'selected':'')+'>未关联报告卡</option></select></div><div class="form-group"><label>日期类型</label><select><option>上传日期</option><option>确诊日期</option></select></div><div class="form-group date-group"><label>日期区间</label>'+renderDateRangePicker('dr_source','','')+'</div><div class="form-group search-group"><label>检索内容</label><input type="text" placeholder="源数据编号 / 姓名 / 身份证号" value="'+reportDataState.keyword+'" oninput="reportDataState.keyword=this.value;renderPage(\'datamgmt-source\')"></div><div class="filter-actions"><button class="btn btn-ghost btn-sm" onclick="resetSourceFilters()">重置</button><button class="btn btn-outline btn-sm" onclick="toast(\'导出Excel中...\')">导出Excel</button></div></div><div style="margin-bottom:8px;color:#667085;font-size:13px">共 '+rows.length+' 条源数据</div><div class="table-wrap"><table class="data-table" style="margin:0;min-width:1900px"><thead><tr><th class="code">校验状态</th><th class="txt">姓名</th><th class="txt">身份证号码</th><th class="code">性别</th><th class="num">年龄</th><th class="code">出生日期</th><th class="txt">发病部位</th><th class="txt">ICD10</th><th class="code">确诊日期</th><th class="code">最后接触状态</th><th class="code">最后接触时间</th><th class="txt">报告单位</th><th class="txt">来源类型</th><th class="code">上传日期</th><th class="sticky-col">操作</th></tr></thead><tbody>'+(tableRows||'<tr><td colspan="15" style="text-align:center;padding:36px;color:#98a2b3">当前筛选条件下没有源数据</td></tr>')+'</tbody></table></div></div></div>'
 }
+
+/* 「我的待办」页签在接单 / 复核后要就地重绘本页：
+   card-audit-ticket.js 的 refreshList 先问这里，避免把我们踢回「错卡对账」。 */
+window.__rqcTodoView=function(){
+if(reportDataState.view!=='todo')return false;
+renderPage('datamgmt-source');
+return true;
+};
 
 function openSourceDataDetail(id){reportDataState.view='source-detail';reportDataState.selectedSourceId=id;reportDataState.editing=false;renderPage('datamgmt-source');setActiveMenu('datamgmt-source');updateBreadcrumb('datamgmt-source','上报数据详情');window.scrollTo(0,0)}
 function startSourceRevision(id){reportDataState.view='source-detail';reportDataState.selectedSourceId=id;reportDataState.editing=true;renderPage('datamgmt-source');setActiveMenu('datamgmt-source');updateBreadcrumb('datamgmt-source','修订上报数据');window.scrollTo(0,0)}

@@ -52,8 +52,6 @@
   var SURNAMES = ['张', '李', '王', '赵', '刘', '陈', '杨', '黄', '周', '吴', '徐', '孙'];
   var AUDITORS = ['张三', '李四', '王芳', '周敏', '赵敏', '刘洋'];
   var DICT_GROUPS = [
-    { key: 'rounds', label: '审核轮次', hint: 'F01 审核轮次取值' },
-    { key: 'roles', label: '审核人角色', hint: 'F04 筛选项与审核录入取值' },
     { key: 'problems', label: '问题类型', hint: 'F09 驳回时的问题分类' }
   ];
   var PERM_COLS = [
@@ -66,8 +64,8 @@
     { value: 'ownorg', label: '仅本机构' }, { value: 'self', label: '仅本人' }
   ];
   var ROLES = [
-    { name: '省级复审员', desc: '省级 / 全局', org: '江西省肿瘤医院', region: '江西省', roleCode: 'A2', auditor: '周敏' },
-    { name: '市级初审员', desc: '市级 / 区域质控中心', org: '南昌市第一医院', region: '南昌市', roleCode: 'A1', auditor: '李四' },
+    { name: '省级审核员', desc: '省级 / 全局', org: '江西省肿瘤医院', region: '江西省', roleCode: 'A2', auditor: '周敏' },
+    { name: '市级审核员', desc: '市级 / 区域质控中心', org: '南昌市第一医院', region: '南昌市', roleCode: 'A1', auditor: '李四' },
     { name: '医院质控员', desc: '医疗机构质控员', org: '江西省肿瘤医院', region: '南昌市', roleCode: 'A3', auditor: '王芳' },
     { name: '个人审核员', desc: '个人审核员视角', org: '南昌大学第一附属医院', region: '南昌市', roleCode: 'A1', auditor: '张三' },
     { name: '系统管理员', desc: '平台管理员', org: '江西省肿瘤医院', region: '江西省', roleCode: 'A3', auditor: '管理员' }
@@ -81,17 +79,8 @@
 
   /* ---------------- 种子数据 ---------------- */
   function seedDict() {
+    /* 2026-12-02：删除「审核轮次」「审核人角色」两组字典——审核改为单级。 */
     return {
-      rounds: [
-        { code: 'R1', name: '初审轮', desc: '第一轮初审', order: 1, enabled: true },
-        { code: 'R2', name: '复审轮', desc: '第二轮复审', order: 2, enabled: true },
-        { code: 'R3', name: '终审轮', desc: '第三轮终审', order: 3, enabled: true }
-      ],
-      roles: [
-        { code: 'A1', name: '初审员', desc: '负责初审', order: 1, enabled: true },
-        { code: 'A2', name: '复审员', desc: '负责复审', order: 2, enabled: true },
-        { code: 'A3', name: '质控管理员', desc: '负责终审', order: 3, enabled: true }
-      ],
       problems: [
         { code: 'P1', name: '编码错误', desc: 'ICD 编码与描述不符', order: 1, enabled: true },
         { code: 'P2', name: '日期逻辑异常', desc: '日期先后关系矛盾', order: 2, enabled: true },
@@ -104,8 +93,8 @@
   }
   function seedPerms() {
     return [
-      { role: '省级复审员', view: 1, export: 1, update: 1, report: 1, config: 0, scope: 'all' },
-      { role: '市级初审员', view: 1, export: 1, update: 1, report: 1, config: 0, scope: 'subtree' },
+      { role: '省级审核员', view: 1, export: 1, update: 1, report: 1, config: 0, scope: 'all' },
+      { role: '市级审核员', view: 1, export: 1, update: 1, report: 1, config: 0, scope: 'subtree' },
       { role: '医院质控员', view: 1, export: 1, update: 1, report: 0, config: 0, scope: 'ownorg' },
       { role: '个人审核员', view: 1, export: 0, update: 0, report: 0, config: 0, scope: 'self' },
       { role: '系统管理员', view: 1, export: 1, update: 1, report: 1, config: 1, scope: 'all' }
@@ -125,25 +114,23 @@
       });
     }
     cases.forEach(function (c, ci) {
-      var roundCount = 2 + Math.floor(r() * 3), hasPending = ci % 3 === 0;
+      /* 单级审核（2026-12-02 删除多级轮次）：每个病例一条审核记录 */
+      var pending = ci % 3 === 0;
+      var rejected = !pending && ci % 5 === 1;
+      var status = pending ? '待审核' : (rejected ? '已驳回' : '已通过');
+      var prob = rejected ? 'P' + (1 + Math.floor(r() * 6)) : '';
+      seq++;
       var cursor = dayAgo(Math.floor(r() * 80) + 1);
-      for (var k = 1; k <= roundCount; k++) {
-        var pending = k === roundCount && hasPending;
-        var rejected = !pending && r() < 0.19;
-        var status = pending ? '待审核' : (rejected ? '已驳回' : '已通过');
-        var prob = rejected ? 'P' + (1 + Math.floor(r() * 6)) : '';
-        seq++;
-        cursor = new Date(cursor.getTime() + (6 + Math.floor(r() * 60)) * 3600 * 1000);
-        if (cursor > new Date()) cursor = new Date();
-        records.push({
-          auditId: pending ? 'PEND-' + pad(seq, 5) : 'AUD-2026-' + pad(seq, 5),
-          caseId: c.caseId, round: 'R' + Math.min(k, 3), role: 'A' + Math.min(k, 3),
-          auditor: pick(AUDITORS), problemType: prob, problems: prob ? [prob] : [],
-          opinion: pending ? '' : (rejected ? pick(REJECT_OPINIONS) : pick(PASS_OPINIONS)),
-          status: status, auditTime: stampOf(cursor), durationH: Math.round((2 + r() * 70) * 10) / 10,
-          org: c.org, region: c.region, history: []
-        });
-      }
+      cursor = new Date(cursor.getTime() + (6 + Math.floor(r() * 60)) * 3600 * 1000);
+      if (cursor > new Date()) cursor = new Date();
+      records.push({
+        auditId: pending ? 'PEND-' + pad(seq, 5) : 'AUD-2026-' + pad(seq, 5),
+        caseId: c.caseId,
+        auditor: pick(AUDITORS), problemType: prob, problems: prob ? [prob] : [],
+        opinion: pending ? '' : (rejected ? pick(REJECT_OPINIONS) : pick(PASS_OPINIONS)),
+        status: status, auditTime: stampOf(cursor), durationH: Math.round((2 + r() * 70) * 10) / 10,
+        org: c.org, region: c.region, history: []
+      });
     });
     return { cases: cases, records: records, dict: seedDict(), perms: seedPerms(), seq: seq };
   }
@@ -175,8 +162,6 @@
   }
   function dictRefCount(kind, code) {
     return DB.records.filter(function (r) {
-      if (kind === 'rounds') return r.round === code;
-      if (kind === 'roles') return r.role === code;
       if (kind === 'problems') return (r.problems || []).indexOf(code) >= 0 || r.problemType === code;
       return false;
     }).length;
@@ -195,7 +180,6 @@
     o.patient = c.patient || '—'; o.sex = c.sex || '—'; o.age = c.age || '—';
     o.incidenceDate = c.incidenceDate || '—'; o.reportDate = c.reportDate || '—';
     o.icd10 = c.icd10 || '—'; o.diagnosis = c.diagnosis || '—';
-    o.roundName = dictName('rounds', rec.round); o.roleName = dictName('roles', rec.role);
     o.problemName = rec.problemType ? dictName('problems', rec.problemType) : '—';
     return o;
   }
@@ -218,11 +202,10 @@
     if (p === '本月') return { start: fmtDate(new Date(today.getFullYear(), today.getMonth(), 1)), end: fmtDate(today) };
     return { start: '', end: '' };
   }
-  /* 工作台筛选（F03 状态 / F04 角色 / 病例定位） */
+  /* 工作台筛选（F03 状态 / 病例定位） */
   function filteredList(f, role) {
     f = f || {}; var kw = String(f.caseId || '').trim().toLowerCase();
     return scoped(role).filter(function (rec) {
-      if (f.role && rec.role !== f.role && dictName('roles', rec.role) !== f.role) return false;
       if (f.status && rec.status !== f.status) return false;
       if (kw) {
         var j = joined(rec);
@@ -233,12 +216,11 @@
       return true;
     });
   }
-  /* 分析页筛选（机构 / 角色 / 维度 / 时间） */
+  /* 分析页筛选（机构 / 维度 / 时间） */
   function recordsInScope(af, role) {
     af = af || {}; var r = presetRange(af.datePreset || '全部');
     return scoped(role).filter(function (rec) {
       if (af.org && rec.org !== af.org) return false;
-      if (af.role && rec.role !== af.role && dictName('roles', rec.role) !== af.role) return false;
       var day = rec.auditTime.slice(0, 10);
       if (r.start && day < r.start) return false;
       if (r.end && day > r.end) return false;
@@ -296,7 +278,7 @@
     var rec = recordById(auditId);
     if (!rec || rec.status !== '待审核') return { ok: false, msg: '该记录不是待审核状态，无法更新' };
     rec.auditId = nextAuditId();
-    rec.status = payload.status; rec.auditor = user.auditor; rec.role = user.roleCode;
+    rec.status = payload.status; rec.auditor = user.auditor;
     rec.problemType = payload.status === '已驳回' ? (payload.problemType || '') : '';
     rec.problems = rec.problemType ? [rec.problemType] : [];
     rec.opinion = String(payload.opinion || '').slice(0, 200);
