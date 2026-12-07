@@ -37,10 +37,8 @@
   var LIST_F = {};                            /* 列表筛选，key 即控件 id */
   var LIST_PAGE = 1;
   var LIST_SORT = { key: 'createdAt', dir: 'desc' };
-  var SELECTED = {};                          /* 列表勾选：eventId → true（仅无责任人的事件可勾选） */
 
   var p03 = null;                             /* 新建事件弹窗的临时表单状态 */
-  var p03Modal = null;
   var pickModal = null;                       /* 人员选择弹窗句柄 */
   var pickCtx = null;                         /* 选人弹窗上下文，见 openPick */
   var trModal = null;                         /* 申请转派 / 驳回弹窗句柄 */
@@ -107,16 +105,10 @@
     return '';
   }
 
-  /* 当前责任人：原型阶段用本地记录 + 下拉切换，默认第一位；真实环境应取登录账号。
-     读写都走壳层，与待办页、顶栏铃铛共用同一份，不再各读一遍 localStorage。 */
+  /* 当前处理人：只用于留痕与「现在以谁的名义操作」的展示，不再决定数据范围。
+     读写都走壳层，与待办页、顶栏铃铛共用同一份。 */
   function currentOwnerId() { return QCC.currentOwnerId(); }
   function setCurrentOwner(id) { QCC.setCurrentOwnerId(id); }
-  function currentOwner() {
-    return staffById(currentOwnerId()) || QCC.STAFF[0];
-  }
-  function isMyEvent(e) {
-    return !!e && e.ownerId === currentOwnerId();
-  }
 
   /* ---------------- 人员状态标签 ----------------
      选人时每行都要带在办量与在岗状态：只看姓名和科室，
@@ -144,9 +136,6 @@
     return !!e && !e.ownerId && (e.status === '待分配' || e.status === '已升级');
   }
   /* 勾选集合：只保留当前仍可指派的，已派出去的自动剔除 */
-  function selectedIds() {
-    return Object.keys(SELECTED).filter(function (id) { return isAssignable(QCC.findEvent(id)); });
-  }
 
   /* 专科画像数据（specialty-portrait.js 暴露），本模块加载时可能尚未定义，惰性取 */
   function records() {
@@ -158,32 +147,25 @@
     return records().filter(function (r) { return r.id === recordId; })[0] || null;
   }
 
-  /* ---------------- 数据范围 ---------------- */
-  /* createdBy 形如「发现人 · 登记处」/「管理员 · 某机构」：取「·」前一段比对角色简称。
-     画像同步来的事件一并纳入：它们源于登记报告卡数据，录入方需要看得到自己数据上的问题。
-     早先这类事件能否出现在发现人视图，取决于谁先打开页面触发了同步（创建人记成了那个账号），
-     同一批数据换个入口结果就不一样，不是一条规则。 */
-  function isReporterAuthored(e) {
-    if (e.sourceModule === 'specialty-portrait') return true;
-    var label = String(e.createdBy || '');
-    var head = label.split('·')[0].trim();
-    return head === '发现人' || head === '录入人' || label.indexOf('县级') >= 0;
-  }
-
+  /* 数据范围：处理人看全部事件。
+     早先按角色收敛（责任人只看自己的、发现人只看自己报的），
+     结果同一批问题要换身份才看得全；现在一个人负责整条闭环，全部可见。 */
   function scopedEvents() {
-    var list = QCC.db.events.slice();
-    if (QCC.can('event.viewAll')) return list;           /* 审核人 / 管理员 */
-    if (QCC.role() === 'owner') {                        /* 责任人只看自己的 */
-      return list.filter(function (e) { return isMyEvent(e); });
-    }
-    /* 发现人 / 录入人：只看县级录入来源的事件。
-       判定口径是「创建人标签的角色前缀」而不是机构名——机构名里也可能出现「登记处」，
-       按机构名匹配会把管理员建的事件误放进发现人视图。 */
-    return list.filter(function (e) { return isReporterAuthored(e); });
+    return QCC.db.events.slice();
   }
 
   function filteredEvents() {
     var list = scopedEvents();
+    /* 快捷范围（原「我的待办」页并入这里）：
+         mine    待我处理 —— 待分配 / 处理中 / 已升级 / 已修正 / 已验证 都算，
+                 即「还没走完、且当前轮到我动」的事件
+         overdue 已超时   —— 状态为已升级
+       两者互斥，与下面的细粒度筛选叠加生效。 */
+    if (LIST_F.quick === 'mine') {
+      list = list.filter(function (e) { return e.status !== '关闭'; });
+    } else if (LIST_F.quick === 'overdue') {
+      list = list.filter(function (e) { return e.status === '已升级'; });
+    }
     var st = LIST_F.evfStatus || [];
     if (st.length) list = list.filter(function (e) { return st.indexOf(e.status) >= 0; });
     if (LIST_F.evfSev) list = list.filter(function (e) { return e.severity === LIST_F.evfSev; });
@@ -221,14 +203,23 @@
    * P01 偏差事件列表页
    * ========================================================================== */
 
-  /* 责任人的数据范围依赖「当前责任人」，因此头部要给出可见的切换入口 */
-  function ownerPicker(label) {
-    return '<select class="qcc-rolebar" onchange="QCC.evOwnerSwitch(this.value)" title="原型演示：切换当前责任人">' +
-      QCC.STAFF.map(function (s) {
-        var text = label ? label + ' · ' + s.name : s.name + '（' + s.dept + '）';
-        return '<option value="' + E(s.id) + '"' + (s.id === currentOwnerId() ? ' selected' : '') + '>' +
-          E(text) + '</option>';
-      }).join('') + '</select>';
+  /* 快捷范围切换：全部 / 待我处理 / 已超时。原「我的待办」页就是这三个筛选，
+     合并后不再单独占一个菜单项。计数直接算，不另存一份状态。 */
+  function quickBar() {
+    var all = QCC.db.events;
+    var mine = all.filter(function (e) { return e.status !== '关闭'; }).length;
+    var overdue = all.filter(function (e) { return e.status === '已升级'; }).length;
+    var cur = LIST_F.quick || '';
+    var item = function (key, label, n) {
+      return '<button type="button" class="qce-quick' + (cur === key ? ' is-active' : '') +
+        '" data-qcc="evQuick" data-arg="' + key + '">' + label +
+        '<span class="qce-quick-n">' + n + '</span></button>';
+    };
+    return '<div class="qce-quickbar">' +
+      item('', '全部', all.length) +
+      item('mine', '待我处理', mine) +
+      item('overdue', '已超时', overdue) +
+      '</div>';
   }
 
   function listFilters() {
@@ -311,18 +302,9 @@
     return '<span class="qce-lane ' + m[1] + '">' + m[0] + '</span>';
   }
 
-  /* 勾选列：只有审核人 / 管理员可见，且只有「无责任人」的行能勾——批量操作只做批量指派 */
-  function checkCell(e) {
-    if (!QCC.can('event.assign') || !isAssignable(e)) return '<td class="qce-td-check"></td>';
-    return '<td class="qce-td-check"><input type="checkbox"' + (SELECTED[e.id] ? ' checked' : '') +
-      ' onchange="QCC.evCheck(\'' + E(e.id) + '\', this.checked)" aria-label="选择事件 ' + E(e.id) + '"></td>';
-  }
-
   function listRow(e) {
-    var canAssign = isAssignable(e) && QCC.can('event.assign');
-    var canReassign = !!e.ownerId && (e.status === '处理中' || e.status === '已升级') && QCC.can('event.assign');
-    return '<tr class="' + (e.status === '已升级' ? 'qcc-row-high' : '') + (SELECTED[e.id] ? ' is-selected' : '') + '">' +
-      checkCell(e) +
+    var canAssign = isAssignable(e);
+    return '<tr class="' + (e.status === '已升级' ? 'qcc-row-high' : '') + '">' +
       '<td><a href="javascript:void(0)" class="qcc-op-link qcc-mono" data-qcc="evOpen" data-arg="' + E(e.id) + '">' + E(e.id) + '</a></td>' +
       '<td class="qce-td-sum" title="' + E(e.summary) + '">' + laneTag(e) + E(e.summary) + '</td>' +
       '<td><div class="qce-dept">' + E(e.dept || '—') + '</div></td>' +
@@ -332,8 +314,7 @@
       '<td class="qcc-nowrap">' + dueCell(e) + '</td>' +
       '<td class="qcc-nowrap qcc-mono qce-sub">' + E(e.createdAt) + '</td>' +
       '<td class="qcc-nowrap">' + opBtn('查看', 'evOpen', e.id) +
-        (canAssign ? ' ' + opBtn('快速分配', 'evQuickAssign', e.id, 'btn-primary') : '') +
-        (canReassign ? ' ' + opBtn('转派', 'evReassign', e.id) : '') + '</td>' +
+        (canAssign ? ' ' + opBtn('指派', 'evAssign', e.id, 'btn-primary') : '') + '</td>' +
       '</tr>';
   }
 
@@ -356,145 +337,6 @@
       '</div></div>';
   }
 
-  /* ---------------- 派单：提示条 / 勾选条 ---------------- */
-
-  /* 无责任人的事件（当前角色可见范围内） */
-  function unassignedEvents() {
-    return scopedEvents().filter(isAssignable);
-  }
-  function unassignedIds() {
-    return unassignedEvents().map(function (e) { return e.id; });
-  }
-
-  /* 休假人员名下还压着在办事件：没有交接就休了假，这些事件只能等到超时升级 */
-  function dutyStuckText() {
-    var stuck = 0, names = [];
-    QCC.STAFF.forEach(function (s) {
-      if (QCC.isOnDuty(s)) return;
-      var n = QCC.openEventsOf(s.id).length;
-      if (!n) return;
-      stuck += n;
-      names.push(s.name + ' ' + n + ' 条');
-    });
-    return stuck ? '休假人员名下在办 ' + stuck + ' 条（' + names.join('、') + '），需交接' : '';
-  }
-  /* 休假到期：填了预计返岗日期、日期已过、还没恢复在岗。不自动恢复，只提醒人确认 */
-  function leaveDueText() {
-    var due = QCC.leaveDue ? QCC.leaveDue() : [];
-    if (!due.length) return '';
-    return due.length === 1
-      ? due[0].staff.name + ' 的休假已到期（预计 ' + due[0].until.slice(5) + ' 返岗），请确认是否恢复在岗'
-      : due.length + ' 人休假已到期（' + due.map(function (d) { return d.staff.name; }).join('、') + '），请确认是否恢复在岗';
-  }
-  /* 标记休假时可选填的返岗日期 */
-  function leaveUntilInput() {
-    return '<div class="form-group qcc-field" data-field="evLeaveUntil"><label for="evLeaveUntil">预计返岗日期（可选）</label>' +
-      '<input type="date" id="evLeaveUntil" min="' + QCC.today() + '">' +
-      '<div class="qcc-hint">到期仍未恢复在岗时，派单条与「人员与在岗」会提醒确认；不填则不提醒。</div></div>';
-  }
-  function leaveUntilValue() { return (el('evLeaveUntil') && el('evLeaveUntil').value) || ''; }
-  /* 返岗日期不能早于今天；不合法时提示并返回 false */
-  function leaveUntilValid() {
-    var until = leaveUntilValue();
-    if (until && until < QCC.today()) { QCC.toast('预计返岗日期不能早于今天', 'error'); return false; }
-    return true;
-  }
-
-  /* 派单提示条：审核人进列表第一眼要知道「还有多少没派出去、卡在哪」，
-     这些数原先要靠状态筛选一条条点出来。 */
-  function dispatchBar() {
-    if (!QCC.can('event.assign')) return '';
-    var un = unassignedEvents();
-    var moves = QCC.rebalancePlan().length;
-    var rebalanceBtn = '<button type="button" class="btn btn-sm ' + (moves ? 'btn-primary' : 'btn-ghost') +
-      '" data-qcc="evRebalance">负载再平衡' + (moves ? '（建议调整 ' + moves + ' 条）' : '') + '</button>';
-    /* 在岗状态在这里改：人休没休假直接决定「能不能派给他」，入口要挨着派单动作 */
-    var staffBtn = '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evStaff">人员与在岗</button>';
-    var stuck = dutyStuckText();
-    var stuckHtml = stuck ? '<span class="qcc-src-warn is-danger">' + E(stuck) + '</span>' : '';
-    var leaveDueHtml = leaveDueText() ? '<span class="qcc-src-warn is-danger">' + E(leaveDueText()) + '</span>' : '';
-    if (!un.length) {
-      /* 没有待指派的事件时这条也不能整个消失：「负载再平衡」与待指派无关，
-         事件全部派完之后它仍要可达。 */
-      return '<div class="qcc-src-bar qce-dispatch is-clear">' +
-        '<span class="qcc-src-label">派单</span>' +
-        '<span>当前没有待指派的事件</span>' + stuckHtml + leaveDueHtml +
-        '<span class="qce-dispatch-ops">' + rebalanceBtn + staffBtn + '</span></div>';
-    }
-    var overdue = un.filter(function (e) { return e.status === '已升级'; }).length;
-    var noStaff = un.filter(function (e) {
-      return !QCC.STAFF.some(function (s) { return s.dept === e.dept && QCC.isOnDuty(s); });
-    }).length;
-    /* 过载：责任科室的人都到了负荷预警线。照常推荐最空的那个，但要让人看见 */
-    var over = QCC.overloadedDepts(un);
-    var overCount = over.reduce(function (a, o) { return a + o.count; }, 0);
-    var sel = selectedIds().length;
-    return '<div class="qcc-src-bar qce-dispatch">' +
-      '<span class="qcc-src-label">待指派</span>' +
-      '<span><b>' + un.length + '</b> 条事件尚无责任人</span>' +
-      (overdue ? '<span class="qcc-src-warn">已超时未指派 ' + overdue + ' 条</span>' : '') +
-      (noStaff ? '<span class="qcc-src-warn is-danger">' + noStaff + ' 条责任科室无在岗人员</span>' : '') +
-      (overCount ? '<span class="qcc-src-warn" title="' + E(over.map(function (o) { return o.dept + '：在岗人员在办均 ≥ ' + o.minLoad; }).join('；')) + '">' +
-        overCount + ' 条的责任科室已全员过载</span>' : '') +
-      stuckHtml + leaveDueHtml +
-      '<span class="qce-dispatch-ops">' +
-        '<button type="button" class="btn btn-primary btn-sm" data-qcc="evAutoDispatch">智能派单</button>' +
-        '<button type="button" class="btn btn-ghost btn-sm" id="qceBatchBtn" data-qcc="evBatchAssign"' +
-          (sel ? '' : ' disabled') + '>批量分配' + (sel ? '（已选 ' + sel + '）' : '（先勾选）') + '</button>' +
-        rebalanceBtn + staffBtn +
-      '</span></div>';
-  }
-
-  function selectionBar() {
-    var ids = selectedIds();
-    if (!ids.length) return '';
-    var depts = {};
-    ids.forEach(function (id) {
-      var e = QCC.findEvent(id);
-      if (e) depts[e.dept || '—'] = (depts[e.dept || '—'] || 0) + 1;
-    });
-    var keys = Object.keys(depts);
-    var deptText = keys.length === 1
-      ? '，责任科室：' + keys[0]
-      : '，分属 ' + keys.length + ' 个责任科室（' + keys.map(function (k) { return k + ' ' + depts[k]; }).join('、') + '）';
-    return '<div class="qce-selbar" id="qceSelBar">' +
-      '<span>已选 <b>' + ids.length + '</b> 条' + E(deptText) + '</span>' +
-      '<span class="qcc-muted">可统一指定给一人，或按责任科室自动匹配</span>' +
-      '<button type="button" class="btn btn-primary btn-sm" data-qcc="evBatchAssign">批量分配</button>' +
-      '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evCheckClear">清空勾选</button>' +
-      '</div>';
-  }
-
-  /* 勾选变化只刷新勾选条与相关按钮，不整页重渲染——
-     整页重渲染会把列表滚回顶部，跨页勾选时每勾一条就得重新找位置。 */
-  function syncSelectionUi() {
-    var bar = el('qceSelBar');
-    var html = selectionBar();
-    if (bar) {
-      if (html) bar.outerHTML = html;
-      else bar.parentNode.removeChild(bar);
-    } else if (html) {
-      var anchor = document.querySelector('.qcc-page .table-wrap');
-      if (anchor && anchor.parentNode) anchor.insertAdjacentHTML('beforebegin', html);
-    }
-    var n = selectedIds().length;
-    var btn = el('qceBatchBtn');
-    if (btn) {
-      btn.disabled = !n;
-      btn.textContent = '批量分配' + (n ? '（已选 ' + n + '）' : '（先勾选）');
-    }
-    var all = el('qceCheckAll');
-    if (all) {
-      var pageIds = pageCheckableIds();
-      all.checked = pageIds.length > 0 && pageIds.every(function (id) { return !!SELECTED[id]; });
-      all.indeterminate = !all.checked && pageIds.some(function (id) { return !!SELECTED[id]; });
-    }
-  }
-  function pageCheckableIds() {
-    var start = (LIST_PAGE - 1) * PAGE_SIZE;
-    return filteredEvents().slice(start, start + PAGE_SIZE).filter(isAssignable).map(function (e) { return e.id; });
-  }
-
   function renderEvents() {
     QCC.reload();
 
@@ -503,28 +345,21 @@
     if (LIST_PAGE > pages) LIST_PAGE = pages;
     var start = (LIST_PAGE - 1) * PAGE_SIZE;
     var rows = list.slice(start, start + PAGE_SIZE).map(listRow).join('');
-    var canAssign = QCC.can('event.assign');
-    var pageIds = pageCheckableIds();
-    var allChecked = pageIds.length > 0 && pageIds.every(function (id) { return !!SELECTED[id]; });
-
+    /* 事件只由专科画像同步产生（2026-12-07 收敛）：不再提供手工新建入口。
+       画像之外的临时问题走对应业务模块的质控页面，不在这里造单。 */
     var actions = '';
-    if (QCC.can('event.create')) {
-      actions += '<button type="button" class="btn btn-primary btn-sm" data-qcc="evNew">新建事件</button>';
-    }
     actions += '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evExport">导出</button>';
     /* 来源同步入口：事件不是凭空来的，页面要能说清「从专科画像拉了什么、什么时候拉的」 */
     if (QCC.sources && typeof QCC.sources.sync === 'function') {
       actions += '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evSyncSource">同步画像问题</button>';
     }
-    if (QCC.role() === 'owner') actions += ownerPicker('当前责任人');
+    /* 身份标识由页面外壳统一给出（QCC.page），这里不再重复放一个 */
 
-    var body = (QCC.sources ? sourceStatusBar() : '') + dispatchBar() + listFilters() + selectionBar() +
+    /* 顶部两条状态条（来源接入 / 待指派）已按页面精简要求移除：
+       来源证据保留在详情页的「画像源状态」，待指派在列表行内「指派」按钮与详情页提示中体现。 */
+    var body = quickBar() + listFilters() +
       (rows
         ? '<div class="table-wrap"><table class="data-table qce-table"><thead><tr>' +
-            (canAssign
-              ? '<th class="qce-td-check"><input type="checkbox" id="qceCheckAll"' + (allChecked ? ' checked' : '') +
-                ' onchange="QCC.evCheckAll(this.checked)" aria-label="全选本页可指派事件"></th>'
-              : '<th class="qce-td-check"></th>') +
             '<th class="qce-th-sort" data-qcc="evSort" data-arg="id">事件编号</th>' +
             '<th>描述摘要</th><th>责任科室</th>' + sortTh('严重程度', 'severity') +
             '<th>责任人</th><th>状态</th>' + sortTh('处理时限', 'dueAt') + sortTh('创建时间', 'createdAt') +
@@ -535,8 +370,7 @@
     return QCC.page({
       id: 'qcc-events',
       title: '偏差事件',
-      sub: '登记、随访、病理等环节发现的字段级偏差，按严重程度分级并限时闭环。' +
-        (QCC.can('event.viewAll') ? '' : '当前角色仅显示与我相关的事件。'),
+      sub: '登记、随访、病理等环节发现的字段级偏差，按严重程度分级并限时闭环。',
       actions: actions,
       body: body
     });
@@ -549,27 +383,6 @@
   function kv(label, valueHtml) {
     return '<div class="qce-kv"><span class="qce-kv-l">' + E(label) + '</span>' +
       '<span class="qce-kv-v">' + valueHtml + '</span></div>';
-  }
-
-  /* 来源状态条：列表页顶部一行，说明这批事件的来源与最近同步时间。
-     没有这一行，用户会以为事件是手工录入的，闭环也就断在了第一环。 */
-  function sourceStatusBar() {
-    var last = QCC.sources.lastSync ? QCC.sources.lastSync() : '';
-    var fromPortrait = QCC.db.events.filter(function (e) {
-      return e.sourceModule === 'specialty-portrait';
-    }).length;
-    var fixed = QCC.db.events.filter(function (e) {
-      return e.sourceModule === 'specialty-portrait' && e.sourceFixed;
-    }).length;
-    return '<div class="qcc-src-bar">' +
-      '<span class="qcc-src-label">来源</span>' +
-      '<span>专科画像 · 字段缺失 / 内置异常规则 / 采集核验规则</span>' +
-      '<span class="qcc-src-sep">｜</span>' +
-      '<span>已接入 <b>' + fromPortrait + '</b> 条</span>' +
-      (fixed ? '<span class="qcc-src-warn">画像中已修复 ' + fixed + ' 条，待验证</span>' : '') +
-      '<span class="qcc-src-sep">｜</span>' +
-      '<span class="qcc-muted">最近同步 ' + E(last || '—') + '</span>' +
-      '</div>';
   }
 
   /* 来源状态：事件来自专科画像时，实时回查画像里该问题还在不在。
@@ -595,33 +408,23 @@
   /* 提交修正的资格：只有「责任人本人」或「管理员」能改数据。
      先前的分支让「已升级 + 审核人」也能提交修正，等于审核人替责任人改数据，
      与方案 2.3 的状态-按钮映射不符，已去掉。 */
+  /* 单一身份：处理中 / 已升级的事件都可以直接提交修正。 */
   function canSubmitFix(e) {
-    if (!e || (e.status !== '处理中' && e.status !== '已升级')) return false;
-    if (QCC.role() === 'admin') return true;
-    if (QCC.role() === 'owner' && isMyEvent(e)) return true;
-    return false;
+    return !!e && (e.status === '处理中' || e.status === '已升级');
   }
 
-  /* 责任人下拉：详情页里随时可切换「当前以谁的身份在看」。
-     没有它，默认角色（发现人）打开详情只能看到「无可执行操作」，
-     用户会以为页面不能处理——权限是对的，但入口不该藏起来。 */
-  function ownerSwitchInline() {
-    return '<select class="qcc-rolebar" onchange="QCC.evOwnerSwitch(this.value)" title="原型演示：切换当前责任人">' +
-      QCC.STAFF.map(function (s) {
-        return '<option value="' + E(s.id) + '"' + (s.id === currentOwnerId() ? ' selected' : '') + '>' +
-          E('责任人 · ' + s.name + '（' + s.dept + '）') + '</option>';
-      }).join('') + '</select>';
-  }
+  /* 详情页不再放身份切换器：只有一类身份，按钮由事件状态直接给出。 */
+
 
   /* ---------------- 详情页：流转指引 / 责任人 / 转派申请 ---------------- */
 
   /* 流转指引：五个状态排成一行，标出当前走到哪、下一步由谁做什么。
      没有它，责任人要点开时间线才知道「现在是不是轮到我」。 */
   var FLOW = [
-    { st: '待分配', who: '审核人指派' },
-    { st: '处理中', who: '责任人修正' },
-    { st: '已修正', who: '审核人验证' },
-    { st: '已验证', who: '管理员关闭' },
+    { st: '待分配', who: '指定处理人' },
+    { st: '处理中', who: '提交修正' },
+    { st: '已修正', who: '验证' },
+    { st: '已验证', who: '关闭' },
     { st: '关闭', who: '闭环归档' }
   ];
   function flowStepper(e) {
@@ -670,119 +473,66 @@
       '<div class="qce-owner-load">' + loadHtml(l) + '</div>';
   }
 
-  /* 未指派提示：把系统推荐直接写出来，审核人不必再点开选人弹窗才知道该派谁 */
+  /* 未指派提示：推荐人 + 理由 + 在办量直接写在页面上，并给一个「按推荐指派」按钮。
+     早先只有一句灰字，要派人还得点开选人弹窗再确认；现在一步到位，
+     想换人再点旁边的「指定责任人」展开完整名单。 */
   function unassignedAlert(e) {
     if (!isAssignable(e)) return '';
     var rec = QCC.recommendOwner({ dept: e.dept, hospital: e.hospital });
     var txt = '该事件尚无责任人' + (e.status === '已升级' ? '，且已超过待分配时限' : '') +
       '。责任科室「' + (e.dept || '—') + '」';
+    var btn = '';
     if (rec) {
-      txt += '，系统推荐 ' + rec.staff.name + '（' + rec.staff.dept + '，在办 ' + QCC.loadOf(rec.staff.id).open + '）' +
-        (rec.crossDept ? '：' + rec.reason + '，指定后责任科室将同步变更'
-          : rec.byReviewer ? '：' + rec.reason : '');
+      txt += '，系统推荐 <b>' + E(rec.staff.name) + '</b>（' + E(rec.staff.dept) + '，在办 ' +
+        QCC.loadOf(rec.staff.id).open + '）' +
+        (rec.crossDept ? '：' + E(rec.reason) + '，指定后责任科室将同步变更'
+          : rec.byReviewer ? '：' + E(rec.reason) : '');
+      btn = ' <button type="button" class="btn btn-primary btn-sm" data-qcc="evAssignRec" data-arg="' +
+        E(e.id) + '">按推荐指派给' + E(rec.staff.name) + '</button>';
     } else {
       txt += '，暂无可推荐人员，需人工指定';
     }
-    if (!QCC.can('event.assign')) txt += '。等待审核人或管理员分配';
-    return QCC.alert(txt, 'info');
+    /* 这段要带按钮与加粗，不能用 QCC.alert（它会把 HTML 转义） */
+    return '<div class="qcc-alert qcc-alert-info qce-unassigned">' + txt + btn + '</div>';
   }
 
-  /* 转派申请卡片：责任人提出 → 审核人同意 / 驳回，全过程留在详情页里 */
-  var TRANSFER_STATUS = { approved: '已通过', rejected: '已驳回', cancelled: '已撤回', superseded: '已失效' };
-  function trRow(label, valueHtml) {
-    return '<div class="qce-tr-row"><span class="qce-kv-l">' + E(label) + '</span><span class="qce-tr-v">' + valueHtml + '</span></div>';
-  }
-  function transferCard(e) {
-    var t = e.transfer;
-    if (!t) return '';
-    var isMine = QCC.role() === 'owner' && isMyEvent(e);
-    var canResolve = QCC.can('event.assign');
-    var pending = t.status === 'pending';
-    var head = '转派申请' + (pending ? '（待处理）' : '（' + (TRANSFER_STATUS[t.status] || t.status) + '）');
-    var body = trRow('申请转给', E(t.toName || '未指定，由审核人安排')) +
-      trRow('申请理由', E((t.category ? t.category + '：' : '') + t.reason)) +
-      trRow('申请人 / 时间', E(t.by + ' · ' + t.at));
-    var foot = '';
-    if (pending) {
-      if (isMine) {
-        foot = '<span class="qcc-muted">等待审核人处理，期间事件仍由你负责</span>' +
-          opBtn('撤回申请', 'evTransferCancel', e.id);
-      }
-      if (canResolve) {
-        foot = '<span class="qcc-muted">请核对申请理由后决定接收人</span>' +
-          opBtn('同意并转派', 'evTransferApprove', e.id, 'btn-primary') +
-          opBtn('驳回申请', 'evTransferReject', e.id, 'btn-danger');
-      }
-    } else {
-      var result = t.status === 'approved' ? '已转派给 ' + (t.finalToName || t.toName || '—')
-        : t.status === 'rejected' ? '驳回原因：' + (t.rejectNote || '—')
-        : t.status === 'cancelled' ? '申请人主动撤回'
-        : '事件已由其他途径流转，本申请自动失效';
-      body += trRow('处理结果', E(result));
-      if (t.resolvedBy) body += trRow('处理人 / 时间', E(t.resolvedBy + ' · ' + t.resolvedAt));
-    }
-    return '<div class="panel qce-transfer is-' + E(t.status) + '"><div class="panel-header"><span>' + E(head) + '</span>' +
-      '<span class="qce-tr-foot">' + foot + '</span></div><div class="panel-body">' + body + '</div></div>';
-  }
-
-  /* 审核侧环节的时限提示：事件停在审核人 / 管理员手里时，写明该环节的时限到哪、是否已超。
-     只给能办这个环节的身份看；待指派由下面的未指派提示覆盖，不重复。 */
-  var STAGE_WAIT = { verify: '修正已提交，等待验证', close: '已验证，等待关闭', transfer: '转派申请待处理', extend: '延期申请待审批' };
+  /* 环节时限提示：事件停在验证 / 关闭环节时，写明该环节的时限到哪、是否已超。
+     待指派由下面的未指派提示覆盖，不重复。 */
+  var STAGE_WAIT = { verify: '修正已提交，等待验证', close: '已验证，等待关闭' };
   function stageAlert(e) {
     var st = QCC.stageOf(e);
-    if (!st || st.kind === 'assign' || !QCC.canHandleStage(st)) return '';
+    if (!st || !STAGE_WAIT[st.kind] || !QCC.canHandleStage(st)) return '';
     var cd = QCC.countdown(st.dueAt);
     if (cd.cls === 'qcc-cd-over') {
       return QCC.alert(STAGE_WAIT[st.kind] + '：已超过' + st.label + '时限（' + cd.text + '），请尽快处理。', 'danger');
     }
-    var extra = st.kind === 'extend' ? '；审批时限内超过原处理时限暂不升级，逾期未批则照常升级'
-      : st.kind === 'transfer' ? '；申请期间事件仍由 ' + (e.ownerName || '责任人') + ' 负责' : '';
-    return QCC.alert(STAGE_WAIT[st.kind] + '：' + st.label + '时限至 ' + st.dueAt + '（' + cd.text + '）' + extra + '。', 'info');
+    return QCC.alert(STAGE_WAIT[st.kind] + '：' + st.label + '时限至 ' + st.dueAt + '（' + cd.text + '）。', 'info');
   }
 
+  /* 详情页操作栏：按钮完全由事件当前状态决定。
+       待分配        → 指定责任人
+       处理中/已升级 → 提交修正
+       已修正        → 验证通过 / 验证不通过
+       已验证        → 关闭事件
+       关闭          → 只读 */
   function detailActionBar(e) {
     if (e.status === '关闭') return '<span class="qcc-muted">事件已关闭，只读</span>';
-    var role = QCC.role();
     var btns = [];
-    var unassigned = isAssignable(e);
-    var hasPendingTransfer = !!(e.transfer && e.transfer.status === 'pending');
 
-    if (unassigned) {
+    if (isAssignable(e)) {
       /* 「已升级 + 无责任人」是待分配超时后的形态，同样走指定责任人 */
-      if (QCC.can('event.assign')) btns.push(opBtn('指定责任人', 'evAssign', e.id, 'btn-primary'));
+      btns.push(opBtn('指定责任人', 'evAssign', e.id, 'btn-primary'));
     } else if (e.status === '处理中' || e.status === '已升级') {
-      if (canSubmitFix(e)) btns.push(opBtn('提交修正', 'evFixToggle', e.id, 'btn-primary'));
-      /* 责任人自己走不了「转派」（那是审核人的权限），给他一条申请路径 */
-      if (role === 'owner' && isMyEvent(e) && !hasPendingTransfer) {
-        btns.push(opBtn('申请转派', 'evTransferNew', e.id));
-      }
-      /* 时限内办不完：申请延期，由审核人定 */
-      if (canRequestExtend(e)) btns.push(opBtn('申请延期', 'evExtendNew', e.id));
-      if (QCC.can('event.assign')) btns.push(opBtn('转派', 'evReassign', e.id));
-      if (e.status === '处理中' && QCC.can('event.escalate')) btns.push(opBtn('手动升级', 'evEscalate', e.id));
-    } else if (e.status === '已修正' && QCC.can('event.verify')) {
+      btns.push(opBtn('提交修正', 'evFixToggle', e.id, 'btn-primary'));
+    } else if (e.status === '已修正') {
       btns.push(opBtn('验证通过', 'evVerifyPass', e.id, 'btn-primary'));
       btns.push(opBtn('验证不通过', 'evVerifyFail', e.id, 'btn-danger'));
-    } else if (e.status === '已验证' && QCC.can('event.close')) {
-      /* 关闭仅管理员（方案 2.3）；QCC.can('event.close') 只在 admin 的 * 权限下成立 */
+    } else if (e.status === '已验证') {
       btns.push(opBtn('关闭事件', 'evClose', e.id, 'btn-primary'));
     }
 
-    if (!btns.length) {
-      /* 没权限时不要只说「无可执行操作」：说明为什么、以及怎么切到能处理的身份 */
-      var why = unassigned
-        ? '事件尚未指定责任人，等待审核人或管理员分配'
-        : (e.status === '已修正'
-          ? '等待审核人验证修正结果'
-          : (e.status === '已验证' ? '等待管理员关闭事件'
-            : (role === 'owner' && e.ownerId
-              ? '该事件的责任人是 ' + e.ownerName + '，不是当前身份'
-              : '需以责任人或管理员身份处理')));
-      return '<span class="qcc-muted">' + E('当前角色（' + (QCC.ROLES[role] || {}).short + '）：' + why) + '</span>' +
-        ' ' + ownerSwitchInline();
-    }
-    /* 责任人角色下有按钮时也要能换人：否则看别人名下的事件只能退回列表页去切身份 */
-    return btns.join(' ') + (role === 'owner' ? ' ' + ownerSwitchInline() : '');
+    if (!btns.length) return '<span class="qcc-muted">当前状态没有可执行的操作</span>';
+    return btns.join(' ');
   }
 
   function correctionCard(c) {
@@ -975,8 +725,6 @@
           kv('来源', E(e.source || '—')) +
           sourceStateRow(e, ref) +
         '</div>') +
-      transferCard(e) +
-      extensionCard(e) +
       correctionsPanel +
       QCC.panel('状态变更时间线', QCC.timeline(e.timeline));
 
@@ -989,160 +737,7 @@
     });
   }
 
-  /* ============================================================================
-   * P03 新建事件弹窗
-   * ========================================================================== */
-
-  function recResults(q) {
-    q = String(q || '').trim();
-    if (!q) return '';
-    var hits = records().filter(function (r) {
-      return (String(r.patient || '') + String(r.reportCardNo || '') + String(r.id || '')).indexOf(q) >= 0;
-    }).slice(0, 6);
-    if (!hits.length) return '<div class="qcc-empty">没有匹配的数据记录</div>';
-    return hits.map(function (r) {
-      return '<button type="button" class="qce-rec-item" data-qcc="evRecPick" data-arg="' + E(r.id) + '">' +
-        '<b>' + E(r.patient || '—') + '</b>' +
-        '<span class="qcc-muted">' + E((r.reportCardNo || '—') + ' · ' + (r.id || '')) + '</span>' +
-        '<span class="qcc-muted qce-rec-more">' + E((r.site || '') + ' ' + (r.path || '') + ' · ' + (r.hospital || '')) + '</span>' +
-        '</button>';
-    }).join('');
-  }
-
-  /* 责任人下拉选项：选中态直接写在 HTML 上（selected 属性），不依赖脚本二次设值。
-     选了所属科室就把该科室的人放在第一组，其他科室收在第二组并标明「跨科室」——
-     责任科室是派单依据，下拉里平铺全院的人，等于让填表人自己再做一次派单。
-     每个选项带在办量与在岗状态，与选人弹窗同一口径。 */
-  function ownerOptions(q, keepId, dept) {
-    q = String(q || '').trim();
-    var list = QCC.STAFF.filter(function (s) {
-      return !q || (s.name + s.dept + s.hospital + (s.title || '')).indexOf(q) >= 0;
-    });
-    var hasKeep = !!keepId && list.some(function (s) { return s.id === keepId; });
-    function opt(s) {
-      var l = QCC.loadOf(s.id);
-      return '<option value="' + E(s.id) + '"' + (s.id === keepId ? ' selected' : '') + '>' +
-        E(s.name + '（' + s.dept + ' · 在办 ' + l.open + (QCC.isOnDuty(s) ? '' : ' · 休假中') + '）') + '</option>';
-    }
-    var html = '';
-    if (dept) {
-      var same = list.filter(function (s) { return s.dept === dept; });
-      var others = list.filter(function (s) { return s.dept !== dept; });
-      if (same.length) html += '<optgroup label="责任科室 · ' + E(dept) + '">' + same.map(opt).join('') + '</optgroup>';
-      if (others.length) html += '<optgroup label="其他科室（跨科室指派）">' + others.map(opt).join('') + '</optgroup>';
-    } else {
-      html += list.map(opt).join('');
-    }
-    return '<option value=""' + (hasKeep ? '' : ' selected') + '>不指定（保存为待分配）</option>' + html;
-  }
-
-  /* 责任人字段下方的推荐说明：说明「为什么推荐这个人」，而不是只给一个按钮 */
-  function ownerHintHtml(dept, selectedId, hospital) {
-    if (!dept) return '先选所属科室，再从该科室人员中指定；留空则保存为「待分配」，由审核人指派。';
-    var rec = QCC.recommendOwner({ dept: dept, hospital: hospital || '' });
-    var txt = '';
-    if (!rec) {
-      txt = '责任科室「' + dept + '」及其代管科室均无在岗人员，请跨科室指定或留空待分配。';
-    } else if (rec.crossDept) {
-      txt = '责任科室「' + dept + '」无在岗人员。推荐由 <b>' + E(rec.staff.name) + '</b>（' + E(rec.staff.dept) +
-        '，在办 ' + QCC.loadOf(rec.staff.id).open + '）跨科室代管，保存后责任科室同步变更为其所属科室。';
-    } else {
-      txt = '推荐 <b>' + E(rec.staff.name) + '</b>（在办 ' + QCC.loadOf(rec.staff.id).open + '）：' + E(rec.reason) + '。';
-    }
-    if (selectedId) {
-      var s = staffById(selectedId);
-      if (s) {
-        txt += ' 当前选择：' + s.name;
-        if (s.dept !== dept) txt += '（跨科室，保存后责任科室变更为「' + s.dept + '」）';
-        if (!QCC.isOnDuty(s)) txt += ' <span class="qcc-cd-over">该人员休假中，不能接单</span>';
-      }
-    }
-    return txt;
-  }
-  /* 关联了数据记录时，按记录所在机构推荐同机构的人 */
-  function p03Hospital() {
-    var rid = p03 && p03.recordRef ? p03.recordRef.recordId : '';
-    var rec0 = findRecord(rid);
-    return rec0 && rec0.hospital ? rec0.hospital : '';
-  }
-  function syncOwnerHint() {
-    var box = el('evOwnerHint');
-    if (box) box.innerHTML = ownerHintHtml(selectValue(el('evDept')), selectValue(el('evOwnerSel')), p03Hospital());
-  }
-
-  function openCreate() {
-    p03 = { record: null, severity: '一般', recordRef: null };
-    var sevRadios = QCC.SEVERITIES.map(function (s) {
-      return '<label class="qcc-radio"><input type="radio" name="evSev" value="' + E(s) + '"' +
-        (s === '一般' ? ' checked' : '') + ' onchange="QCC.evSevHint(this)">' + E(s) + '</label>';
-    }).join('');
-
-    var body = '<div class="qcc-form-grid">' +
-      '<div class="form-group qcc-field qcc-field-wide" data-field="evRec">' +
-        '<label>关联数据记录</label>' +
-        '<input id="evRecSearch" type="text" placeholder="输入患者姓名 / 报告卡编号 / 记录编号搜索" oninput="QCC.evRecSearch(this.value)">' +
-        '<div id="evRecResults" class="qce-rec-results"></div>' +
-        '<div id="evRecPicked" class="qce-picked qcc-muted">未关联记录（可不填）</div>' +
-        '<div class="field-error"></div>' +
-      '</div>' +
-      QCC.field({
-        id: 'evDept', label: '所属科室', type: 'select', options: QCC.DEPTS,
-        placeholder: '请选择科室', onchange: 'QCC.evDeptChange(this.value)'
-      }) +
-      QCC.field({
-        id: 'evDoctor', label: '医生', type: 'select', options: [],
-        placeholder: '请先选择科室'
-      }) +
-      QCC.field({
-        id: 'evDesc', label: '事件描述', type: 'textarea', required: true, wide: true,
-        placeholder: '写清哪个字段、与什么来源不一致、可能造成的影响'
-      }) +
-      '<div class="form-group qcc-field qcc-field-wide" data-field="evSev">' +
-        '<label><span class="qcc-req">*</span>严重程度</label>' +
-        '<div class="qce-sev-row">' +
-          '<div class="qcc-radio-group">' + sevRadios + '</div>' +
-          '<div class="qce-sla" id="evSlaHint"></div>' +
-        '</div>' +
-        '<div class="field-error"></div>' +
-      '</div>' +
-      '<div class="form-group qcc-field qcc-field-wide" data-field="evOwner">' +
-        '<label>责任人（可留空）</label>' +
-        '<div class="qce-owner-row">' +
-          '<input id="evOwnerFilter" type="text" placeholder="搜索姓名 / 科室" oninput="QCC.evOwnerFilter(this.value)">' +
-          '<select id="evOwnerSel" onchange="QCC.evOwnerPick()">' + ownerOptions('', '', '') + '</select>' +
-          '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evAutoAssign">自动分配</button>' +
-        '</div>' +
-        '<div class="qcc-hint" id="evOwnerHint">' + ownerHintHtml('', '') + '</div>' +
-        '<div class="field-error"></div>' +
-      '</div>' +
-      '</div>';
-
-    p03Modal = QCC.modal({
-      title: '新建偏差事件',
-      wide: true,
-      body: body,
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-primary" data-qcc="evCreateOk">提交</button>',
-      onMount: function () { QCC.evSevHint(null); },
-      onClose: function () { p03 = null; p03Modal = null; }
-    });
-  }
-
-  /* 读单选组当前值：以 .checked 属性为准（浏览器与轻量 DOM 一致），
-     都没有时再看初始 checked 属性——不能先看属性，否则用户改选后仍会读到旧值。 */
-  function checkedValue(root, name) {
-    if (!root) return '';
-    var all = root.querySelectorAll('input[name="' + name + '"]');
-    var i;
-    for (i = 0; i < all.length; i++) if (all[i].checked) return all[i].value;
-    for (i = 0; i < all.length; i++) if (all[i].hasAttribute('checked')) return all[i].value;
-    return '';
-  }
-
-  function readSev() {
-    return checkedValue(document.querySelector('.qcc-modal'), 'evSev') || '一般';
-  }
-
+  /* 表单校验的三个小工具：转派申请、延期申请、修正提交共用 */
   function formError(root, fieldId, msg) {
     var grp = root.querySelector('.form-group[data-field="' + fieldId + '"]');
     if (!grp) return;
@@ -1165,108 +760,6 @@
     if (ctl && typeof ctl.focus === 'function') ctl.focus();
   }
 
-  function doCreate() {
-    var root = p03Modal ? p03Modal.el : null;
-    if (!root) return;
-    clearErrors(root);
-
-    var desc = (el('evDesc') && el('evDesc').value || '').trim();
-    if (!desc) {
-      formError(root, 'evDesc', '请填写事件描述');
-      focusFirstError(root);
-      return;
-    }
-
-    var dept = selectValue(el('evDept'));
-    var doctor = selectValue(el('evDoctor'));
-    var ownerId = selectValue(el('evOwnerSel'));
-    var st = ownerId ? staffById(ownerId) : null;
-    /* 休假的人不能接单：下拉里标了「休假中」，但不能只靠填表人留意 */
-    if (st && !QCC.isOnDuty(st)) {
-      formError(root, 'evOwner', st.name + '休假中，暂不能接单；请选择其他人员，或留空保存为待分配');
-      focusFirstError(root);
-      return;
-    }
-    var ref = p03 && p03.recordRef ? p03.recordRef : { patient: '', cardNo: '', recordId: '' };
-
-    var created = QCC.createEvent({
-      summary: desc.length > 40 ? desc.slice(0, 40) + '…' : desc,
-      description: desc,
-      recordRef: ref,
-      dept: dept,
-      /* 责任医生：没单独选医生时取责任人，避免「责任人是甲、责任医生是空」 */
-      doctor: doctor || (st ? st.name : ''),
-      hospital: st ? st.hospital : '',
-      severity: readSev(),
-      ownerId: ownerId,
-      source: '登记报告卡'
-    });
-
-    if (p03Modal) p03Modal.close();
-    QCC.toast(st
-      ? '事件 ' + created.id + ' 已创建，并指派给 ' + st.name + '（' + st.dept + '）'
-      : '事件 ' + created.id + ' 已创建，等待审核人指派责任人');
-    go('qcc-event|' + created.id);
-  }
-
-  /* ============================================================================
-   * P04 我的待办
-   * ========================================================================== */
-
-  function todoRow(e) {
-    var cd = QCC.countdown(e.dueAt);
-    var warn = cd.cls === 'qcc-cd-warn' || cd.cls === 'qcc-cd-over';
-    return '<div class="qce-todo-item' + (warn ? ' is-warn' : '') + '">' +
-      '<div class="qce-todo-main">' +
-        '<div class="qce-todo-title">' +
-          (e.status === '已升级' ? '<span class="qcc-unread-dot"></span>' : '') +
-          '<a href="javascript:void(0)" class="qcc-op-link qcc-mono" data-qcc="evOpen" data-arg="' + E(e.id) + '">' + E(e.id) + '</a>' +
-          QCC.sevBadge(e.severity) + QCC.statusBadge(e.status) +
-        '</div>' +
-        '<div class="qce-todo-sum">' + E(e.summary) + '</div>' +
-        '<div class="qce-todo-meta">' + E((e.dept || '—') + ' / ' + (e.doctor || '—') + ' · 创建于 ' + e.createdAt) + '</div>' +
-      '</div>' +
-      '<div class="qce-todo-side">' +
-        '<div class="' + cd.cls + ' qce-todo-cd">' + E(cd.text) + '</div>' +
-        opBtn('查看', 'evOpen', e.id) +
-      '</div></div>';
-  }
-
-  function renderTodo() {
-    QCC.reload();
-    var me = currentOwner();
-    var list = QCC.db.events.filter(function (e) {
-      return e.ownerId === me.id && (e.status === '处理中' || e.status === '已升级');
-    });
-    /* 已升级优先，其次按处理时限升序（最紧的排最前） */
-    list.sort(function (a, b) {
-      var ea = a.status === '已升级' ? 0 : 1;
-      var eb = b.status === '已升级' ? 0 : 1;
-      if (ea !== eb) return ea - eb;
-      return String(a.dueAt || '') < String(b.dueAt || '') ? -1 : 1;
-    });
-
-    var escalated = list.filter(function (e) { return e.status === '已升级'; }).length;
-
-    var body =
-      '<div class="qce-todo-bar">' +
-        '<label class="qce-todo-label">当前责任人</label>' +
-        ownerPicker('') +
-        '<span class="qcc-muted">待处理 ' + list.length + ' 件' +
-          (escalated ? '，其中已升级 ' + escalated + ' 件' : '') + '</span>' +
-      '</div>' +
-      (list.length
-        ? '<div class="qce-todo-list">' + list.map(todoRow).join('') + '</div>'
-        : QCC.empty('当前责任人暂无待处理事件'));
-
-    return QCC.page({
-      id: 'qcc-todo',
-      title: '我的待办',
-      sub: '状态为「处理中 / 已升级」且责任人为当前人员的事件；剩余不足 2 小时整项标黄，已升级带红点。',
-      body: body
-    });
-  }
-
   /* ============================================================================
    * 交互：统一挂到 QCC.actions（全局委托），换页/重渲染走 QCC.rerender
    * ========================================================================== */
@@ -1278,7 +771,6 @@
     go('qcc-event|' + id);
   };
   QCC.evBack = function () { go('qcc-events'); };
-  QCC.evNew = function () { openCreate(); };
 
   /* 筛选状态：多选要先把 shell 的「全部」勾选态同步回摘要再读值 */
   QCC.evFilter = function (node) {
@@ -1295,6 +787,22 @@
   };
   QCC.evFilterReset = function () {
     LIST_F = {};
+    LIST_PAGE = 1;
+    QCC.rerender();
+  };
+  /* 供其他页面跳转时预设状态筛选（如绩效页的实时监控磁贴）。
+     LIST_F 是模块私有状态，外部只能通过这个入口写，避免直接改内部变量。 */
+  QCC.evPresetStatus = function (status) {
+    /* 预设的含义是「只看这个信号」，不能叠加上一页留下的筛选：
+       否则从绩效页点「待验证」进来，会带着上次的科室 / 状态条件，出现空列表。 */
+    LIST_F = {};
+    LIST_F.evfStatus = status ? [status] : [];
+    LIST_PAGE = 1;
+  };
+
+  /* 快捷范围切换：只改 quick，其余筛选保留 */
+  QCC.evQuick = function (key) {
+    LIST_F.quick = key || '';
     LIST_PAGE = 1;
     QCC.rerender();
   };
@@ -1340,36 +848,19 @@
        rec       系统推荐（QCC.recommendOwner 的结果）
        view      pick（选一个人）| auto（按责任科室自动匹配，仅批量）
        q / scope 搜索词与范围过滤                                            */
-  function buildPickCtx(mode, ids) {
+  /* 选人弹窗的上下文：只服务「给一条事件指定责任人」这一种场景。
+     推荐人由 QCC.recommendOwner 给出（责任科室 → 同机构 → 在岗 → 在办最少）。 */
+  function buildPickCtx(ids) {
     var evs = (ids || []).map(function (id) { return QCC.findEvent(id); }).filter(Boolean);
     var single = evs.length === 1 ? evs[0] : null;
-    var depts = [];
-    evs.forEach(function (e) { if (e.dept && depts.indexOf(e.dept) < 0) depts.push(e.dept); });
-    var dept = depts.length === 1 ? depts[0] : '';
-    var currentId = single ? (single.ownerId || '') : '';
-    var rec = null, recNote = '';
-    if (mode === 'approve') {
-      /* 转派申请通过：默认落在申请人指定的人身上，审核人可以改选 */
-      var want = QCC.staffOf(single.transfer.toId);
-      if (want && QCC.isOnDuty(want)) {
-        rec = { staff: want, crossDept: want.dept !== single.dept, reason: '申请人指定' };
-      } else if (want) {
-        recNote = '申请人指定的 ' + want.name + ' 当前休假中，请改选其他接收人。';
-      }
-    }
-    /* 申请人没有指定接收人（或指定的人已休假）时，按常规口径给出推荐：
-       不能让推荐为空——空推荐会被当成「责任科室无人可派」，提示就错了。 */
-    if (!rec && dept) {
-      rec = QCC.recommendOwner({
-        dept: dept, hospital: single ? single.hospital : '',
-        excludeId: (mode === 'reassign' || mode === 'approve') ? currentId : ''
-      });
-    }
+    var dept = single ? (single.dept || '') : '';
+    var rec = dept ? QCC.recommendOwner({ dept: dept, hospital: single.hospital || '' }) : null;
     return {
-      mode: mode, ids: evs.map(function (e) { return e.id; }), events: evs, single: single,
-      dept: dept, depts: depts, hospital: single ? (single.hospital || '') : '',
-      currentId: currentId, rec: rec, recNote: recNote,
-      view: 'pick', q: '', scope: 'all', plan: null, notice: '', selId: ''
+      ids: evs.map(function (e) { return e.id; }), events: evs, single: single,
+      dept: dept, hospital: single ? (single.hospital || '') : '',
+      currentId: single ? (single.ownerId || '') : '',
+      rec: rec, recNote: '',
+      q: '', scope: 'all', selId: ''
     };
   }
 
@@ -1433,11 +924,8 @@
   /* 推荐说明：同科室正常推荐 / 责任科室无人需跨科室代管 / 完全无人可派，三种情形分开讲 */
   function pickRecAlert() {
     var c = pickCtx;
-    if (!c.dept && c.mode !== 'approve') {
-      /* 没有责任科室有两种情况：单条事件没填（发现人上报常见），或多条事件分属不同科室 */
-      return c.single
-        ? QCC.alert('该事件未填写责任科室，系统无法给出推荐。请直接选择责任人；指定后责任科室按该人员所属科室登记。', 'info')
-        : QCC.alert('所选事件分属多个责任科室，无法给出统一推荐。建议改用「按责任科室自动匹配」，或为它们指定同一个人。', 'info');
+    if (!c.dept) {
+      return QCC.alert('该事件未填写责任科室，系统无法给出推荐。请直接选择责任人；指定后责任科室按该人员所属科室登记。', 'info');
     }
     if (!c.rec) {
       return QCC.alert('责任科室「' + (c.dept || '—') + '」及其代管科室均无在岗人员，请跨科室指定；指定后责任科室同步变更为该人员所属科室。', 'danger');
@@ -1453,43 +941,11 @@
       E(r.reason) + '。可改选其他人。', 'info');
   }
 
-  /* 批量自动匹配的预览表：每条事件将派给谁、依据是什么。只算不改，确认后才派发 */
-  function autoMatchTable() {
-    var c = pickCtx;
-    c.plan = QCC.autoAssignPlan(c.events);
-    var okN = c.plan.filter(function (p) { return !!p.staff; }).length;
-    var rows = c.plan.map(function (p) {
-      return '<tr class="' + (p.staff ? '' : 'qcc-row-high') + '">' +
-        '<td class="qcc-mono qcc-nowrap">' + E(p.event.id) + '</td>' +
-        '<td class="qce-td-sum" title="' + E(p.event.summary) + '">' + E(p.event.summary) + '</td>' +
-        '<td>' + E(p.event.dept || '—') + '</td>' +
-        '<td class="qcc-nowrap">' + (p.staff
-          ? '<b>' + E(p.staff.name) + '</b><span class="qcc-muted">（' + E(p.staff.dept) + ' · 在办 ' + QCC.loadOf(p.staff.id).open + '）</span>'
-          : '<span class="badge badge-danger">无法匹配</span>') + '</td>' +
-        '<td class="qce-sub">' + E(p.reason) + '</td></tr>';
-    }).join('');
-    return QCC.alert('按「责任科室优先 → 同机构优先 → 在岗且在办最少」逐条匹配，可派发 ' + okN + ' / ' + c.plan.length + ' 条' +
-        (okN < c.plan.length ? '；其余事件的责任科室及其代管科室均无在岗人员，保持待分配，可切到「统一指定给一人」人工指派' : '') +
-        '。确认后才会派发，每条事件各自产生派发通知。', 'info') +
-      '<div class="table-wrap"><table class="data-table qce-plan-table"><thead><tr>' +
-        '<th>事件编号</th><th>描述摘要</th><th>责任科室</th><th>将派给</th><th>依据</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-  }
-
   function pickDueText() {
     var c = pickCtx;
-    var sla = c.single ? QCC.SEVERITY_META[c.single.severity].sla : '';
-    if (c.mode === 'reassign') {
-      return '转派后处理时限从现在重算：' + sla + ' 小时，升级态解除；原责任人与新责任人都会收到通知。';
-    }
-    if (c.mode === 'approve') {
-      return '沿用原截止时间（至 ' + E(c.single.dueAt) + '），升级态解除；申请人与新责任人都会收到通知。';
-    }
-    if (c.mode === 'batch') {
-      return '每条事件的处理时限自各自接单时刻起算；跨科室指派时，责任科室同步变更为该人员所属科室。';
-    }
-    return '指定后处理时限自接单起算：' + sla + ' 小时' +
-      (c.single.status === '已升级' ? '；该事件已超时，指派后升级态解除。' : '。');
+    var sev = c.single ? c.single.severity : '一般';
+    return '处理时限自接单时刻起算；超过即自动升级并通知督办人。' +
+      (c.single && c.single.status === '已升级' ? '该事件已超时，指派后升级态解除。' : '');
   }
 
   function pickBody() {
@@ -1504,26 +960,19 @@
           (c.single.hospital ? '<span>' + E(c.single.hospital) + '</span>' : '') +
           QCC.sevBadge(c.single.severity) + QCC.statusBadge(c.single.status) +
         '</div></div>';
-    } else {
-      var cnt = {};
-      c.events.forEach(function (x) { var k = x.dept || '—'; cnt[k] = (cnt[k] || 0) + 1; });
-      html += '<div class="qce-pick-ctx"><div class="qce-pick-ctxsum">已选 <b>' + c.events.length + '</b> 条待指派事件</div>' +
-        '<div class="qce-pick-ctxmeta">' + Object.keys(cnt).map(function (k) {
-          return '<span>' + E(k) + ' <b>' + cnt[k] + '</b></span>';
-        }).join('') + '</div></div>';
     }
-    if (c.mode === 'batch') {
-      html += '<div class="qce-pick-modes">' +
-        '<button type="button" class="qce-pick-mode' + (c.view === 'pick' ? ' is-active' : '') +
-          '" data-qcc="evPickView" data-arg="pick">统一指定给一人</button>' +
-        '<button type="button" class="qce-pick-mode' + (c.view === 'auto' ? ' is-active' : '') +
-          '" data-qcc="evPickView" data-arg="auto">按责任科室自动匹配</button></div>';
-    }
-    /* 承接提示（例如自动派单后剩下的无法匹配事件）：两个视图都要看得见，
-       只放在自动匹配视图里，人一转过来就不知道为什么被带到这 */
-    if (c.notice) html += QCC.alert(c.notice, 'danger');
-    if (c.view === 'auto') return html + autoMatchTable();
-
+    /* 处理时限：默认取该严重程度的配置值，指派时可以按这一条的实际难度改一次。
+       放在推荐说明之后、人员列表之前——打开弹窗第一眼就能看到要定多久。 */
+    var sev = c.single ? c.single.severity : '一般';
+    var defHours = c.hours || QCC.slaOf(sev);
+    html += '<div class="qce-pick-due-box">' +
+      '<label class="qce-pick-due-label">处理时限</label>' +
+      '<div class="qce-pick-due-row">' +
+        '<input id="evPickHours" type="number" min="1" max="720" step="1" value="' + E(defHours) + '">' +
+        '<span class="qce-sla-unit">小时</span>' +
+        '<span class="qcc-muted qce-pick-due-hint">按「' + E(sev) + '」默认 ' + QCC.slaOf(sev) +
+          ' 小时，可只改这一次</span>' +
+      '</div></div>';
     html += pickRecAlert();
     html += '<div class="qce-pick-tools">' +
       '<input id="evPickSearch" class="qce-pick-search" type="text" value="' + E(c.q) + '"' +
@@ -1544,32 +993,17 @@
         (c.dept && sel.dept !== c.dept ? E('，跨科室指派，责任科室将变更为「' + sel.dept + '」') : '') + '</div>';
     }
 
-    var needNote = c.mode === 'reassign';
-    var noteLabel = c.mode === 'reassign' ? '转派原因'
-      : c.mode === 'approve' ? '审批意见（可选）' : '派单说明（可选）';
-    var notePh = c.mode === 'reassign' ? '说明为什么要换人，例如：原责任人休假 / 该问题属其他科室职责。双方都会看到'
-      : c.mode === 'approve' ? '可补充对接收人的要求' : '可补充处理要求或注意事项，随通知一起发给责任人';
     html += '<div class="form-group" data-field="evPickNote">' +
-      '<label>' + (needNote ? '<span class="qcc-req">*</span>' : '') + noteLabel + '</label>' +
-      '<textarea id="evPickNote" rows="2" placeholder="' + E(notePh) + '"></textarea>' +
+      '<label>派单说明（可选）</label>' +
+      '<textarea id="evPickNote" rows="2" placeholder="可补充处理要求或注意事项，随通知一起发给责任人"></textarea>' +
       '<div class="field-error"></div></div>';
     html += '<div class="qce-pick-due">' + E(pickDueText()) + '</div>';
     return html;
   }
 
   function pickFoot() {
-    var c = pickCtx;
-    if (c.view === 'auto') {
-      var okN = c.plan.filter(function (p) { return !!p.staff; }).length;
-      return '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-primary" data-qcc="evPickAutoOk"' + (okN ? '' : ' disabled') +
-          '>执行自动派单（' + okN + ' 条）</button>';
-    }
-    var label = c.mode === 'reassign' ? '确认转派'
-      : c.mode === 'approve' ? '确认并转派'
-      : c.mode === 'batch' ? '批量指派给所选人员' : '确认指定';
     return '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-      '<button type="button" class="btn btn-primary" data-qcc="evPickOk">' + label + '</button>';
+      '<button type="button" class="btn btn-primary" data-qcc="evPickOk">确认指定</button>';
   }
 
   /* 切换视图 / 范围后重绘弹窗内容与底部按钮，不关弹窗 */
@@ -1599,11 +1033,6 @@
     pickCtx.scope = scope || 'all';
     refreshPick();
   };
-  QCC.evPickView = function (view) {
-    if (!pickCtx) return;
-    pickCtx.view = view === 'auto' ? 'auto' : 'pick';
-    refreshPick();
-  };
 
   QCC.evPickOk = function () {
     var c = pickCtx;
@@ -1613,55 +1042,20 @@
     var pickId = r ? r.value : (c.selId || '');
     var note = (el('evPickNote') && el('evPickNote').value || '').trim();
     if (!pickId) { QCC.toast('请选择责任人', 'error'); return; }
-    if (c.mode === 'reassign' && !note) {
-      var grp = box.querySelector('.form-group[data-field="evPickNote"]');
-      if (grp) {
-        grp.classList.add('invalid');
-        var fe = grp.querySelector('.field-error');
-        if (fe) fe.textContent = '请填写转派原因，原责任人与新责任人都会看到';
-      }
-      if (el('evPickNote')) el('evPickNote').focus();
-      return;
-    }
     var who = staffById(pickId);
-    if (c.mode === 'assign' || c.mode === 'batch') {
-      var res = QCC.assignMany(c.ids, pickId, { note: note });
-      pickModal.close();
-      SELECTED = {};
-      QCC.toast('已将 ' + res.done + ' 条事件指派给 ' + who.name + '（' + who.dept + '）' +
-        (res.failed.length ? '；' + res.failed.length + ' 条未成功：' + res.failed[0].msg : ''),
-        res.failed.length ? 'error' : 'success');
-    } else if (c.mode === 'reassign') {
-      var rr = QCC.transition(c.ids[0], 'reassign', { ownerId: pickId, reason: note });
-      if (!rr.ok) { QCC.toast(rr.msg, 'error'); return; }
-      pickModal.close();
-      QCC.toast('已转派给 ' + who.name + '，处理时限重算至 ' + rr.event.dueAt);
-    } else {
-      var ar = QCC.transition(c.ids[0], 'transferResolve', { approve: true, ownerId: pickId, note: note });
-      if (!ar.ok) { QCC.toast(ar.msg, 'error'); return; }
-      pickModal.close();
-      QCC.toast('转派申请已通过，事件转给 ' + who.name);
-    }
-    QCC.rerender();
-  };
-
-  /* 自动派单：匹配不到的保持待分配，并就地转到「统一指定」让审核人接着处理，
-     不要让人派完一半再回列表里找剩下的那几条。 */
-  QCC.evPickAutoOk = function () {
-    var c = pickCtx;
-    if (!c) return;
-    var res = QCC.runAutoAssign(c.events);
-    pickModal.close();
-    SELECTED = {};
-    if (res.skipped.length) {
-      QCC.toast('已自动派发 ' + res.done + ' 条；' + res.skipped.length + ' 条无法自动匹配，请人工指定', 'error');
-      openBatchPick(res.skipped.map(function (e) { return e.id; }), 'pick',
-        '以下 ' + res.skipped.length + ' 条事件的责任科室及其代管科室均无在岗人员，未能自动派发，请跨科室指定责任人。');
+    /* 处理时限：读输入框；非法值按默认值兜底，不让一次手滑把时限写成 0 */
+    var hoursEl = el('evPickHours');
+    var hours = hoursEl ? Number(hoursEl.value) : 0;
+    if (!isFinite(hours) || hours < 1 || hours > 720) {
+      if (hoursEl) { hoursEl.focus(); }
+      QCC.toast('处理时限应为 1–720 小时', 'error');
       return;
     }
-    QCC.toast('自动派单完成：已派发 ' + res.done + ' 条' +
-      (res.failed.length ? '，' + res.failed.length + ' 条失败：' + res.failed[0].msg : ''),
-      res.failed.length ? 'error' : 'success');
+    /* 只有一个动作：给这一条事件指定责任人 */
+    var res = QCC.transition(c.ids[0], 'assign', { ownerId: pickId, note: note, hours: hours });
+    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
+    pickModal.close();
+    QCC.toast('已指派给 ' + who.name + '（' + who.dept + '），处理时限至 ' + res.event.dueAt);
     QCC.rerender();
   };
 
@@ -1676,618 +1070,30 @@
     });
   }
 
-  /* 单条：首派 / 快速分配 / 转派 / 转派申请通过，共用同一个选人弹窗，只差确认时走哪个流转动作 */
-  function openPick(eventId, title, mode) {
-    var ctx = buildPickCtx(mode || 'assign', [eventId]);
+  /* 选人弹窗：给一条事件指定责任人 */
+  function openPick(eventId, title) {
+    var ctx = buildPickCtx([eventId]);
     if (!ctx.events.length) { QCC.toast('事件不存在', 'error'); return; }
     mountPick(title || '指定责任人', ctx, false);
   }
-  /* 批量：统一指定给一人，或按责任科室自动匹配 */
-  function openBatchPick(ids, view, notice) {
-    var ctx = buildPickCtx('batch', ids);
-    if (!ctx.events.length) { QCC.toast('没有可指派的事件', 'error'); return; }
-    ctx.view = view === 'auto' ? 'auto' : 'pick';
-    ctx.notice = notice || '';
-    mountPick('批量分配 · 已选 ' + ctx.events.length + ' 条事件', ctx, true);
-  }
-
   QCC.evAssign = function (eventId) { openPick(eventId, '指定责任人 · ' + eventId); };
-  QCC.evQuickAssign = function (eventId) { openPick(eventId, '快速分配 · ' + eventId); };
-  QCC.evReassign = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    var s = e && e.ownerId ? staffById(e.ownerId) : null;
-    openPick(eventId, '转派 · 当前责任人：' + (e && e.ownerName || '—') +
-      (s ? '（' + s.dept + ' · 在办 ' + QCC.loadOf(s.id).open + '）' : ''), 'reassign');
-  };
-
-  /* ---- 列表勾选与批量入口 ---- */
-  QCC.evCheck = function (id, on, node) {
-    if (on) { if (isAssignable(QCC.findEvent(id))) SELECTED[id] = true; }
-    else delete SELECTED[id];
-    if (node && node.closest) {
-      var tr = node.closest('tr');
-      if (tr) tr.classList.toggle('is-selected', !!on);
-    }
-    syncSelectionUi();
-  };
-  QCC.evCheckAll = function (on) {
-    pageCheckableIds().forEach(function (id) { if (on) SELECTED[id] = true; else delete SELECTED[id]; });
-    Array.prototype.forEach.call(document.querySelectorAll('.qce-table tbody .qce-td-check input[type=checkbox]'), function (c) {
-      c.checked = !!on;
-      var tr = c.closest ? c.closest('tr') : null;
-      if (tr) tr.classList.toggle('is-selected', !!on);
-    });
-    syncSelectionUi();
-  };
-  QCC.evCheckClear = function () { SELECTED = {}; QCC.rerender(); };
-
-  /* 智能派单：对当前可见的全部无责任人事件做自动匹配，先预览再确认 */
-  QCC.evAutoDispatch = function () {
-    var ids = unassignedIds();
-    if (!ids.length) { QCC.toast('当前没有待指派的事件', 'error'); return; }
-    openBatchPick(ids, 'auto');
-  };
-  QCC.evBatchAssign = function () {
-    var ids = selectedIds();
-    if (!ids.length) { QCC.toast('请先勾选待指派的事件', 'error'); return; }
-    openBatchPick(ids, 'pick');
-  };
-
-  /* ---- 转派申请（责任人提出，审核人处理） ---- */
-  var TR_CATS = ['休假 / 外出', '非本专业范围', '岗位职责调整', '工作量无法承担', '其他'];
-
-  function transferToOptions(e) {
-    var same = QCC.STAFF.filter(function (s) { return QCC.isOnDuty(s) && s.dept === e.dept && s.id !== e.ownerId; });
-    var others = QCC.STAFF.filter(function (s) { return QCC.isOnDuty(s) && s.dept !== e.dept; });
-    function opt(s) {
-      return '<option value="' + E(s.id) + '">' +
-        E(s.name + '（' + s.dept + ' · 在办 ' + QCC.loadOf(s.id).open + '）') + '</option>';
-    }
-    return '<option value="">不指定，由审核人安排</option>' +
-      (same.length ? '<optgroup label="本科室">' + same.map(opt).join('') + '</optgroup>' : '') +
-      '<optgroup label="其他科室">' + others.map(opt).join('') + '</optgroup>';
-  }
-
-  QCC.evTransferNew = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    if (!e || !e.ownerId) return;
-    if (e.transfer && e.transfer.status === 'pending') { QCC.toast('已有待处理的转派申请', 'error'); return; }
-    var s = staffById(e.ownerId);
-    var body = '<div class="qce-pick-ctx"><div class="qce-pick-ctxsum">' + E(e.summary) + '</div>' +
-      '<div class="qce-pick-ctxmeta"><span>当前责任人 <b>' + E(e.ownerName) + '</b>' +
-        (s ? E('（' + s.dept + ' · 在办 ' + QCC.loadOf(s.id).open + '）') : '') + '</span>' +
-        QCC.statusBadge(e.status) + '<span>处理时限至 ' + E(e.dueAt) + '</span></div></div>' +
-      '<div class="qcc-form-grid">' +
-        QCC.field({
-          id: 'evTrCat', label: '申请原因类型', type: 'select', required: true,
-          options: TR_CATS, placeholder: '请选择'
-        }) +
-        '<div class="form-group qcc-field" data-field="evTrTo">' +
-          '<label for="evTrTo">期望转给（可选）</label>' +
-          '<select id="evTrTo">' + transferToOptions(e) + '</select>' +
-          '<div class="qcc-hint">同科室人员排在前面；留空则由审核人指定接收人。</div>' +
-          '<div class="field-error"></div></div>' +
-        QCC.field({
-          id: 'evTrReason', label: '具体说明', type: 'textarea', required: true, wide: true,
-          placeholder: '说明为什么这条事件不应由你处理、依据是什么，便于审核人判断该转给谁'
-        }) +
-      '</div>' +
-      QCC.alert('提交后事件仍在你的待办中，直到审核人同意转派；期间请继续跟进，避免超时升级。', 'info');
-    trModal = QCC.modal({
-      title: '申请转派 · ' + e.id,
-      wide: true,
-      body: body,
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-primary" data-qcc="evTransferSubmit" data-arg="' + E(e.id) + '">提交申请</button>',
-      onClose: function () { trModal = null; }
-    });
-  };
-  QCC.evTransferSubmit = function (eventId) {
-    var root = trModal ? trModal.el : null;
-    if (!root) return;
-    clearErrors(root);
-    var cat = selectValue(el('evTrCat'));
-    var reason = (el('evTrReason') && el('evTrReason').value || '').trim();
-    if (!cat) formError(root, 'evTrCat', '请选择申请原因类型');
-    if (!reason) formError(root, 'evTrReason', '请填写具体说明');
-    if (!cat || !reason) { focusFirstError(root); return; }
-    var res = QCC.transition(eventId, 'transferRequest', {
-      category: cat, reason: reason, toId: selectValue(el('evTrTo'))
-    });
-    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
-    trModal.close();
-    QCC.toast('转派申请已提交，等待审核人处理；期间事件仍由你负责');
-    QCC.rerender();
-  };
-  QCC.evTransferCancel = function (eventId) {
-    QCC.confirm({
-      title: '撤回转派申请',
-      body: '<div>撤回后事件继续由你负责，之后可再次发起申请。是否撤回？</div>',
-      okText: '确认撤回',
-      onOk: function () {
-        var res = QCC.transition(eventId, 'transferCancel', {});
-        if (!res.ok) { QCC.toast(res.msg, 'error'); return false; }
-        QCC.toast('转派申请已撤回');
-        QCC.rerender();
-        return true;
-      }
-    });
-  };
-  /* 同意：打开选人弹窗，默认落在申请人指定的人，审核人可改选 */
-  QCC.evTransferApprove = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    if (!e || !e.transfer || e.transfer.status !== 'pending') { QCC.toast('没有待处理的转派申请', 'error'); return; }
-    openPick(eventId, '转派申请通过 · ' + eventId, 'approve');
-  };
-  QCC.evTransferReject = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    if (!e || !e.transfer || e.transfer.status !== 'pending') { QCC.toast('没有待处理的转派申请', 'error'); return; }
-    trModal = QCC.modal({
-      title: '驳回转派申请 · ' + e.id,
-      body: '<div class="form-group" data-field="evTrReject"><label><span class="qcc-req">*</span>驳回原因</label>' +
-        '<textarea id="evTrRejectNote" placeholder="说明为什么不予转派，例如：该问题属本科室职责范围。责任人会看到这段话"></textarea>' +
-        '<div class="field-error"></div></div>',
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-danger" data-qcc="evTransferRejectOk" data-arg="' + E(eventId) + '">确认驳回</button>',
-      onClose: function () { trModal = null; }
-    });
-  };
-  QCC.evTransferRejectOk = function (eventId) {
-    var root = trModal ? trModal.el : null;
-    if (!root) return;
-    var box = el('evTrRejectNote');
-    var note = (box && box.value || '').trim();
-    if (!note) {
-      var grp = root.querySelector('.form-group[data-field="evTrReject"]');
-      if (grp) {
-        grp.classList.add('invalid');
-        var err = grp.querySelector('.field-error');
-        if (err) err.textContent = '请填写驳回原因';
-      }
-      if (box) box.focus();
-      return;
-    }
-    var res = QCC.transition(eventId, 'transferResolve', { approve: false, note: note });
-    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
-    trModal.close();
-    QCC.toast('转派申请已驳回，事件仍由 ' + res.event.ownerName + ' 负责');
-    QCC.rerender();
-  };
-
-  /* ---- 延期申请（责任人 → 审核人） ----
-     时限内确实办不完的事总要有个正规出口：等原始资料、需随访核实。
-     没有它，责任人只能看着事件超时升级，审核人也分不清「拖着不办」和「确实办不完」。 */
-  var EXT_CATS = ['等待原始资料', '需患者随访核实', '需跨科室协同', '系统或数据问题', '其他'];
-  var EXT_STATUS = { approved: '已批准', rejected: '已驳回', cancelled: '已撤回', superseded: '已失效' };
-  function canRequestExtend(e) {
-    return !!e && e.ownerId && QCC.role() === 'owner' && isMyEvent(e) &&
-      (e.status === '处理中' || e.status === '已升级') &&
-      !(e.extension && e.extension.status === 'pending') &&
-      (e.extensionCount || 0) < QCC.EXTEND_MAX;
-  }
-  function extensionCard(e) {
-    var x = e.extension;
-    if (!x) return '';
-    var isMine = QCC.role() === 'owner' && isMyEvent(e);
-    var canResolve = QCC.can('event.verify');
-    var pending = x.status === 'pending';
-    var head = '延期申请' + (pending ? '（待审批）' : '（' + (EXT_STATUS[x.status] || x.status) + '）');
-    var body = trRow('申请延长', E(x.hours + ' 小时') +
-        '<span class="qcc-muted">（' + (x.until ? '新时限至 ' + E(x.until) : '批准后从批准时刻起算') + '）</span>') +
-      trRow('申请事由', E((x.category ? x.category + '：' : '') + x.reason)) +
-      trRow('申请人 / 时间', E(x.by + ' · ' + x.at));
-    var foot = '';
-    if (pending) {
-      if (isMine) {
-        foot = '<span class="qcc-muted">等待审核人审批；审批时限内超时暂不升级，事件仍由你负责</span>' +
-          opBtn('撤回申请', 'evExtendCancel', e.id);
-      }
-      if (canResolve) {
-        foot = '<span class="qcc-muted">请核对申请事由后决定</span>' +
-          opBtn('批准延期', 'evExtendApprove', e.id, 'btn-primary') +
-          opBtn('驳回申请', 'evExtendReject', e.id, 'btn-danger');
-      }
-    } else {
-      var result = x.status === 'approved' ? '已批准，处理时限延至 ' + (x.until || '—')
-        : x.status === 'rejected' ? '驳回原因：' + (x.rejectNote || '—')
-        : x.status === 'cancelled' ? '申请人主动撤回'
-        : '事件已转派或已提交修正，本申请自动失效';
-      body += trRow('处理结果', E(result));
-      if (x.resolvedBy) body += trRow('处理人 / 时间', E(x.resolvedBy + ' · ' + x.resolvedAt));
-    }
-    return '<div class="panel qce-transfer is-' + E(x.status) + '"><div class="panel-header"><span>' + E(head) + '</span>' +
-      '<span class="qce-tr-foot">' + foot + '</span></div><div class="panel-body">' + body + '</div></div>';
-  }
-  QCC.evExtendNew = function (eventId) {
+  /* 按系统推荐一步指派：详情页未指派提示里的按钮。
+     推荐算过一遍就存下来？不存——这里重算一次，与弹窗里看到的推荐保持一致，
+     避免「按钮上写李慧敏、点下去派给王建国」。 */
+  QCC.evAssignRec = function (eventId) {
     var e = QCC.findEvent(eventId);
     if (!e) return;
-    /* 入口与数据层同一口径；被挡下时说清楚是哪一条不满足 */
-    if (!e.ownerId || QCC.role() !== 'owner' || !isMyEvent(e)) { QCC.toast('只有事件的责任人本人可以申请延期', 'error'); return; }
-    if (e.status !== '处理中' && e.status !== '已升级') { QCC.toast('仅「处理中 / 已升级」事件可申请延期', 'error'); return; }
-    if (e.extension && e.extension.status === 'pending') { QCC.toast('已有待审批的延期申请，请等待审核人处理', 'error'); return; }
-    if ((e.extensionCount || 0) >= QCC.EXTEND_MAX) { QCC.toast('同一事件最多申请延期 ' + QCC.EXTEND_MAX + ' 次', 'error'); return; }
-    var used = e.extensionCount || 0;
-    var body = '<div class="qce-pick-ctx"><div class="qce-pick-ctxsum">' + E(e.summary) + '</div>' +
-      '<div class="qce-pick-ctxmeta"><span>当前时限至 <b>' + E(e.dueAt) + '</b></span>' + QCC.statusBadge(e.status) +
-        QCC.sevBadge(e.severity) + '<span>责任人 <b>' + E(e.ownerName) + '</b></span></div></div>' +
-      '<div class="qcc-form-grid">' +
-        QCC.field({
-          id: 'evExHours', label: '申请延长', type: 'select', required: true, placeholder: '请选择',
-          options: QCC.EXTEND_HOURS.map(function (h) { return { value: String(h), label: '延长 ' + h + ' 小时' }; }),
-          hint: '批准后，新时限 = 批准时刻 + 延长时长'
-        }) +
-        QCC.field({ id: 'evExCat', label: '事由类型', type: 'select', required: true, options: EXT_CATS, placeholder: '请选择' }) +
-        QCC.field({
-          id: 'evExReason', label: '具体说明', type: 'textarea', required: true, wide: true,
-          placeholder: '说明为什么在时限内办不完、已经做了哪些工作、预计何时能完成'
-        }) +
-      '</div>' +
-      QCC.alert('提交后事件仍在你的待办中；审核人审批时限为 ' + QCC.STAGE_SLA.extend + ' 小时，期间超过原处理时限暂不升级；' +
-        '逾期仍未批准的，事件照常升级。驳回后若已超时，同样会被升级。' +
-        '同一事件最多申请 ' + QCC.EXTEND_MAX + ' 次（已申请 ' + used + ' 次）。', 'info');
-    trModal = QCC.modal({
-      title: '申请延期 · ' + e.id,
-      wide: true,
-      body: body,
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-primary" data-qcc="evExtendSubmit" data-arg="' + E(e.id) + '">提交申请</button>',
-      onClose: function () { trModal = null; }
+    var rec = QCC.recommendOwner({ dept: e.dept, hospital: e.hospital });
+    if (!rec) { QCC.toast('责任科室暂无可推荐人员，请手动指定', 'error'); openPick(eventId, '指定责任人 · ' + eventId); return; }
+    var r = QCC.transition(eventId, 'assign', {
+      ownerId: rec.staff.id,
+      note: '按系统推荐指派',
+      reason: rec.reason
     });
-  };
-  QCC.evExtendSubmit = function (eventId) {
-    var root = trModal ? trModal.el : null;
-    if (!root) return;
-    clearErrors(root);
-    var hours = selectValue(el('evExHours'));
-    var cat = selectValue(el('evExCat'));
-    var reason = (el('evExReason') && el('evExReason').value || '').trim();
-    if (!hours) formError(root, 'evExHours', '请选择需要延长的时间');
-    if (!cat) formError(root, 'evExCat', '请选择事由类型');
-    if (!reason) formError(root, 'evExReason', '请填写具体说明');
-    if (!hours || !cat || !reason) { focusFirstError(root); return; }
-    var res = QCC.transition(eventId, 'extendRequest', { hours: Number(hours), category: cat, reason: reason });
-    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
-    trModal.close();
-    QCC.toast('延期申请已提交，等待审核人审批；期间超时暂不升级');
+    if (!r.ok) { QCC.toast(r.msg, 'error'); return; }
+    QCC.toast('已指派给 ' + rec.staff.name + '（' + rec.staff.dept + '），处理时限至 ' + r.event.dueAt);
     QCC.rerender();
   };
-  QCC.evExtendCancel = function (eventId) {
-    QCC.confirm({
-      title: '撤回延期申请',
-      body: '<div>撤回后事件按原时限计算，已接近或超过时限的会被升级。是否撤回？</div>',
-      okText: '确认撤回',
-      onOk: function () {
-        var res = QCC.transition(eventId, 'extendCancel', {});
-        if (!res.ok) { QCC.toast(res.msg, 'error'); return false; }
-        QCC.toast('延期申请已撤回');
-        QCC.rerender();
-        return true;
-      }
-    });
-  };
-  /* 批准：可填审批意见；弹窗里直接写出批准后的新时限，避免批的人不知道自己批了什么 */
-  QCC.evExtendApprove = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    if (!e || !e.extension || e.extension.status !== 'pending') { QCC.toast('没有待审批的延期申请', 'error'); return; }
-    var until = QCC.fmt(new Date(Date.now() + e.extension.hours * 3600000));
-    var esc = e.status === '已升级';
-    trModal = QCC.modal({
-      title: '批准延期 · ' + e.id,
-      body: '<div class="qce-pick-ctx"><div class="qce-pick-ctxsum">' + E(e.summary) + '</div>' +
-        '<div class="qce-pick-ctxmeta"><span>申请延长 <b>' + E(e.extension.hours) + ' 小时</b></span>' +
-        '<span>事由：' + E((e.extension.category ? e.extension.category + '：' : '') + e.extension.reason) + '</span></div></div>' +
-        QCC.alert('批准后处理时限延至 ' + E(until) + (esc ? '，事件的升级态随之解除' : '') + '。', 'info') +
-        '<div class="form-group" data-field="evExNote"><label>审批意见（可选）</label>' +
-        '<textarea id="evExNote" placeholder="例如：同意，请于新时限前提交修正"></textarea></div>',
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-primary" data-qcc="evExtendApproveOk" data-arg="' + E(eventId) + '">确认批准</button>',
-      onClose: function () { trModal = null; }
-    });
-  };
-  QCC.evExtendApproveOk = function (eventId) {
-    var note = el('evExNote') && el('evExNote').value || '';
-    var res = QCC.transition(eventId, 'extendResolve', { approve: true, note: note.trim() });
-    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
-    trModal.close();
-    QCC.toast('已批准延期，处理时限延至 ' + res.event.dueAt + '，已通知 ' + res.event.ownerName);
-    QCC.rerender();
-  };
-  QCC.evExtendReject = function (eventId) {
-    var e = QCC.findEvent(eventId);
-    if (!e || !e.extension || e.extension.status !== 'pending') { QCC.toast('没有待审批的延期申请', 'error'); return; }
-    var overdue = QCC.countdown(e.dueAt).cls === 'qcc-cd-over';
-    trModal = QCC.modal({
-      title: '驳回延期申请 · ' + e.id,
-      body: '<div class="qce-pick-ctx"><div class="qce-pick-ctxsum">' + E(e.summary) + '</div>' +
-        '<div class="qce-pick-ctxmeta"><span>申请延长 <b>' + E(e.extension.hours) + ' 小时</b></span>' +
-        '<span>事由：' + E((e.extension.category ? e.extension.category + '：' : '') + e.extension.reason) + '</span></div></div>' +
-        (overdue ? QCC.alert('该事件已超过原时限。驳回后，下一次超时扫描会将它升级并通知责任人与督办人。', 'danger') : '') +
-        '<div class="form-group" data-field="evExReject"><label><span class="qcc-req">*</span>驳回原因</label>' +
-        '<textarea id="evExRejectNote" placeholder="说明为什么不同意延期，例如：该问题可在原时限内处理完毕。责任人会看到这段话"></textarea>' +
-        '<div class="field-error"></div></div>',
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        '<button type="button" class="btn btn-danger" data-qcc="evExtendRejectOk" data-arg="' + E(eventId) + '">确认驳回</button>',
-      onClose: function () { trModal = null; }
-    });
-  };
-  QCC.evExtendRejectOk = function (eventId) {
-    var root = trModal ? trModal.el : null;
-    if (!root) return;
-    var box = el('evExRejectNote');
-    var note = (box && box.value || '').trim();
-    if (!note) {
-      var grp = root.querySelector('.form-group[data-field="evExReject"]');
-      if (grp) {
-        grp.classList.add('invalid');
-        var err = grp.querySelector('.field-error');
-        if (err) err.textContent = '请填写驳回原因';
-      }
-      if (box) box.focus();
-      return;
-    }
-    var res = QCC.transition(eventId, 'extendResolve', { approve: false, note: note });
-    if (!res.ok) { QCC.toast(res.msg, 'error'); return; }
-    trModal.close();
-    QCC.toast('延期申请已驳回，已通知 ' + res.event.ownerName);
-    QCC.rerender();
-  };
-
-  /* ---- 负载再平衡（审核人 / 管理员） ---- */
-  var rbMoves = [];
-  /* 在岗操作：休假的人名下若还压着在办事件，给出「交接」入口 */
-  function dutyCell(s) {
-    if (!QCC.isOnDuty(s)) {
-      var open = QCC.openEventsOf(s.id).length;
-      return (open ? '<button type="button" class="btn btn-ghost btn-xs" data-qcc="evHandoverOpen" data-arg="' + E(s.id) +
-        '">交接在办 ' + open + ' 条</button> ' : '') +
-        '<button type="button" class="btn btn-ghost btn-xs" data-qcc="evDutyOn" data-arg="' + E(s.id) + '">恢复在岗</button>';
-    }
-    return '<button type="button" class="btn btn-ghost btn-xs" data-qcc="evDutyLeave" data-arg="' + E(s.id) + '">标记休假</button>';
-  }
-  function loadTableHtml() {
-    var rows = '', groups = {};
-    QCC.STAFF.forEach(function (s) {
-      var k = s.dept + '|' + s.hospital;
-      (groups[k] = groups[k] || []).push(s);
-    });
-    Object.keys(groups).forEach(function (k) {
-      var dept = k.split('|')[0], hosp = k.split('|')[1];
-      groups[k].forEach(function (s, i) {
-        var l = QCC.loadOf(s.id);
-        var lv = QCC.loadLevel(l.open);
-        var off = !QCC.isOnDuty(s);
-        /* 休假的人不接新单，但名下可能还压着旧的：要照实显示，不能记成「—」 */
-        var stuck = off ? QCC.openEventsOf(s.id).length : 0;
-        /* 填了预计返岗日期的写出来；日期已过还没恢复在岗的标「已到期」 */
-        var lvInfo = off ? (QCC.db.staffLeave || {})[s.id] : null;
-        var leaveInfo = lvInfo && lvInfo.until
-          ? '<span class="qcc-muted"> 至 ' + E(lvInfo.until.slice(5)) + '</span>' +
-            (lvInfo.until < QCC.today() ? ' <span class="badge badge-danger">已到期，请确认</span>' : '')
-          : '';
-        var state = off ? '<span class="qce-tag-off">休假中</span>' + leaveInfo +
-            (stuck ? ' <span class="badge badge-danger">在办 ' + stuck + ' 条待交接</span>' : '')
-          : (lv.key === 'ok' ? '<span class="badge badge-success">正常</span>'
-            : '<span class="badge ' + (lv.key === 'max' ? 'badge-danger' : 'badge-orange') + '">' + lv.label + '</span>');
-        rows += '<tr' + (lv.key === 'max' || stuck ? ' class="qcc-row-high"' : '') + '>' +
-          (i === 0 ? '<td rowspan="' + groups[k].length + '">' + E(dept) + '</td>' +
-            '<td rowspan="' + groups[k].length + '">' + E(hosp) + '</td>' : '') +
-          '<td>' + E(s.name) + (s.title ? '<span class="qcc-muted"> · ' + E(s.title) + '</span>' : '') + '</td>' +
-          '<td class="qcc-mono">' + (off && !stuck ? '—' : l.open) + '</td>' +
-          '<td class="qcc-mono">' + (off && !stuck ? '—' : l.escalated) + '</td>' +
-          '<td>' + state + '</td>' +
-          '<td class="qcc-nowrap">' + dutyCell(s) + '</td></tr>';
-      });
-    });
-    return '<div class="table-wrap"><table class="data-table qce-load-table"><thead><tr>' +
-      '<th>科室</th><th>机构</th><th>责任人</th><th>在办</th><th>已升级</th><th>状态</th><th>在岗</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      '<div class="qcc-hint">休假的人不会被派新事件；标记休假时，系统会列出其名下在办事件并建议接收人。</div>';
-  }
-  function movesTableHtml(moves) {
-    return '<div class="table-wrap"><table class="data-table qce-plan-table"><thead><tr>' +
-      '<th>事件编号</th><th>描述摘要</th><th>原责任人</th><th>转给</th><th>处理时限</th>' +
-      '</tr></thead><tbody>' + moves.map(function (m) {
-        return '<tr><td class="qcc-mono qcc-nowrap">' + E(m.event.id) + '</td>' +
-          '<td class="qce-td-sum" title="' + E(m.event.summary) + '">' + E(m.event.summary) + '</td>' +
-          '<td>' + E(m.from.name) + '<span class="qcc-muted">（当前在办 ' + QCC.loadOf(m.from.id).open + '）</span></td>' +
-          '<td><b>' + E(m.to.name) + '</b><span class="qcc-muted">（当前在办 ' + QCC.loadOf(m.to.id).open + '）</span></td>' +
-          '<td class="qcc-nowrap">' + E(m.event.dueAt) + '<span class="qcc-muted">（不变）</span></td></tr>';
-      }).join('') + '</tbody></table></div>';
-  }
-  /* ---- 人员与在岗（审核人 / 管理员） ----
-     在岗状态原先写死在人员目录里，界面上改不了：人休没休假直接决定能不能派给他，
-     这个入口要和派单动作挨着。标记休假时若名下有在办事件，先进交接弹窗。 */
-  var stModal = null;
-  QCC.evStaff = function () {
-    if (!QCC.can('event.assign')) return;
-    var body = '';
-    var stuck = dutyStuckText();
-    if (stuck) body += QCC.alert(stuck + '。在「在岗」一列点「交接在办」。', 'danger');
-    var leaveDue = leaveDueText();
-    if (leaveDue) body += QCC.alert(leaveDue + '。在「在岗」一列点「恢复在岗」。', 'danger');
-    var over = QCC.overloadedDepts(unassignedEvents());
-    if (over.length) {
-      body += QCC.alert('以下责任科室的在岗人员都已到负荷预警线（在办 ≥ ' + QCC.LOAD_WARN + '）：' +
-        over.map(function (o) { return o.dept + '（待指派 ' + o.count + ' 条）'; }).join('、') +
-        '。系统仍会派给其中最空的人，如需跨科室分流请在选人时改选。');
-    }
-    body += '<div class="qce-rb-title">人员负载（在办 = 处理中 + 已升级）</div>' + loadTableHtml();
-    if (stModal) stModal.close();
-    stModal = QCC.modal({
-      title: '人员与在岗',
-      wide: true,
-      body: body,
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>关闭</button>',
-      onClose: function () { stModal = null; }
-    });
-  };
-  QCC.evDutyLeave = function (staffId) {
-    var s = staffById(staffId);
-    if (!s) return;
-    if (!QCC.openEventsOf(staffId).length) {
-      QCC.confirm({
-        title: '标记休假 · ' + s.name,
-        body: '<div>' + E(s.name + '（' + s.dept + '）名下没有在办事件。标记后不会再派新事件给他，直到恢复在岗。') + '</div>' +
-          leaveUntilInput(),
-        okText: '确认标记休假',
-        onOk: function () {
-          if (!leaveUntilValid()) return false;
-          var until = leaveUntilValue();
-          QCC.setDuty(staffId, 'leave', until);
-          QCC.toast(s.name + ' 已标记为休假' + (until ? '，预计 ' + until.slice(5) + ' 返岗' : ''));
-          QCC.rerender();
-          return true;
-        }
-      });
-      return;
-    }
-    openHandover(s, true);
-  };
-  QCC.evDutyOn = function (staffId) {
-    var s = staffById(staffId);
-    if (!s) return;
-    var open = QCC.openEventsOf(staffId).length;
-    QCC.confirm({
-      title: '恢复在岗 · ' + s.name,
-      body: '<div>恢复后可以接单' + (open ? '；其名下仍有 ' + open + ' 条在办事件，会重新进入他的待办' : '') + '。</div>',
-      okText: '确认恢复在岗',
-      onOk: function () {
-        QCC.setDuty(staffId, '');
-        QCC.toast(s.name + ' 已恢复在岗，可以接单');
-        QCC.rerender();
-        return true;
-      }
-    });
-  };
-  QCC.evHandoverOpen = function (staffId) {
-    var s = staffById(staffId);
-    if (s) openHandover(s, false);
-  };
-
-  /* 交接弹窗：逐条列出在办事件与建议接收人，可改选，也可留空（暂不交接） */
-  var hoModal = null, hoStaff = null, hoMarkLeave = false;
-  function handoverOptions(staffId, e, selectedId) {
-    var others = function (o) { return QCC.isOnDuty(o) && o.id !== staffId; };
-    var byLoad = function (a, b) { return QCC.loadOf(a.id).open - QCC.loadOf(b.id).open; };
-    var same = QCC.STAFF.filter(function (o) { return others(o) && o.dept === e.dept && o.hospital === e.hospital; }).sort(byLoad);
-    var dept = QCC.STAFF.filter(function (o) { return others(o) && o.dept === e.dept && o.hospital !== e.hospital; }).sort(byLoad);
-    var fbDepts = QCC.DEPT_FALLBACK[e.dept] || [];
-    var fb = QCC.STAFF.filter(function (o) { return others(o) && fbDepts.indexOf(o.dept) >= 0; }).sort(byLoad);
-    var rest = QCC.STAFF.filter(function (o) {
-      return others(o) && o.dept !== e.dept && fbDepts.indexOf(o.dept) < 0;
-    }).sort(byLoad);
-    var opt = function (o) {
-      return '<option value="' + E(o.id) + '"' + (o.id === selectedId ? ' selected' : '') + '>' +
-        E(o.name + '（' + o.dept + ' · 在办 ' + QCC.loadOf(o.id).open + '）') + '</option>';
-    };
-    var grp = function (label, list) { return list.length ? '<optgroup label="' + E(label) + '">' + list.map(opt).join('') + '</optgroup>' : ''; };
-    return '<option value="">暂不交接（保留在 ' + E(QCC.staffOf(staffId).name) + ' 名下）</option>' +
-      grp('同科室 · 同机构', same) + grp('本科室 · 其他机构', dept) + grp('代管科室', fb) + grp('其他科室', rest);
-  }
-  /* 交接行下方只留推荐理由里「例外」的那半句（过载 / 代管 / 审核人兜底），
-     「在办最少」是默认规则，每行都写一遍只会把表格撑高 */
-  function shortReason(reason) {
-    var parts = String(reason || '').split('；');
-    if (parts.length > 1 && /在办最少$/.test(parts[0])) parts.shift();
-    return parts.join('；') || '在办最少';
-  }
-  function openHandover(s, markLeave) {
-    var plan = QCC.handoverPlan(s.id);
-    hoStaff = s;
-    hoMarkLeave = markLeave;
-    var rows = plan.map(function (p) {
-      return '<tr><td class="qcc-mono qcc-nowrap">' + E(p.event.id) + '</td>' +
-        '<td class="qce-td-sum" title="' + E(p.event.summary) + '">' + E(p.event.summary) + '</td>' +
-        '<td>' + QCC.statusBadge(p.event.status) + ' ' + QCC.sevBadge(p.event.severity) + '</td>' +
-        '<td class="qce-ho-cell"><select class="qce-ho-sel" data-ev="' + E(p.event.id) + '">' +
-          handoverOptions(s.id, p.event, p.staff ? p.staff.id : '') + '</select>' +
-          '<div class="qcc-muted">' + E(shortReason(p.reason)) + '</div></td></tr>';
-    }).join('');
-    var lead = markLeave
-      ? s.name + ' 名下有 ' + plan.length + ' 条在办事件。休假期间需要有同事接手：确认后事件转给接收人，' +
-        '处理时限从交接时刻重新起算，升级态解除，双方都会收到通知。'
-      : s.name + ' 正在休假，名下仍有 ' + plan.length + ' 条在办事件，建议交接给同事。';
-    hoModal = QCC.modal({
-      title: (markLeave ? '休假交接' : '交接在办') + ' · ' + s.name,
-      wide: true,
-      body: QCC.alert(lead) +
-        (markLeave ? leaveUntilInput() : '') +
-        '<div class="table-wrap"><table class="data-table qce-plan-table qce-ho-table"><thead><tr>' +
-        '<th>事件编号</th><th>描述摘要</th><th>状态</th><th>接收人</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
-        (markLeave ? '<button type="button" class="btn btn-ghost" data-qcc="evHandoverSkip">直接休假，暂不交接</button>' : '') +
-        '<button type="button" class="btn btn-primary" data-qcc="evHandoverOk">确认交接</button>',
-      onClose: function () { hoModal = null; hoStaff = null; }
-    });
-  }
-  function handoverMoves() {
-    var moves = [];
-    if (!hoModal) return moves;
-    Array.prototype.slice.call(hoModal.el.querySelectorAll('.qce-ho-sel')).forEach(function (sel) {
-      moves.push({ eventId: sel.getAttribute('data-ev'), toId: sel.value || '' });
-    });
-    return moves;
-  }
-  QCC.evHandoverOk = function () {
-    if (!hoStaff) return;
-    if (!leaveUntilValid()) return;
-    var until = leaveUntilValue();
-    var moves = handoverMoves();
-    var staffId = hoStaff.id, name = hoStaff.name, mark = hoMarkLeave;
-    var res = QCC.runHandover(staffId, moves, mark, until);
-    hoModal.close();
-    if (stModal) stModal.close();
-    QCC.toast('已交接 ' + res.done + ' 条' + (res.kept ? '，' + res.kept + ' 条仍留在 ' + name + ' 名下' : '') +
-      (mark ? '；' + name + ' 已标记为休假' + (until ? '，预计 ' + until.slice(5) + ' 返岗' : '') : '') +
-      (res.failed.length ? '；' + res.failed.length + ' 条未成功：' + res.failed[0].msg : ''),
-      res.failed.length ? 'error' : 'success');
-    QCC.rerender();
-  };
-  QCC.evHandoverSkip = function () {
-    if (!hoStaff) return;
-    if (!leaveUntilValid()) return;
-    var until = leaveUntilValue();
-    var staffId = hoStaff.id, name = hoStaff.name;
-    hoModal.close();
-    if (stModal) stModal.close();
-    QCC.setDuty(staffId, 'leave', until);
-    QCC.toast(name + ' 已标记为休假；其名下的在办事件仍保留，可在「人员与在岗」里交接', 'error');
-    QCC.rerender();
-  };
-
-  QCC.evRebalance = function () {
-    if (!QCC.can('event.assign')) return;
-    var moves = QCC.rebalancePlan();
-    /* 可操作的内容放前面：调整建议在上，负载总览作为依据在下 */
-    var body = '';
-    if (moves.length) {
-      body += '<div class="qce-rb-title">建议调整 ' + moves.length + ' 条</div>' +
-        QCC.alert('只调整「处理中」事件：不重算处理时限，原责任人与新责任人都会收到通知；已升级、有待处理转派申请的事件不参与。', 'info') +
-        movesTableHtml(moves);
-    } else {
-      body += '<div class="qce-rb-title">调整建议</div>' +
-        QCC.alert('同一科室、同一机构内的在岗责任人负载已均衡，无需调整。', 'info');
-    }
-    body += '<div class="qce-rb-title">责任人负载（在办 = 处理中 + 已升级）</div>' + loadTableHtml();
-    rbMoves = moves;
-    rbModal = QCC.modal({
-      title: '负载再平衡',
-      wide: true,
-      body: body,
-      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>' + (moves.length ? '取消' : '关闭') + '</button>' +
-        (moves.length ? '<button type="button" class="btn btn-primary" data-qcc="evRebalanceOk">确认调整 ' + moves.length + ' 条</button>' : ''),
-      onClose: function () { rbModal = null; rbMoves = []; }
-    });
-  };
-  QCC.evRebalanceOk = function () {
-    var res = QCC.runRebalance(rbMoves);
-    rbModal.close();
-    QCC.toast('负载再平衡完成：已调整 ' + res.done + ' 条' +
-      (res.failed.length ? '，' + res.failed.length + ' 条未成功：' + res.failed[0].msg : ''),
-      res.failed.length ? 'error' : 'success');
-    QCC.rerender();
-  };
-
   /* ---- 详情页状态流转 ---- */
   QCC.evFixToggle = function (eventId) {
     fixOpenFor = fixOpenFor === eventId ? '' : eventId;
@@ -2363,28 +1169,13 @@
     QCC.rerender();
   };
 
-  QCC.evEscalate = function (eventId) {
-    QCC.confirm({
-      title: '手动升级事件',
-      danger: true,
-      body: '<div>升级后该事件将标记为高优先级，并触发上级通知；状态由「处理中」变为「已升级」。</div>' +
-        '<div class="qcc-muted" style="margin-top:6px">事件：' + E(eventId) + '</div>',
-      okText: '确认升级',
-      onOk: function () {
-        var res = QCC.transition(eventId, 'escalate', { note: '人工升级，触发上级通知' });
-        if (!res.ok) { QCC.toast(res.msg, 'error'); return false; }
-        QCC.toast('事件已升级');
-        QCC.rerender();
-        return true;
-      }
-    });
-  };
-
   QCC.evVerifyPass = function (eventId) {
     var e0 = QCC.findEvent(eventId);
     /* 职责分离的提醒：审核人验证自己提交的修正，等于自己审自己。
        原型阶段不硬拦（种子数据里就有这类历史记录），但必须让操作人看见并留痕。 */
-    var selfReview = !!(e0 && e0.ownerId && QCC.role() === 'reviewer' && e0.ownerId === QCC.REVIEWER_ID);
+    /* 单一身份下「提交人 = 验证人」是常态，不再按角色判断是否提醒；
+       改为按事件实际的责任人是否就是当前处理人来提示。 */
+    var selfReview = !!(e0 && e0.ownerId && e0.ownerId === QCC.currentOwnerId());
     QCC.confirm({
       title: '验证通过',
       body: '<div>确认本次修正已核实无误？通过后事件状态变为「已验证」，由管理员关闭归档。</div>' +
@@ -2483,131 +1274,16 @@
     if (!QCC.sources.openOrigin(eventId)) QCC.toast('该事件未关联可回查的画像记录', 'error');
   };
 
-  /* ---- P03 表单联动 ---- */
-  QCC.evSevHint = function (node) {
-    var sev = node && node.value ? node.value : readSev();
-    var sla = (QCC.SEVERITY_META[sev] || {}).sla || 72;
-    var box = el('evSlaHint');
-    if (!box) return;
-    box.className = 'qce-sla' + (sev === '严重' ? ' is-danger' : (sev === '重要' ? ' is-warn' : ''));
-    box.innerHTML = '处理时限：<b>' + sla + ' 小时</b>' + (sev === '严重' ? '（严重事件立即通知）' : '');
-  };
-
-  QCC.evRecSearch = function (q) {
-    var box = el('evRecResults');
-    if (box) box.innerHTML = recResults(q);
-  };
-
-  QCC.evRecPick = function (recordId) {
-    var rec = findRecord(recordId);
-    if (!rec || !p03) return;
-    p03.recordRef = { patient: rec.patient || '', cardNo: rec.reportCardNo || '', recordId: rec.id || '' };
-    var picked = el('evRecPicked');
-    if (picked) {
-      picked.className = 'qce-picked';
-      picked.innerHTML = '已关联：<b>' + E(rec.patient || '—') + '</b>' +
-        '<span class="qcc-muted"> ｜ 报告卡 ' + E(rec.reportCardNo || '—') + ' ｜ ' + E(rec.hospital || '') + '</span>';
-    }
-    var results = el('evRecResults');
-    if (results) results.innerHTML = '';
-    var search = el('evRecSearch');
-    if (search) search.value = '';
-    var dept = el('evDept');
-    /* 关联记录后给科室一个默认值（用户可改）：缺病理依据 → 病理科；
-       否则取该就诊机构的第一位人员所属科室。 */
-    if (!selectValue(dept)) {
-      var sameHosp = QCC.STAFF.filter(function (s) { return s.hospital === rec.hospital; });
-      var guessDept = !rec.path ? '病理科' : (sameHosp.length ? sameHosp[0].dept : '');
-      if (guessDept) { setSelect(dept, guessDept); QCC.evDeptChange(guessDept); }
-    }
-  };
-
-  QCC.evDeptChange = function (dept) {
-    var sel = el('evDoctor');
-    if (!sel) return;
-    var list = QCC.STAFF.filter(function (s) { return s.dept === dept; });
-    sel.innerHTML = '<option value="">' + (list.length ? '请选择医生' : '该科室暂无医生') + '</option>' +
-      list.map(function (s) {
-        return '<option value="' + E(s.name) + '">' + E(s.name + '（' + s.hospital + '）') + '</option>';
-      }).join('');
-    /* 责任人候选随科室联动：换了科室，原先选的人可能根本不属于这个科室，
-       留着不动就等于悄悄做了一次跨科室指派。 */
-    var owner = el('evOwnerSel');
-    if (owner) {
-      var keep = selectValue(owner);
-      var keepStaff = keep ? staffById(keep) : null;
-      owner.innerHTML = ownerOptions('', keepStaff && keepStaff.dept === dept ? keep : '', dept);
-    }
-    var filter = el('evOwnerFilter');
-    if (filter) filter.value = '';
-    syncOwnerHint();
-  };
-
-  QCC.evOwnerFilter = function (q) {
-    var sel = el('evOwnerSel');
-    if (!sel) return;
-    var keep = selectValue(sel);
-    sel.innerHTML = ownerOptions(q, keep, selectValue(el('evDept')));
-    if (keep) setSelect(sel, keep);
-  };
-
-  /* 选了责任人后刷新说明：跨科室、休假这些后果要在提交前讲清楚 */
-  QCC.evOwnerPick = function () { syncOwnerHint(); };
-
-  QCC.evAutoAssign = function () {
-    var dept = selectValue(el('evDept'));
-    if (!dept) { QCC.toast('请先选择所属科室，再自动分配', 'error'); return; }
-    /* 早先直接取科室第一个人：同一科室的事件全压给同一个人，另一些人一直闲着。
-       改为走壳层推荐：责任科室优先 → 在岗 → 在办最少。 */
-    var rec = QCC.recommendOwner({ dept: dept, hospital: p03Hospital() });
-    if (!rec) { QCC.toast('「' + dept + '」及其代管科室均无在岗人员，请手动指定或留空待分配', 'error'); return; }
-    var filter = el('evOwnerFilter');
-    if (filter) filter.value = '';
-    var sel = el('evOwnerSel');
-    if (sel) sel.innerHTML = ownerOptions('', rec.staff.id, dept);
-    syncOwnerHint();
-    QCC.toast('已自动分配：' + rec.staff.name + '（' + rec.staff.dept + ' · 在办 ' +
-      QCC.loadOf(rec.staff.id).open + '）' + (rec.crossDept ? '，跨科室代管' : ''));
-  };
-
-  QCC.evCreateOk = function () {
-    var sev = readSev();
-    if (sev === '严重') {
-      QCC.confirm({
-        title: '严重事件确认',
-        danger: true,
-        body: '<div>严重事件将立即触发通知，是否继续？</div>',
-        okText: '继续提交',
-        onOk: function () { doCreate(); }
-      });
-      return;
-    }
-    doCreate();
-  };
-
   /* 全局委托只认 QCC.actions；把本页的 data-qcc 动作名登记进去 */
   var ACTIONS = {
-    evOpen: 'evOpen', evBack: 'evBack', evNew: 'evNew',
+    evOpen: 'evOpen', evBack: 'evBack', evQuick: 'evQuick',
     evFilterReset: 'evFilterReset', evPage: 'evPage', evSort: 'evSort', evExport: 'evExport',
-    evAssign: 'evAssign', evQuickAssign: 'evQuickAssign', evReassign: 'evReassign', evPickOk: 'evPickOk',
+    evAssign: 'evAssign', evAssignRec: 'evAssignRec', evPickOk: 'evPickOk',
+    evPickScope: 'evPickScope',
     evFixToggle: 'evFixToggle', evFixCancel: 'evFixCancel', evFixSubmit: 'evFixSubmit',
-    evEscalate: 'evEscalate', evVerifyPass: 'evVerifyPass', evVerifyFail: 'evVerifyFail',
-    evVerifyFailOk: 'evVerifyFailOk', evClose: 'evClose', evGoPatient: 'evGoPatient',
-    evOpenOrigin: 'evOpenOrigin', evSyncSource: 'evSyncSource',
-    evRecPick: 'evRecPick', evAutoAssign: 'evAutoAssign', evCreateOk: 'evCreateOk',
-    /* 派单闭环：批量 / 智能派单 / 再平衡 / 转派申请 */
-    evCheckClear: 'evCheckClear', evAutoDispatch: 'evAutoDispatch', evBatchAssign: 'evBatchAssign',
-    evRebalance: 'evRebalance', evRebalanceOk: 'evRebalanceOk',
-    evPickView: 'evPickView', evPickScope: 'evPickScope', evPickAutoOk: 'evPickAutoOk',
-    evTransferNew: 'evTransferNew', evTransferSubmit: 'evTransferSubmit', evTransferCancel: 'evTransferCancel',
-    evTransferApprove: 'evTransferApprove', evTransferReject: 'evTransferReject', evTransferRejectOk: 'evTransferRejectOk',
-    /* 人员与在岗 / 休假交接 */
-    evStaff: 'evStaff', evDutyLeave: 'evDutyLeave', evDutyOn: 'evDutyOn',
-    evHandoverOpen: 'evHandoverOpen', evHandoverOk: 'evHandoverOk', evHandoverSkip: 'evHandoverSkip',
-    /* 延期申请 */
-    evExtendNew: 'evExtendNew', evExtendSubmit: 'evExtendSubmit', evExtendCancel: 'evExtendCancel',
-    evExtendApprove: 'evExtendApprove', evExtendApproveOk: 'evExtendApproveOk',
-    evExtendReject: 'evExtendReject', evExtendRejectOk: 'evExtendRejectOk'
+    evVerifyPass: 'evVerifyPass', evVerifyFail: 'evVerifyFail', evVerifyFailOk: 'evVerifyFailOk',
+    evClose: 'evClose', evGoPatient: 'evGoPatient',
+    evOpenOrigin: 'evOpenOrigin', evSyncSource: 'evSyncSource'
   };
   Object.keys(ACTIONS).forEach(function (name) {
     QCC.actions[name] = function (arg) { QCC[ACTIONS[name]](arg); };
@@ -2617,12 +1293,26 @@
    * 路由注册与样式
    * ========================================================================== */
   QCC.register('qcc-events', renderEvents);
-  QCC.register('qcc-todo', renderTodo);
   QCC.registerPrefix('qcc-event|', renderDetail);
 
     var CSS = [
     /* 摘要前的来源标签：缺失 / 异常 / 核验，分派与绩效都按来源看 */
     '.qce-lane{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:9px;font-size:11.5px;font-weight:600;vertical-align:1px}',
+    /* 快捷范围切换：原「我的待办」页并进列表后的三个按钮 */
+    '.qce-quickbar{display:flex;gap:8px;margin:0 0 12px}',
+    '.qce-quick{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border:1px solid var(--border);border-radius:16px;background:#fff;color:var(--color-text-body);font-size:13px;cursor:pointer;transition:all .15s}',
+    '.qce-quick:hover{border-color:var(--color-primary);color:var(--color-primary)}',
+    '.qce-quick.is-active{background:var(--color-primary);border-color:var(--color-primary);color:#fff}',
+    '.qce-quick-n{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:rgba(0,0,0,.08);font-size:11.5px;font-weight:600}',
+    '.qce-quick.is-active .qce-quick-n{background:rgba(255,255,255,.25)}',
+    /* 指派弹窗里的处理时限：输入框 + 单位同行，后面跟一句默认值说明 */
+    '.qce-pick-due-box{margin:12px 0;padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:#f8fafc}',
+    '.qce-pick-due-label{display:block;font-size:12.5px;color:#64748b;margin-bottom:6px}',
+    '.qce-pick-due-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.qce-pick-due-row .qce-pick-due-hint{flex:1 1 100%;margin-top:2px;line-height:1.5}',
+    '.qcc-modal .qce-pick-due-row input:not([type=checkbox]):not([type=radio]){flex:0 0 auto;width:96px;min-width:0;height:34px;padding:0 10px;border:1px solid var(--border);border-radius:4px;font-size:14px}',
+    '.qce-sla-unit{flex:0 0 auto;color:var(--color-text-muted);font-size:13px;white-space:nowrap}',
+    '.qce-pick-due-hint{font-size:12px}',
     '.qce-lane-missing{background:#eef4ff;color:#2b5fb8}',
     '.qce-lane-abnormal{background:#fdecec;color:#c0392b}',
     '.qce-lane-verify{background:#fff4e5;color:#8a6100}',
@@ -2634,19 +1324,6 @@
     '.qce-mode-name{flex:0 0 44px;font-size:13px;color:#334155}',
     '.qce-mode-row select{flex:1;height:32px;border:1px solid #d1d8e0;border-radius:4px;background:#fff;font-size:13px;padding:0 8px}',
     '@media(max-width:900px){.qce-mode-grid{grid-template-columns:1fr}}',
-    /* 来源状态条 */
-    '.qcc-src-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 14px;margin-bottom:12px;' +
-      'background:#f6f9fd;border:1px solid #dbe4ef;border-left:3px solid var(--primary);border-radius:6px;font-size:12.5px;color:#475569}',
-    '.qcc-src-label{font-weight:600;color:var(--color-text-title)}',
-    '.qcc-src-bar b{color:var(--primary);font-family:var(--font-num,monospace)}',
-    '.qcc-src-sep{color:#c7d2e0}',
-    '.qcc-src-warn{margin-left:6px;padding:1px 7px;border-radius:9px;background:#fff4e5;color:#8a6100;font-weight:600}',
-    '.qcc-src-warn.is-danger{background:#fde7ea;color:#b42335}',
-    /* 派单提示条：待指派数与三个入口；无待指派时收成一条精简状态条 */
-    '.qce-dispatch{background:#f4f8ff}',
-    '.qce-dispatch.is-clear{background:#f8fafc;border-left-color:#c7d2e0}',
-    '.qce-dispatch-ops{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}',
-    '.qce-dispatch-ops .btn[disabled]{opacity:.5;cursor:not-allowed}',
     /* 勾选条 */
     '.qce-selbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:8px 14px;' +
       'background:var(--primary-soft);border:1px solid #c9dbf2;border-radius:6px;font-size:13px;color:var(--color-text-body)}',

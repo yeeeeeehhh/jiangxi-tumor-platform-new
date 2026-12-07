@@ -2,7 +2,7 @@
  * qc-center-perf.js — 数据质控中心 · 事中质控绩效与报告
  *
  * 落地《数据质控与患者画像功能前端信息架构与交互设计方案》第五章：
- *   P11 质控绩效仪表盘（qcc-perf）  5.2 指标卡 + 趋势折线 + 科室 Top5 + 导出
+ *   P11 质控绩效仪表盘（qcc-perf）  指标卡 + 自动报告 + 实时监控 + 数据质量指标 + 激励 + 导出
  *   P12 科室 / 医生排名（qcc-rank）  5.3 双维度排名 + 任意列排序 + 下钻 P01
  *
  * 业务口径（全部以事件的 createdAt 落在统计区间内为准）：
@@ -17,7 +17,7 @@
  *     本月 vs 上月（同日期段）、自定义 vs 紧邻的等长区间。
  *
  * 原型阶段的降级做法（无后端、无图表库、无 PDF 引擎）：
- *   · 折线图用原生 SVG 手绘，不引依赖；
+ *   · 页面不画图表：所有结论以文字与表格给出（功能点未要求图表）；
  *   · 「PDF」实为调用浏览器打印，由用户在打印对话框里选择「另存为 PDF」；
  *   · 「Excel」实为带 UTF-8 BOM 的 CSV，Excel 可直接打开。
  *   正式版本应替换为服务端报表生成（PDF 排版 / xlsx 二进制），本文件只保留入口。
@@ -53,7 +53,6 @@
 
   /* ---------------- 小工具 ---------------- */
   function el(id) { return document.getElementById(id); }
-  function pad2(n) { return (n < 10 ? '0' : '') + n; }
 
   function go(id) {
     if (typeof window.navigateTo === 'function') window.navigateTo(id);
@@ -81,7 +80,6 @@
   function fmtPct(v) { return v == null ? '—' : v.toFixed(1) + '%'; }
   function fmtHours(v) { return v == null ? '—' : v.toFixed(1) + ' 小时'; }
   function fmtScore(v) { return (v == null ? 0 : v).toFixed(1); }
-  function fmtMD(d) { return QCC.fmtDate(d).slice(5); }
 
   function csvCell(v) {
     v = String(v == null ? '' : v);
@@ -246,118 +244,6 @@
     return { text: text, cls: good ? 'is-good' : 'is-bad', note: '' };
   }
 
-  /* ---------------- 趋势分桶 ---------------- */
-  function bucketsOf(r) {
-    var mode;
-    if (r.key === 'today') mode = 'hour';
-    else if (r.key === 'month') mode = 'week';
-    else if (r.key === 'custom') mode = r.days > 21 ? 'week' : 'day';
-    else mode = 'day';
-
-    /* 只画到「现在」：未来时段没有数据，画成 0 会形成假下跌，干扰趋势判断 */
-    var now = new Date();
-    var drawEnd = r.to;
-    if (mode !== 'week') {
-      var cap = mode === 'hour' ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1)
-        : addDays(startOfDay(now), 1);
-      if (cap < drawEnd) drawEnd = cap;
-    }
-
-    var out = [];
-    var i, t;
-    if (mode === 'hour') {
-      for (i = 0; i < 24; i++) {
-        var hs = new Date(r.from.getTime() + i * 3600000);
-        if (hs >= drawEnd) break;
-        out.push({ start: hs, end: new Date(hs.getTime() + 3600000), label: pad2(i) + ':00', short: String(i) });
-      }
-    } else if (mode === 'week') {
-      /* 首桶从统计起点开始裁切，避免「本月」把上月最后几天的事件带进来 */
-      t = startOfWeek(r.from);
-      if (t < r.from) t = r.from;
-      for (; t < r.to && t <= now; t = addDays(t, 7)) {
-        var we = addDays(t, 7);
-        if (we > r.to) we = r.to;
-        out.push({ start: t, end: we, label: fmtMD(t) + ' 当周', short: fmtMD(t) });
-      }
-    } else {
-      for (t = startOfDay(r.from); t < drawEnd; t = addDays(t, 1)) {
-        out.push({ start: t, end: addDays(t, 1), label: QCC.fmtDate(t), short: fmtMD(t) });
-      }
-    }
-
-    var list = eventsIn(r);
-    out.forEach(function (b) {
-      b.count = list.filter(function (e) {
-        var d = QCC.parseTime(e.createdAt);
-        return d >= b.start && d < b.end;
-      }).length;
-    });
-    return { mode: mode, items: out };
-  }
-
-  /* ---------------- SVG 折线图（无依赖） ---------------- */
-  function chartSvg(buckets) {
-    var items = buckets.items;
-    var n = items.length;
-    var W = 760, H = 240, PL = 44, PR = 18, PT = 18, PB = 34;
-    var iw = W - PL - PR, ih = H - PT - PB;
-
-    var max = 0;
-    items.forEach(function (b) { if (b.count > max) max = b.count; });
-    var stepV = max <= 4 ? 1 : Math.ceil(max / 4);
-    var yMax = Math.max(stepV, Math.ceil(max / stepV) * stepV);
-
-    function X(i) { return n <= 1 ? PL + iw / 2 : PL + iw * i / (n - 1); }
-    function Y(v) { return PT + ih - ih * v / yMax; }
-
-    var parts = [];
-    parts.push('<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="偏差事件数量趋势折线图" ' +
-      'preserveAspectRatio="xMidYMid meet">');
-
-    /* 横向网格 + 纵轴刻度 */
-    for (var v = 0; v <= yMax; v += stepV) {
-      parts.push('<line x1="' + PL + '" y1="' + Y(v) + '" x2="' + (PL + iw) + '" y2="' + Y(v) + '" ' +
-        'stroke="#eef2f7" stroke-width="1"/>');
-      parts.push('<text x="' + (PL - 8) + '" y="' + (Y(v) + 3.5) + '" text-anchor="end" class="qcp-axis">' +
-        v + '</text>');
-    }
-    /* 坐标轴 */
-    parts.push('<line x1="' + PL + '" y1="' + Y(0) + '" x2="' + (PL + iw) + '" y2="' + Y(0) + '" ' +
-      'stroke="#cbd5e1" stroke-width="1"/>');
-    parts.push('<line x1="' + PL + '" y1="' + PT + '" x2="' + PL + '" y2="' + Y(0) + '" ' +
-      'stroke="#cbd5e1" stroke-width="1"/>');
-
-    /* 面积 + 折线（单点时只画点，不画退化路径） */
-    if (n > 1) {
-      var line = items.map(function (b, i) { return X(i) + ',' + Y(b.count); }).join(' ');
-      var area = 'M' + X(0) + ',' + Y(0) + ' L' +
-        items.map(function (b, i) { return X(i) + ',' + Y(b.count); }).join(' L') +
-        ' L' + X(n - 1) + ',' + Y(0) + ' Z';
-      parts.push('<path d="' + area + '" fill="#3d5a80" fill-opacity="0.05"/>');
-      parts.push('<polyline points="' + line + '" fill="none" stroke="#3d5a80" stroke-width="1.8" ' +
-        'stroke-linejoin="round" stroke-linecap="round"/>');
-    }
-
-    /* 数据点 + hover title（原生 tooltip） */
-    items.forEach(function (b, i) {
-      parts.push('<circle cx="' + X(i) + '" cy="' + Y(b.count) + '" r="3.2" fill="#fff" ' +
-        'stroke="#3d5a80" stroke-width="1.6"><title>' + E(b.label) + '：' + b.count + ' 条</title></circle>');
-    });
-
-    /* 横轴标签：拥挤时隔几个画一个 */
-    var skip = Math.max(1, Math.ceil(n / 9));
-    items.forEach(function (b, i) {
-      if (i % skip !== 0 && i !== n - 1) return;
-      parts.push('<text x="' + X(i) + '" y="' + (H - 12) + '" text-anchor="middle" class="qcp-axis">' +
-        E(b.short) + '</text>');
-    });
-
-    parts.push('</svg>');
-    return parts.join('');
-  }
-
-  /* ---------------- P11 时间范围控件 ---------------- */
   function rangeBar(r, compact) {
     var seg = RANGE_ITEMS.map(function (it) {
       return '<button type="button" class="qcp-seg-btn' + (RANGE === it.key ? ' is-active' : '') +
@@ -374,10 +260,12 @@
         '</span>';
     }
 
+    /* 不写「每 N 分钟自动更新」：原型没有后台轮询，只在进入页面 / 切换区间时重算。
+       写一个不存在的刷新周期，会让人以为页面上的数字是滚动的。 */
     var note = compact
       ? '<span class="qcp-range-note">统计区间 ' + E(r.label) + ' · 共 ' + r.days + ' 天</span>'
       : '<span class="qcp-range-note">统计区间 ' + E(r.label) + ' · 共 ' + r.days + ' 天' +
-        '<span class="qcp-refresh">数据每 10 分钟自动更新 · 最近更新 ' + QCC.nowStr() + '</span></span>';
+        '<span class="qcp-refresh">进入页面时重算 · 本次 ' + QCC.nowStr() + '</span></span>';
 
     return '<div class="qcp-toolbar"><div class="qcp-seg">' + seg + '</div>' + custom + note + '</div>';
   }
@@ -417,89 +305,400 @@
         (prev.passRate == null ? '上期无数据' : '上期 ' + fmtPct(prev.passRate)) +
         ' · 分母 ' + cur.passDen + ' 条已出结果修正' + (cur.passDen ? '' : '（待验证不计）'));
 
-    var bk = bucketsOf(r);
-    var total = bk.items.reduce(function (a, b) { return a + b.count; }, 0);
-    var peak = bk.items.reduce(function (a, b) { return b.count > a ? b.count : a; }, 0);
-    var unit = bk.mode === 'hour' ? '按小时' : (bk.mode === 'week' ? '按周' : '按天');
-    var chartCaption = unit + '统计 · 合计 ' + total + ' 条' + (peak ? ' · 单点上榜 ' + peak + ' 条' : '');
-
-    var chartBody = (total || bk.items.length > 1)
-      ? chartSvg(bk)
-      : QCC.empty('当前区间内没有偏差事件');
-
-    /* 排行预览复用排名页的同一套口径，避免两页数字对不上 */
-    var rows = rankRows('dept', r).slice(0, 5);
-    var topBody = rows.length
-      ? '<div class="qcp-top5">' + rows.map(function (x) {
-          return '<div class="qcp-top-row">' +
-            '<span class="qcp-top-rank">' + x.rank + '</span>' +
-            '<span class="qcp-top-name">' + E(x.name) + '</span>' +
-            '<span class="qcp-top-meta">' + x.total + ' 条 · 按时 ' + fmtPct(x.onTimeRate) + '</span>' +
-            '<span class="qcp-top-score" title="综合得分">' + fmtScore(x.score) + '</span>' +
-            '</div>';
-        }).join('') + '</div>' +
-        '<div class="qcp-top-foot"><a href="javascript:void(0)" class="qcc-op-link" data-qcc="perfGoRank">查看完整排名 →</a></div>'
-      : QCC.empty('当前区间内没有可排名的科室');
-
+    /* 排名只在两张数据质量表里给（表内按数据质量分降序、前三带奖牌），
+       不再另做一套「综合得分 Top5」预览——那套排的是处理效率，与功能点要的
+       数据质量排名不是同一件事，同页出现两个「第一名」会互相矛盾。 */
     var body = rangeBar(r, false) +
+      reportPanel(r) +
       '<div class="qcc-kpis">' + kpis + '</div>' +
-      QCC.panel('偏差事件趋势', chartBody, '<span class="qcc-muted qcp-panel-note">' + E(chartCaption) + '</span>') +
-      QCC.panel('科室排名 Top5', topBody,
-        '<span class="qcc-muted qcp-panel-note">综合得分 = 按时 40% + 验证 40% + 事件数归一 20%</span>');
+      monitorPanel() +
+      qualityPanel(r, 'dept') +
+      qualityPanel(r, 'doctor') +
+      incentivePanel(r, 'dept');
 
     return QCC.page({
       id: 'qcc-perf',
       title: '质控绩效仪表盘',
-      sub: '按统计区间汇总偏差事件的处理质量；环比与上一个等长周期比较，箭头方向按指标性质判定（事件数、时长上升为负向）。',
+      sub: '按统计区间自动生成质控绩效报告：处理效率、数据质量指标、科室与医生排名、实时监控与激励候选；可导出 PDF 或表格。',
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="perfExport">导出报告</button>',
       body: body
     });
   }
 
-  /* ---------------- 排名计算（P11 Top5 与 P12 共用） ---------------- */
-  function staffIdByName(name) {
-    var hit = QCC.STAFF.filter(function (s) { return s.name === name; })[0];
-    return hit ? hit.id : '';
+  /* ============================================================================
+   * 数据质量指标 / 实时监控 / 激励机制（功能点 20–24）
+   *
+   * 与仪表盘的四个「处理效率」指标不同，这里统计的是「数据本身的质量」：
+   *   · 字段完整率  = 该维度下事件关联的患者记录中，关键字段非空的占比
+   *   · 修正密度    = 每 100 个瘤例被修正了多少次（越低越好）
+   *   · 一次通过率  = 首次提交修正即被验证通过的比例（被驳回过的扣分）
+   *   · 超时率      = 已升级事件占该维度事件的比例
+   * 四个指标加权成「数据质量分」。注意它与偏差事件的处理效率（按时率 / 验证通过率）
+   * 不是同一个口径：数据质量分衡量「这个科室 / 医生名下的数据本身干不干净」，
+   * 处理效率衡量「问题发现后改得快不快」。页面不再另给一套效率排名，
+   * 避免同一页出现两个互相矛盾的「第一名」。
+   * ========================================================================== */
+
+  /* 关键字段：缺失会直接影响总览与上报的那些（与偏差事件口径同源）。
+     `__modes` 是画像把「六类治疗方式全未记录」合并成的一条缺失项，key 由
+     spQcMissingFields 生成，不是普通字段名；不列进来时，实际最常缺的
+     治疗方式会被完整率漏掉，各科室都显示 100%。 */
+  var QUALITY_FIELDS = [
+    { key: 'sex', label: '性别' },
+    { key: 'age', label: '确诊时年龄' },
+    { key: 'region', label: '户籍地' },
+    { key: 'stage', label: '分期期别' },
+    { key: 'grade', label: '分级' },
+    { key: 'diagdate', label: '确诊日期' },
+    { key: 'vital', label: '生存状态' },
+    { key: 'lastfu', label: '末次随访日期' },
+    { key: '__modes', label: '治疗方式（六类）' }
+  ];
+
+  /* 从画像队列里取某个瘤例的字段快照；画像未加载时返回 null，指标按「无数据」处理 */
+  function profileOf(recordId) {
+    if (!recordId || !window.SP_QC_API || typeof window.SP_QC_API.issueOf !== 'function') return null;
+    try { return window.SP_QC_API.issueOf(recordId); } catch (e) { return null; }
   }
 
-  /* 综合得分 = 按时处理率 × 40% + 验证通过率 × 40% + 事件数归一化 × 20%
-     事件数归一化 = 本维度事件数 ÷ 同维度最大事件数（封顶 1）。
-     口径理由：事件多说明问题暴露充分，给少量正向激励；但权重压到 20%，
-     避免「上报越多得分越高」诱导凑数，也不做负向扣分（少报不该被奖励）。 */
-  function rankRows(dim, r) {
+  /* 某个维度（科室 / 医生）下的数据质量明细 */
+  function qualityRows(dim, r) {
     var list = eventsIn(r);
     var map = {};
     list.forEach(function (e) {
       var name = dim === 'dept' ? (e.dept || '未标注科室') : (e.doctor || '未标注医生');
-      if (!map[name]) map[name] = { name: name, events: [] };
+      if (!map[name]) map[name] = { name: name, events: [], records: {} };
       map[name].events.push(e);
+      var rid = (e.recordRef || {}).recordId;
+      if (rid) map[name].records[rid] = 1;
     });
 
     var rows = Object.keys(map).map(function (k) {
       var m = map[k];
       var c = calc(m.events);
+
+      /* 字段完整率：逐瘤例逐字段判断；画像未加载时记 null，不编造 */
+      var recIds = Object.keys(m.records);
+      var fieldHit = 0, fieldTotal = 0;
+      var missingByField = {};
+      recIds.forEach(function (rid) {
+        var issue = profileOf(rid);
+        if (!issue) return;
+        var missing = {};
+        (issue.missing || []).forEach(function (x) { missing[x.key] = 1; });
+        QUALITY_FIELDS.forEach(function (f) {
+          fieldTotal++;
+          if (missing[f.key]) missingByField[f.label] = (missingByField[f.label] || 0) + 1;
+          else fieldHit++;
+        });
+      });
+      var completeRate = fieldTotal ? fieldHit / fieldTotal * 100 : null;
+
+      /* 修正密度：每 100 个瘤例的修正次数 */
+      var corrCount = QCC.db.corrections.filter(function (x) {
+        return m.events.some(function (e) { return e.id === x.eventId; });
+      }).length;
+      var fixDensity = recIds.length ? corrCount / recIds.length * 100 : null;
+
+      /* 一次通过率：首次修正即为「通过」的比例 */
+      var firstPass = 0, firstTotal = 0;
+      m.events.forEach(function (e) {
+        var cs = QCC.db.corrections.filter(function (x) { return x.eventId === e.id; });
+        if (!cs.length) return;
+        cs.sort(function (a, b) { return String(a.at) < String(b.at) ? -1 : 1; });
+        firstTotal++;
+        if (cs[0].result === '通过') firstPass++;
+      });
+      var firstPassRate = firstTotal ? firstPass / firstTotal * 100 : null;
+
+      /* 超时率 */
+      var overdue = m.events.filter(function (e) { return e.status === '已升级'; }).length;
+      var overdueRate = m.events.length ? overdue / m.events.length * 100 : null;
+
       return {
-        name: k, total: c.total,
-        onTimeRate: c.onTimeRate, passRate: c.passRate,
-        fixCount: c.fixCount,
-        staffId: dim === 'doctor' ? staffIdByName(k) : ''
+        name: k,
+        staffId: dim === 'doctor' ? staffIdByName(k) : '',
+        records: recIds.length,
+        events: m.events.length,
+        total: m.events.length,           /* 与旧排名页字段名兼容，供导出复用 */
+        completeRate: completeRate,
+        fixDensity: fixDensity,
+        firstPassRate: firstPassRate,
+        overdueRate: overdueRate,
+        missingByField: missingByField,
+        corrCount: corrCount,
+        overdueCount: overdue,
+        score: 0
       };
     });
 
-    var maxEvents = rows.reduce(function (m, x) { return Math.max(m, x.total); }, 0) || 1;
+    /* 数据质量分（0–100）：完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%
+       密度与超时是「越低越好」，按 100 - min(100, 值) 折算。
+       某一项无数据时不计入权重，剩余项按比例放大，避免新科室因无数据被压到底。 */
     rows.forEach(function (x) {
-      var onT = x.onTimeRate == null ? 0 : x.onTimeRate;
-      var pass = x.passRate == null ? 0 : x.passRate;   /* 无验证记录按 0 计入，见页脚说明 */
-      x.score = onT * 0.4 + pass * 0.4 + (x.total / maxEvents) * 100 * 0.2;
-    });
-    /* 得分保留 1 位小数后再排名，避免 86.66… 与 86.64 在界面上同显 86.7 却名次不同 */
-    rows.forEach(function (x) {
-      x.score = Math.round(x.score * 10) / 10;
+      /* 没有关联瘤例的对象（例如只挂在无记录的事件上）不出分：
+         用 0 分会把「没数据」误读成「质量差」 */
+      if (!x.records) { x.score = null; x.fieldCount = 0; return; }
+      var parts = [
+        { w: 0.40, v: x.completeRate },
+        { w: 0.30, v: x.firstPassRate },
+        { w: 0.15, v: x.fixDensity == null ? null : Math.max(0, 100 - x.fixDensity) },
+        { w: 0.15, v: x.overdueRate == null ? null : Math.max(0, 100 - x.overdueRate) }
+      ].filter(function (p) { return p.v != null; });
+      var wsum = parts.reduce(function (a, p) { return a + p.w; }, 0);
+      x.score = wsum ? Math.round(parts.reduce(function (a, p) { return a + p.v * p.w; }, 0) / wsum * 10) / 10 : null;
+      x.fieldCount = Object.keys(x.missingByField).length;
     });
 
-    rows.sort(function (a, b) { return b.score - a.score || b.total - a.total; });
+    rows.sort(function (a, b) {
+      if (a.score == null && b.score == null) return 0;
+      if (a.score == null) return 1;
+      if (b.score == null) return -1;
+      return b.score - a.score;
+    });
     rows.forEach(function (x, i) { x.rank = i + 1; });
     return rows;
+  }
+
+  /* 某个维度下的「字段缺失热力」：哪些关键字段最常缺 */
+  function missingTop(rows, limit) {
+    var agg = {};
+    rows.forEach(function (x) {
+      Object.keys(x.missingByField).forEach(function (f) {
+        agg[f] = (agg[f] || 0) + x.missingByField[f];
+      });
+    });
+    var arr = Object.keys(agg).map(function (f) { return { label: f, count: agg[f] }; });
+    arr.sort(function (a, b) { return b.count - a.count; });
+    return arr.slice(0, limit || 5);
+  }
+
+  /* ---------------- 数据质量指标（科室 / 医生） ---------------- */
+  function qualityPanel(r, dim) {
+    var rows = qualityRows(dim, r);
+    var dimLabel = dim === 'dept' ? '科室' : '医生';
+    if (!rows.length) {
+      return QCC.panel(dimLabel + '数据质量指标', QCC.empty('当前区间内没有可统计的' + dimLabel));
+    }
+
+    var head = '<tr>' +
+      '<th class="qcp-th-rank">#</th><th>' + dimLabel + '</th>' +
+      '<th class="qcp-num">瘤例</th>' +
+      '<th class="qcp-num" title="分母为区间内事件关联的瘤例；未产生偏差事件的瘤例不归属到具体科室 / 医生">字段完整率</th>' +
+      '<th class="qcp-num" title="每 100 个瘤例的修正次数，越低越好">修正密度</th>' +
+      '<th class="qcp-num">一次通过率</th><th class="qcp-num">超时率</th>' +
+      '<th class="qcp-num">数据质量分</th></tr>';
+    var body = rows.map(function (x) {
+      var tone = x.score == null ? '' : (x.score >= 85 ? ' qcp-q-good' : x.score >= 70 ? ' qcp-q-mid' : ' qcp-q-bad');
+      return '<tr>' +
+        '<td class="qcp-th-rank">' + medalOf(x.rank) + '</td>' +
+        '<td class="qcp-rank-name">' + E(x.name) + '</td>' +
+        '<td class="qcp-num">' + x.records + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.completeRate) + '</td>' +
+        '<td class="qcp-num">' + (x.fixDensity == null ? '—' : x.fixDensity.toFixed(1)) + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.firstPassRate) + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.overdueRate) + '</td>' +
+        '<td class="qcp-num qcp-score' + tone + '">' + (x.score == null ? '—' : fmtScore(x.score)) + '</td>' +
+        '</tr>';
+    }).join('');
+
+    var miss = missingTop(rows, 5);
+    var missHtml = miss.length
+      ? '<div class="qcp-miss">' +
+          '<span class="qcp-miss-title">最常缺失的关键字段</span>' +
+          miss.map(function (m) {
+            return '<span class="qcp-miss-item">' + E(m.label) + ' <b>' + m.count + '</b> 次</span>';
+          }).join('') +
+        '</div>'
+      : '';
+
+    /* 完整排名入口只放在科室表下方一次：两表都挂会让同一个链接重复出现 */
+    var moreLink = dim === 'dept'
+      ? '<div class="qcp-top-foot"><a href="javascript:void(0)" class="qcc-op-link" data-qcc="perfGoRank">查看完整排名（可排序、可下钻）→</a></div>'
+      : '';
+
+    return QCC.panel(dimLabel + '数据质量指标',
+      '<div class="table-wrap"><table class="data-table qcp-quality-table"><thead>' + head +
+        '</thead><tbody>' + body + '</tbody></table></div>' + missHtml + moreLink,
+      '<span class="qcc-muted qcp-panel-note">数据质量分 = 完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%' +
+        '；完整率分母为区间内事件关联的瘤例</span>');
+  }
+
+  /* ---------------- 实时监控（功能点 23） ----------------
+     「实时」在原型里指「进入页面即按当前时刻重算」，不做后台轮询。
+     监控对象是四类需要立刻处置的信号，按紧急程度排序。
+
+     超时口径必须与偏差事件页的「已超时」一致：那边把「已升级」定义为超时
+     （QCC.sweepOverdue 在渲染时把处理中 / 待分配且过了时限的推进到已升级）。
+     早先这里自己按「状态仍是处理中 / 待分配 + 已过期」算，两处永远对不上——
+     磁贴显示 0，点进去却有 4 条。 */
+  function monitorPanel() {
+    var now = new Date();
+    var evs = QCC.db.events || [];
+    var overdue = evs.filter(function (e) { return e.status === '已升级'; });
+    var unassigned = evs.filter(function (e) { return !e.ownerId && e.status === '待分配'; });
+    var awaitingVerify = evs.filter(function (e) { return e.status === '已修正'; });
+    var awaitingClose = evs.filter(function (e) { return e.status === '已验证'; });
+    var soon = evs.filter(function (e) {
+      var due = QCC.parseTime(e.dueAt);
+      if (!due) return false;
+      var left = due - now;
+      return left > 0 && left <= 2 * 3600000 && (e.status === '处理中' || e.status === '待分配');
+    });
+
+    var tiles = [
+      { key: 'overdue', label: '已超时未处理', n: overdue.length, cls: 'is-bad', hint: '已过处理时限，状态为「已升级」' },
+      { key: 'soon', label: '2 小时内到期', n: soon.length, cls: 'is-warn', hint: '即将超时，优先处理' },
+      { key: 'unassigned', label: '待指派责任人', n: unassigned.length, cls: 'is-warn', hint: '尚无责任人' },
+      { key: 'verify', label: '待验证', n: awaitingVerify.length, cls: '', hint: '责任人已提交修正' },
+      { key: 'close', label: '待关闭', n: awaitingClose.length, cls: '', hint: '验证已通过，待归档' }
+    ];
+
+    var tilesHtml = '<div class="qcp-mon">' + tiles.map(function (t) {
+      return '<button type="button" class="qcp-mon-tile ' + t.cls + '" data-qcc="perfMon" data-arg="' + t.key + '" title="' + E(t.hint) + '">' +
+        '<span class="qcp-mon-n">' + t.n + '</span>' +
+        '<span class="qcp-mon-l">' + E(t.label) + '</span>' +
+        '<span class="qcp-mon-h">' + E(t.hint) + '</span>' +
+        '</button>';
+    }).join('') + '</div>';
+
+    /* 最需要先看的三条：超时的、快到期的、没人认领的 */
+    var urgent = overdue.concat(soon).concat(unassigned)
+      .filter(function (e, i, arr) { return arr.indexOf(e) === i; })
+      .slice(0, 3);
+    var urgentHtml = urgent.length
+      ? '<div class="qcp-mon-list">' + urgent.map(function (e) {
+          var cd = QCC.countdown(e.dueAt);
+          return '<div class="qcp-mon-row" data-qcc="evOpen" data-arg="' + E(e.id) + '">' +
+            '<span class="qcc-mono qcp-mon-id">' + E(e.id) + '</span>' +
+            '<span class="qcp-mon-sum">' + E(e.summary) + '</span>' +
+            '<span class="qcp-mon-dept">' + E(e.dept || '—') + '</span>' +
+            '<span class="' + cd.cls + '">' + E(cd.text) + '</span>' +
+            '</div>';
+        }).join('') + '</div>'
+      : '<div class="qcc-hint">当前没有需要立即处置的事件。</div>';
+
+    return QCC.panel('实时监控',
+      tilesHtml + '<div class="qcp-mon-sub">最需优先处理</div>' + urgentHtml,
+      '<span class="qcc-muted qcp-panel-note">进入页面即按当前时刻重算</span>');
+  }
+
+  /* ---------------- 激励机制（功能点 24） ----------------
+     不给真实奖惩（那是管理部门的决定），只把「按什么口径激励」写清楚，
+     并把本期的可奖励对象点出来：数据质量分前 3、一次通过率 100% 且事件数达标的。 */
+  function incentivePanel(r, dim) {
+    var rows = qualityRows(dim, r).filter(function (x) { return x.score != null; });
+    if (!rows.length) {
+      return QCC.panel('激励机制', QCC.empty('当前区间内没有可评定的对象'));
+    }
+    var top = rows.slice(0, 3);
+    var perfect = rows.filter(function (x) {
+      return x.firstPassRate === 100 && x.events >= 2;
+    });
+    var worst = rows.filter(function (x) { return x.score < 70; }).slice(0, 3);
+
+    var dimLabel = dim === 'dept' ? '科室' : '医生';
+    var chip = function (x, tone) {
+      return '<span class="qcp-inc-chip ' + tone + '">' + E(x.name) +
+        '<b>' + fmtScore(x.score) + '</b></span>';
+    };
+
+    return QCC.panel('激励机制',
+      '<div class="qcp-inc-rule">' +
+        '评定口径：只按「数据质量分」（完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%）。' +
+        '每期取前三名进入表彰候选；数据质量分低于 70 的进入改进名单，需在下期说明整改措施。' +
+        '本页只给出候选名单，具体奖惩由管理部门按制度执行。' +
+      '</div>' +
+      '<div class="qcp-inc-grid">' +
+        '<div class="qcp-inc-card is-good">' +
+          '<div class="qcp-inc-title">本期表彰候选（' + dimLabel + '前 3）</div>' +
+          '<div class="qcp-inc-chips">' +
+            (top.length ? top.map(function (x) { return chip(x, 'is-good'); }).join('') : '<span class="qcc-muted">—</span>') +
+          '</div></div>' +
+        '<div class="qcp-inc-card is-gold">' +
+          '<div class="qcp-inc-title">一次通过率 100%（事件数 ≥ 2）</div>' +
+          '<div class="qcp-inc-chips">' +
+            (perfect.length ? perfect.map(function (x) { return chip(x, 'is-gold'); }).join('') : '<span class="qcc-muted">本期无</span>') +
+          '</div></div>' +
+        '<div class="qcp-inc-card is-bad">' +
+          '<div class="qcp-inc-title">改进名单（数据质量分 &lt; 70）</div>' +
+          '<div class="qcp-inc-chips">' +
+            (worst.length ? worst.map(function (x) { return chip(x, 'is-bad'); }).join('') : '<span class="qcc-muted">本期无</span>') +
+          '</div></div>' +
+      '</div>');
+  }
+
+  /* 某项数据质量明细里最拖后腿的一项（用于报告里解释「为什么最低」） */
+  function weakestOf(x) {
+    var parts = [
+      { label: '字段完整率', v: x.completeRate, w: 0.40 },
+      { label: '一次通过率', v: x.firstPassRate, w: 0.30 },
+      { label: '修正密度', v: x.fixDensity == null ? null : Math.max(0, 100 - x.fixDensity), w: 0.15 },
+      { label: '超时率', v: x.overdueRate == null ? null : Math.max(0, 100 - x.overdueRate), w: 0.15 }
+    ].filter(function (p) { return p.v != null; });
+    if (!parts.length) return '';
+    parts.sort(function (a, b) { return a.v - b.v; });
+    var p = parts[0];
+    if (p.label === '字段完整率') return '字段完整率 ' + fmtPct(x.completeRate);
+    if (p.label === '一次通过率') return '一次通过率 ' + fmtPct(x.firstPassRate);
+    if (p.label === '修正密度') return '修正密度 ' + x.fixDensity.toFixed(1) + ' 次/百例';
+    return '超时率 ' + fmtPct(x.overdueRate);
+  }
+
+  /* ---------------- 报告正文（功能点 19） ----------------
+     把仪表盘的指标、排名、数据质量、监控汇总成一段可以直接读的结论。
+     报告是「自动生成」的：所有句子都由当期数据算出来，不含模板占位。 */
+  function reportPanel(r) {
+    var cur = calc(eventsIn(r));
+    var prev = calc(eventsBetween(r.prevFrom, r.prevTo));
+    var deptRows = qualityRows('dept', r).filter(function (x) { return x.score != null; });
+    var doctorRows = qualityRows('doctor', r).filter(function (x) { return x.score != null; });
+    var bestDept = deptRows[0], worstDept = deptRows[deptRows.length - 1];
+    var bestDoctor = doctorRows[0];
+    var miss = missingTop(deptRows, 3);
+
+    var lines = [];
+    lines.push('统计区间 ' + r.label + '（共 ' + r.days + ' 天），累计处理偏差事件 ' + cur.total + ' 条' +
+      (prev.total ? '，较上期' + (cur.total >= prev.total ? '增加' : '减少') + ' ' + Math.abs(cur.total - prev.total) + ' 条' : '') + '。');
+    if (cur.onTimeRate != null) {
+      lines.push('按时处理率 ' + fmtPct(cur.onTimeRate) +
+        (prev.onTimeRate != null ? '（上期 ' + fmtPct(prev.onTimeRate) + '）' : '') +
+        (cur.pending ? '；其中 ' + cur.pending + ' 条尚在办、未到期也计入分母' : '') + '。');
+    }
+    if (cur.avgHours != null) {
+      lines.push('从建单到首次提交修正平均耗时 ' + fmtHours(cur.avgHours) + '，样本 ' + cur.fixCount + ' 条。');
+    }
+    if (cur.passRate != null) {
+      lines.push('验证通过率 ' + fmtPct(cur.passRate) + '（已出结果 ' + cur.passDen + ' 条修正记录）。');
+    }
+    if (deptRows.length) {
+      /* 只说完整率会误导：得分是四项加权，最低分科室的完整率常常也是 100%，
+         真正拉低分数的是超时率或一次通过率。所以最低分要写清短板项。 */
+      var worstWhy = worstDept && worstDept !== bestDept ? weakestOf(worstDept) : '';
+      lines.push('科室数据质量方面，' + bestDept.name + ' 得分最高（' + fmtScore(bestDept.score) + '，完整率 ' +
+        fmtPct(bestDept.completeRate) + '）' +
+        (worstDept && worstDept !== bestDept ? '；' + worstDept.name + ' 最低（' + fmtScore(worstDept.score) +
+          (worstWhy ? '，短板是' + worstWhy : '') + '）' : '') + '。');
+    }
+    if (bestDoctor) {
+      lines.push('医生维度中，' + bestDoctor.name + ' 的数据质量分最高（' + fmtScore(bestDoctor.score) + '）。');
+    }
+    if (miss.length) {
+      lines.push('关键字段缺失集中在：' + miss.map(function (m) { return m.label + '（' + m.count + ' 次）'; }).join('、') +
+        '，建议在采集端增加必填校验或录入提示。');
+    }
+
+    return QCC.panel('本期质控绩效分析报告',
+      '<div class="qcp-report">' + lines.map(function (t, i) {
+        return '<p class="qcp-report-p"><span class="qcp-report-no">' + (i + 1) + '</span>' + E(t) + '</p>';
+      }).join('') + '</div>',
+      '<span class="qcc-muted qcp-panel-note">按当期数据自动生成 · ' + QCC.nowStr() + '</span>');
+  }
+
+  /* ---------------- 排名计算 ---------------- */
+  function staffIdByName(name) {
+    var hit = QCC.STAFF.filter(function (s) { return s.name === name; })[0];
+    return hit ? hit.id : '';
   }
 
   /* ---------------- P12 排名页 ---------------- */
@@ -516,53 +715,67 @@
       'data-arg="' + E(key) + '"' + (title ? ' title="' + E(title) + '"' : '') + '>' + E(label) + mark + '</th>';
   }
 
+  /* 可排序列的取值：无数据的对象排到末尾，不把「没数据」当成 0 分 */
+  function sortVal(x, key) {
+    if (key === 'name') return x.name;
+    var v;
+    if (key === 'records') v = x.records;
+    else if (key === 'complete') v = x.completeRate;
+    else if (key === 'density') v = x.fixDensity;
+    else if (key === 'firstPass') v = x.firstPassRate;
+    else if (key === 'overdue') v = x.overdueRate;
+    else v = x.score;
+    return v == null ? -Infinity : v;
+  }
+
   function renderRank() {
     QCC.reload();
 
     var r = rangeOf(RANGE);
-    var rows = rankRows(RANK_DIM, r);
+    /* 排名口径即数据质量分：与仪表盘两张表同一份计算，不另算「综合得分」 */
+    var rows = qualityRows(RANK_DIM, r);
 
     var dir = RANK_SORT.dir === 'asc' ? 1 : -1;
     var sorted = rows.slice().sort(function (a, b) {
-      var k = RANK_SORT.key;
-      if (k === 'name') return (a.name > b.name ? 1 : (a.name < b.name ? -1 : 0)) * dir;
-      var va, vb;
-      if (k === 'events') { va = a.total; vb = b.total; }
-      else if (k === 'onTime') { va = a.onTimeRate == null ? -1 : a.onTimeRate; vb = b.onTimeRate == null ? -1 : b.onTimeRate; }
-      else if (k === 'verify') { va = a.passRate == null ? -1 : a.passRate; vb = b.passRate == null ? -1 : b.passRate; }
-      else { va = a.score; vb = b.score; }
-      if (va === vb) return a.rank - b.rank;
+      var va = sortVal(a, RANK_SORT.key), vb = sortVal(b, RANK_SORT.key);
+      if (va === vb) return a.rank - b.rank;      /* 同值时保持数据质量名次 */
       return va > vb ? dir : -dir;
     });
 
+    var dimLabel = RANK_DIM === 'dept' ? '科室' : '医生';
     var head = '<tr>' +
       '<th class="qcp-th-rank">排名</th>' +
-      rankTh(RANK_DIM === 'dept' ? '科室' : '医生', 'name') +
-      rankTh('偏差事件数', 'events', 'qcp-num') +
-      rankTh('按时处理率', 'onTime', 'qcp-num') +
-      rankTh('验证通过率', 'verify', 'qcp-num') +
-      rankTh('综合得分', 'score', 'qcp-num', '按时处理率×40% + 验证通过率×40% + 事件数归一化×20%') +
-      '<th>操作</th></tr>';
+      rankTh(dimLabel, 'name') +
+      rankTh('瘤例', 'records', 'qcp-num') +
+      rankTh('字段完整率', 'complete', 'qcp-num') +
+      rankTh('修正密度', 'density', 'qcp-num', '每 100 个瘤例的修正次数，越低越好') +
+      rankTh('一次通过率', 'firstPass', 'qcp-num') +
+      rankTh('超时率', 'overdue', 'qcp-num') +
+      rankTh('数据质量分', 'score', 'qcp-num', '完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%') +
+      '<th class="qcp-op-col">操作</th></tr>';
 
     var bodyRows = sorted.map(function (x) {
       var arg = RANK_DIM === 'dept'
         ? 'dept|' + x.name
         : 'doctor|' + (x.staffId || '') + '|' + x.name;
+      var tone = x.score == null ? '' : (x.score >= 85 ? ' qcp-q-good' : x.score >= 70 ? ' qcp-q-mid' : ' qcp-q-bad');
       return '<tr>' +
         '<td class="qcp-th-rank">' + medalOf(x.rank) + '</td>' +
         '<td class="qcp-rank-name">' + E(x.name) + '</td>' +
-        '<td class="qcp-num">' + x.total + '</td>' +
-        '<td class="qcp-num">' + fmtPct(x.onTimeRate) + '</td>' +
-        '<td class="qcp-num">' + fmtPct(x.passRate) + '</td>' +
-        '<td class="qcp-num qcp-score">' + fmtScore(x.score) + '</td>' +
-        '<td><button type="button" class="btn btn-ghost btn-sm" data-qcc="perfDrill" data-arg="' + E(arg) + '">查看详情</button></td>' +
+        '<td class="qcp-num">' + x.records + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.completeRate) + '</td>' +
+        '<td class="qcp-num">' + (x.fixDensity == null ? '—' : x.fixDensity.toFixed(1)) + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.firstPassRate) + '</td>' +
+        '<td class="qcp-num">' + fmtPct(x.overdueRate) + '</td>' +
+        '<td class="qcp-num qcp-score' + tone + '">' + (x.score == null ? '—' : fmtScore(x.score)) + '</td>' +
+        '<td class="qcp-op-col"><button type="button" class="btn btn-ghost btn-sm" data-qcc="perfDrill" data-arg="' + E(arg) + '">查看详情</button></td>' +
         '</tr>';
     }).join('');
 
     var table = rows.length
-      ? '<div class="table-wrap"><table class="data-table qcp-rank-table"><thead>' + head +
+      ? '<div class="table-wrap"><table class="data-table qcp-quality-table"><thead>' + head +
         '</thead><tbody>' + bodyRows + '</tbody></table></div>'
-      : QCC.empty('当前统计区间内没有可排名的' + (RANK_DIM === 'dept' ? '科室' : '医生'));
+      : QCC.empty('当前统计区间内没有可排名的' + dimLabel);
 
     var tabs = QCC.tabs([
       { key: 'dept', label: '科室维度', count: null },
@@ -571,16 +784,17 @@
 
     var body = tabs + rangeBar(r, true) + table +
       '<div class="qcp-note">' +
-        '综合得分 = 按时处理率 × 40% + 验证通过率 × 40% + 事件数归一化 × 20%；' +
-        '事件数归一化 = 本维度事件数 ÷ 同维度最大事件数（封顶 1），用于体现问题暴露充分，权重低于处理质量。' +
-        '无验证记录时验证通过率按 0 计入综合得分，表格中显示为「—」。' +
+        '数据质量分 = 字段完整率 × 40% + 一次通过率 × 30% + 修正密度折算 × 15% + 超时率折算 × 15%。' +
+        '修正密度与超时率越低越好，按 100 − 值 折算；某项无数据时不计入权重，剩余项按比例放大。' +
+        '完全没有关联瘤例的对象不出分（显示「—」），避免把「没数据」误读成「质量差」。' +
+        '点击表头可切换任意指标升 / 降序，排名列始终按数据质量分。' +
         '排名结果可用于绩效参考，具体奖惩机制请线下对接管理部门。' +
       '</div>';
 
     return QCC.page({
       id: 'qcc-rank',
-      title: RANK_DIM === 'dept' ? '科室质控排名' : '医生质控排名',
-      sub: '统计区间 ' + r.label + '，按偏差事件的处理质量汇总；点击表头可切换任意指标升 / 降序，排名列始终按综合得分。',
+      title: RANK_DIM === 'dept' ? '科室数据质量排名' : '医生数据质量排名',
+      sub: '统计区间 ' + r.label + '，按数据质量分汇总；点击表头可切换任意指标升 / 降序，排名列始终按数据质量分。',
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="perfBackPerf">返回仪表盘</button>',
       body: body
     });
@@ -606,6 +820,9 @@
     if (preset.from) fields.push(['evfFrom', preset.from]);
     if (preset.to) fields.push(['evfTo', preset.to]);
     if (!fields.length) return;
+    /* 下钻前清掉偏差事件页残留的筛选（例如刚从实时监控磁贴带过来的状态条件），
+       否则「科室 + 上次的状态」叠加后列表为空，看起来像下钻没生效。 */
+    if (QCC.evFilterReset) QCC.evFilterReset();
 
     var i = 0;
     var wait = 0;
@@ -649,17 +866,22 @@
       ['偏差事件总数', cur.total, prev.total],
       ['按时处理率', fmtPct(cur.onTimeRate), fmtPct(prev.onTimeRate)],
       ['平均处理时长（小时）', cur.avgHours == null ? '—' : cur.avgHours.toFixed(1), prev.avgHours == null ? '—' : prev.avgHours.toFixed(1)],
-      ['验证通过率', fmtPct(cur.passRate), fmtPct(prev.passRate)],
-      [],
-      ['排名', '科室', '偏差事件数', '按时处理率', '验证通过率', '综合得分']
+      ['验证通过率', fmtPct(cur.passRate), fmtPct(prev.passRate)]
     ];
-    rankRows('dept', r).forEach(function (x) {
-      rows.push([x.rank, x.name, x.total, fmtPct(x.onTimeRate), fmtPct(x.passRate), fmtScore(x.score)]);
+    /* 数据质量指标：科室与医生两个维度（含数据质量分排名） */
+    ['dept', 'doctor'].forEach(function (dim) {
+      var q = qualityRows(dim, r);
+      if (!q.length) return;
+      rows.push([]);
+      rows.push([dim === 'dept' ? '科室数据质量指标' : '医生数据质量指标']);
+      rows.push(['#', dim === 'dept' ? '科室' : '医生', '瘤例', '字段完整率', '修正密度', '一次通过率', '超时率', '数据质量分']);
+      q.forEach(function (x) {
+        rows.push([x.rank, x.name, x.records, fmtPct(x.completeRate),
+          x.fixDensity == null ? '—' : x.fixDensity.toFixed(1),
+          fmtPct(x.firstPassRate), fmtPct(x.overdueRate),
+          x.score == null ? '—' : fmtScore(x.score)]);
+      });
     });
-    var bk = bucketsOf(r);
-    rows.push([]);
-    rows.push([bk.mode === 'hour' ? '时段' : (bk.mode === 'week' ? '周起始' : '日期'), '偏差事件数']);
-    bk.items.forEach(function (b) { rows.push([b.label, b.count]); });
     return rows;
   }
 
@@ -698,21 +920,29 @@
     var fmt = radio ? radio.value : 'pdf';
     var sel = el('perfExportRange');
     var key = sel && sel.value ? sel.value : RANGE;
-    var r = rangeOf(key);
 
     exportModal.close();
     exportModal = null;
 
     if (fmt === 'xlsx') {
-      downloadCsv('质控绩效报告_' + QCC.today() + '.csv', exportRows(r));
+      downloadCsv('质控绩效报告_' + QCC.today() + '.csv', exportRows(rangeOf(key)));
       toast('已导出 CSV（UTF-8 BOM），可直接用 Excel 打开');
       return;
     }
-    /* 原型降级：无 PDF 引擎，交给浏览器打印对话框选「另存为 PDF」 */
+
+    /* PDF 走浏览器打印：打印的是「页面当前渲染的内容」，所以必须先把页面切到
+       弹窗里选的区间，否则用户选「本月」导出的仍是进入页面时的近 14 天。
+       切区间会整页重渲染，打印要等渲染完成后再调起。 */
+    var switched = key !== RANGE;
+    if (switched) {
+      RANGE = key;
+      if (key === 'custom' && !CUSTOM.from) CUSTOM = defaultCustom();
+      QCC.rerender();
+    }
     toast('已打开打印对话框，请在「目标打印机」中选择「另存为 PDF」');
     setTimeout(function () {
       try { window.print(); } catch (e) { QCC.toast('当前环境不支持打印导出', 'error'); }
-    }, 120);
+    }, switched ? 220 : 120);
   };
 
   /* ---------------- 交互注册 ---------------- */
@@ -750,6 +980,18 @@
   };
 
   QCC.actions.perfGoRank = function () { go('qcc-rank'); };
+  /* 实时监控磁贴：跳到偏差事件列表，按该信号筛出对应事件。
+     先清空偏差事件页的旧筛选：LIST_F 是跨页保留的模块私有状态，
+     上一次点磁贴留下的状态条件会叠加到这里，出现「磁贴 4 条、点进去 0 条」。 */
+  QCC.actions.perfMon = function (key) {
+    var map = { overdue: '已升级', unassigned: '待分配', verify: '已修正', close: '已验证' };
+    /* evPresetStatus 内部会清空旧筛选，只保留这次要的状态 */
+    if (QCC.evPresetStatus) QCC.evPresetStatus(map[key] || '');
+    go('qcc-events');
+    toast(key === 'soon'
+      ? '已跳转偏差事件；2 小时内到期的事件请按处理时限列排序查看'
+      : '已跳转偏差事件，并按该信号筛选');
+  };
   QCC.actions.perfBackPerf = function () { go('qcc-perf'); };
 
   QCC.actions.perfDrill = function (arg) {
@@ -779,19 +1021,14 @@
     applyPreset(preset, label);
   };
 
-  /* 保留一份映射表供排障（console 里可查预设内容） */
-  QCC.perfDebug = function () {
-    var raw = QCC.store.get(LS_PRESET);
-    try { return raw ? JSON.parse(raw) : null; } catch (e) { return raw; }
-  };
-
   /* 报告导出走 window.print()，打印时隐藏导航与操作区，只留报表主体
-     （类名沿用 app.html 的 .topbar / .sidebar / .breadcrumb / .btn） */
+     （类名沿用 app.html 的 .topbar / .sidebar / .breadcrumb / .btn）。
+     隐藏「操作」列必须只命中 .qcp-op-col：早先按 :last-child 隐藏，
+     数据质量表复用了同一个类名，结果把最后一列「数据质量分」整列印没了。 */
   var PRINT_CSS = [
     '@media print{',
     '.topbar,.sidebar,.breadcrumb,.qcc-head-actions,.qcp-seg,.qcp-custom,.qcc-tabs,',
-    '.qcp-range-note .qcp-refresh,.qcp-top-foot,.qcp-rank-table th:last-child,',
-    '.qcp-rank-table td:last-child{display:none!important}',
+    '.qcp-range-note .qcp-refresh,.qcp-top-foot,.qcp-op-col{display:none!important}',
     '.main-content{position:static;padding:0;overflow:visible}',
     '.panel{break-inside:avoid;box-shadow:none}',
     'body{background:#fff}',
@@ -823,25 +1060,13 @@
     '.qcp-delta.is-good{color:#2e7d32}',
     '.qcp-delta.is-bad{color:#b42335}',
     '.qcp-delta.qcp-d-flat{color:#94a3b8;font-weight:500}',
-    /* 图表 */
-    '.qcp-chart, .panel-body svg{display:block}',
-    '.panel-body > svg{width:100%;height:auto}',
-    '.qcp-axis{font-size:11px;fill:#94a3b8}',
+    /* 面板说明文字 */
     '.qcp-panel-note{font-size:12px;font-weight:400}',
-    /* Top5 预览 */
-    '.qcp-top5{display:flex;flex-direction:column}',
-    '.qcp-top-row{display:flex;align-items:center;gap:12px;padding:9px 2px;border-bottom:1px solid #f1f5f9;font-size:13px}',
-    '.qcp-top-row:last-child{border-bottom:0}',
-    '.qcp-top-rank{flex:0 0 22px;height:22px;line-height:22px;text-align:center;border-radius:4px;' +
-      'background:#eef2f7;color:#475569;font-size:12px;font-weight:600}',
-    '.qcp-top-name{flex:0 0 120px;color:var(--color-text-title);font-weight:600}',
-    '.qcp-top-meta{flex:1;color:#64748b;font-size:12.5px}',
-    '.qcp-top-score{font-family:var(--font-num,monospace);font-weight:600;color:var(--color-text-title)}',
     '.qcp-top-foot{padding-top:10px}',
-    /* 排名表 */
-    '.qcp-rank-table{min-width:820px}',
-    '.qcp-rank-table th.qcp-th-sort{cursor:pointer;user-select:none}',
-    '.qcp-rank-table th.qcp-th-sort:hover{color:var(--primary)}',
+    /* 数据质量表 / 排名表 */
+    '.qcp-quality-table{min-width:820px}',
+    '.qcp-quality-table th.qcp-th-sort{cursor:pointer;user-select:none}',
+    '.qcp-quality-table th.qcp-th-sort:hover{color:var(--primary)}',
     '.qcp-th-rank{width:64px;text-align:center}',
     '.qcp-medal{font-size:15px;line-height:1}',
     '.qcp-rank-no{color:#64748b;font-size:13px}',
@@ -852,7 +1077,52 @@
       'background:#f8fafc;color:#64748b;font-size:12px;line-height:1.8}',
     /* 导出弹窗 */
     '.qcp-export .form-group{margin-bottom:14px}',
-    '@media(max-width:1100px){.qcp-top-name{flex-basis:88px}.qcp-seg-btn{padding:0 10px}}'
+    '@media(max-width:1100px){.qcp-seg-btn{padding:0 10px}}',
+    /* 自动生成的报告正文 */
+    '.qcp-report{font-size:13.5px;line-height:1.9;color:#1f2937}',
+    '.qcp-report-p{display:flex;gap:8px;margin:0 0 6px}',
+    '.qcp-report-no{flex:0 0 auto;width:18px;height:18px;margin-top:5px;border-radius:9px;background:#eef4ff;color:#2f6fd0;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}',
+    /* 实时监控磁贴 */
+    '.qcp-mon{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}',
+    '@media(max-width:1100px){.qcp-mon{grid-template-columns:repeat(3,minmax(0,1fr))}}',
+    '@media(max-width:700px){.qcp-mon{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+    '.qcp-mon-tile{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:#fff;text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s}',
+    '.qcp-mon-tile:hover{border-color:#2f6fd0;box-shadow:0 2px 8px rgba(15,23,42,.08)}',
+    '.qcp-mon-n{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;color:#1f2937}',
+    '.qcp-mon-l{font-size:13px;font-weight:600;color:#334155}',
+    '.qcp-mon-h{font-size:11.5px;color:#94a3b8}',
+    '.qcp-mon-tile.is-bad .qcp-mon-n{color:#b42335}',
+    '.qcp-mon-tile.is-bad{border-color:#f3c6cc;background:#fdf6f7}',
+    '.qcp-mon-tile.is-warn .qcp-mon-n{color:#b26a00}',
+    '.qcp-mon-sub{margin:14px 0 8px;font-size:12.5px;color:#64748b;font-weight:600}',
+    '.qcp-mon-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px dashed var(--border);font-size:13px;cursor:pointer}',
+    '.qcp-mon-row:hover{background:#f8fafc}',
+    '.qcp-mon-id{flex:0 0 auto;color:#64748b;font-size:12px}',
+    '.qcp-mon-sum{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '.qcp-mon-dept{flex:0 0 auto;color:#64748b;font-size:12px}',
+    /* 数据质量分着色 */
+    '.qcp-q-good{color:#2e7d32;font-weight:700}',
+    '.qcp-q-mid{color:#b26a00;font-weight:700}',
+    '.qcp-q-bad{color:#b42335;font-weight:700}',
+    '.qcp-miss{margin-top:12px;padding-top:10px;border-top:1px dashed var(--border);display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px}',
+    '.qcp-miss-title{color:#64748b;font-weight:600}',
+    '.qcp-miss-item{color:#475569}',
+    '.qcp-miss-item b{color:#b42335}',
+    /* 激励机制 */
+    '.qcp-inc-rule{font-size:13px;line-height:1.85;color:#475569;margin-bottom:14px}',
+    '.qcp-inc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}',
+    '@media(max-width:900px){.qcp-inc-grid{grid-template-columns:1fr}}',
+    '.qcp-inc-card{border:1px solid var(--border);border-radius:8px;padding:12px 14px;background:#fff}',
+    '.qcp-inc-card.is-good{border-color:#c7e5cd;background:#f7fcf8}',
+    '.qcp-inc-card.is-gold{border-color:#f0dca8;background:#fffdf5}',
+    '.qcp-inc-card.is-bad{border-color:#f3c6cc;background:#fdf6f7}',
+    '.qcp-inc-title{font-size:12.5px;font-weight:600;color:#334155;margin-bottom:10px}',
+    '.qcp-inc-chips{display:flex;flex-wrap:wrap;gap:8px}',
+    '.qcp-inc-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;background:rgba(0,0,0,.04);font-size:12.5px}',
+    '.qcp-inc-chip b{font-variant-numeric:tabular-nums}',
+    '.qcp-inc-chip.is-good{background:#e8f5e9;color:#1b5e20}',
+    '.qcp-inc-chip.is-gold{background:#fff4d6;color:#8a6100}',
+    '.qcp-inc-chip.is-bad{background:#fdecee;color:#a3242f}'
   ].join('\n');
 
   var styleEl = document.createElement('style');
