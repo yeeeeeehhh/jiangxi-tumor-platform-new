@@ -40,10 +40,18 @@
 # ==== Node 等 ====
 node_modules/
 *.log
-# 独立前端子工程（含 node_modules / 构建产物，非 Pages 运行时）
+# 独立前端子工程：只发布 dist 运行时产物（iframe 加载），源码/node_modules 不入库
 /audit-workflow/
-/death-monitor/
-/tumor-monitor/
+/death-monitor/*
+!/death-monitor/dist/
+/death-monitor/dist/**
+!/death-monitor/dist/assets/
+!/death-monitor/dist/assets/**
+/tumor-monitor/*
+!/tumor-monitor/dist/
+/tumor-monitor/dist/**
+!/tumor-monitor/dist/assets/
+!/tumor-monitor/dist/assets/**
 # 截图/符号等调试产物（下划线前缀 + 根级 png/syms）
 /*.png
 /*.syms
