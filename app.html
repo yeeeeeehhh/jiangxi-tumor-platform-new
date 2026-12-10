@@ -7,6 +7,7 @@
 <meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>江西省肿瘤登记直报信息管理系统 V4.0</title>
+<script src="ls-selfheal.js?v=20261208b"></script>
 <link rel="stylesheet" href="warning-v2.css?v=20261030">
 <style>
 :root{
@@ -116,7 +117,18 @@ button,input,select,textarea{font-family:inherit}
 .his-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}.his-summary-card{border:1px solid var(--border);border-radius:6px;background:#fff;padding:12px 14px}.his-summary-card strong{display:block;font-size:22px;color:var(--primary);line-height:1.2}.his-summary-card span{font-size:12px;color:#64748b}.upload-dropzone{border:1px dashed #9aa8b6;border-radius:6px;background:#f8fafc;min-height:112px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px}.upload-title{font-weight:700;color:#334155}.upload-desc{font-size:12px;color:#64748b;margin-top:4px}.file-chip{margin-top:10px;display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:999px;background:#fff;padding:6px 10px;color:#475569}.progress-track{height:8px;background:#e5e7eb;border-radius:999px;overflow:hidden;margin-top:12px}.progress-bar{height:100%;width:0;background:var(--primary);transition:width .2s ease}.his-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.error-cell{max-width:240px;overflow:hidden;text-overflow:ellipsis}
 .toast-container{position:fixed;right:24px;top:70px;display:flex;flex-direction:column;gap:8px;z-index:50}.toast{background:#e8f5e9;color:var(--success);border:1px solid #a5d6a7;border-radius:6px;padding:10px 14px;box-shadow:var(--shadow)}.toast.error{background:#fde7ea;color:#b42335;border-color:#f3b4bd}
 @media(min-width:1280px){.form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:1400px){.cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:900px){.sidebar{width:210px}.main-content{left:210px;padding:14px}.cards,.his-summary{grid-template-columns:1fr}.form-grid{grid-template-columns:1fr}.form-grid .span-2,.form-grid .wide{grid-column:1/-1}.filter-actions{margin-left:0}.step-tabs-inner{flex-direction:column}.step-btn{justify-content:flex-start;height:42px}.form-actions{bottom:-14px}.upload-dropzone{align-items:flex-start;flex-direction:column}}
-.page-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.page-toolbar-title{display:none}.page-toolbar-title .icon{color:var(--primary);font-size:20px}.toolbar-actions{display:flex;gap:8px}.btn-export{background:#17a2b8;border-color:#17a2b8;color:#fff}.btn-export:hover{background:#138496;border-color:#117a8b}.btn-import{background:#f4b400;border-color:#f4b400;color:#fff}.btn-import:hover{background:#d39e00;border-color:#c69500}.btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}.btn-danger:hover{background:#c82333;border-color:#bd2130}.upload-section{background:#f8fafc;border:1px dashed #9aa8b6;border-radius:6px;padding:16px 18px;margin-bottom:16px;cursor:pointer;transition:border-color .2s,background .2s}.upload-section:hover{background:#f1f7ff;border-color:var(--primary)}.upload-main{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.upload-info{display:flex;align-items:center;gap:14px}.upload-icon{width:44px;height:44px;border-radius:8px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:20px}.upload-title{font-weight:700;color:#334155;font-size:15px}.upload-desc{font-size:12px;color:#64748b;margin-top:3px}.filter-toolbar{display:flex;gap:10px 12px;align-items:flex-end;flex-wrap:wrap;padding:14px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;margin-bottom:14px}.filter-toolbar .form-group{min-width:0;flex:0 0 auto}.filter-toolbar .region-filter{flex:0 0 auto;min-width:200px;max-width:280px}.filter-toolbar .cascader-row{display:flex;flex-wrap:wrap;gap:6px}.filter-toolbar .cascader-row select{width:auto;flex:0 0 auto}.filter-toolbar .date-group{flex:0 0 auto;min-width:0}.filter-toolbar .date-range{display:flex;align-items:center;gap:4px}.filter-toolbar .date-range select{flex:0 0 auto;min-width:0}.filter-toolbar .date-range input[type="date"]{width:140px;min-width:0;flex:0 0 140px;box-sizing:border-box}.filter-toolbar .search-group{flex:1 1 180px;min-width:140px;max-width:220px}.filter-toolbar .search-group input{width:100%}.filter-toolbar .filter-actions{margin-left:auto;display:flex;gap:8px;flex:0 0 auto}.filter-toolbar .region-filter .cascader-row{align-items:center}
+.page-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.page-toolbar-title{display:none}.page-toolbar-title .icon{color:var(--primary);font-size:20px}.toolbar-actions{display:flex;gap:8px}.btn-export{background:#17a2b8;border-color:#17a2b8;color:#fff}.btn-export:hover{background:#138496;border-color:#117a8b}.btn-import{background:#f4b400;border-color:#f4b400;color:#fff}.btn-import:hover{background:#d39e00;border-color:#c69500}.btn-danger{background:var(--danger);border-color:var(--danger);color:#fff}.btn-danger:hover{background:#c82333;border-color:#bd2130}.upload-section{background:#f8fafc;border:1px dashed #9aa8b6;border-radius:6px;padding:16px 18px;margin-bottom:16px;cursor:pointer;transition:border-color .2s,background .2s}.upload-section:hover{background:#f1f7ff;border-color:var(--primary)}.upload-main{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.upload-info{display:flex;align-items:center;gap:14px}.upload-icon{width:44px;height:44px;border-radius:8px;background:var(--primary-soft);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:20px}.upload-title{font-weight:700;color:#334155;font-size:15px}.upload-desc{font-size:12px;color:#64748b;margin-top:3px}.filter-toolbar{display:flex;gap:10px 12px;align-items:flex-end;flex-wrap:wrap;padding:14px;background:#f8fafc;border:1px solid var(--border);border-radius:6px;margin-bottom:14px}.filter-toolbar .form-group{min-width:0;flex:0 0 auto}.filter-toolbar .region-filter{flex:0 0 auto;min-width:200px;max-width:280px}.filter-toolbar .cascader-row{display:flex;flex-wrap:wrap;gap:6px}.filter-toolbar .cascader-row select{width:auto;flex:0 0 auto}.filter-toolbar .date-group{flex:0 0 auto;min-width:0}.filter-toolbar .date-range{display:flex;align-items:center;gap:4px}.filter-toolbar .date-range select{flex:0 0 auto;min-width:0}.filter-toolbar .date-range input[type="date"]{width:140px;min-width:0;flex:0 0 140px;box-sizing:border-box}.filter-toolbar .search-group{flex:1 1 180px;min-width:140px;max-width:220px}.filter-toolbar .search-group input{width:100%}.filter-toolbar .filter-actions{margin-left:auto;display:flex;gap:8px;flex:0 0 auto}.filter-toolbar .region-filter .cascader-row{align-items:center}.filter-toolbar .reason-group{flex:0 0 auto}.filter-toolbar .reason-group .his-reason-select{max-width:260px}
+/* 临时表筛选条（8 个控件 + 3 个按钮）：默认 flex 换行会把按钮甩到第三行、检索框单独一行。
+   本页改成栅格：第一行 8 个控件，第二行整行放按钮并右对齐。窄屏退化为每行 4 个。 */
+.filter-toolbar.his-filter-toolbar{display:grid;grid-template-columns:180px 108px 88px 100px 210px 110px 210px minmax(180px,1fr);gap:10px 12px;align-items:end}
+.filter-toolbar.his-filter-toolbar>.form-group{min-width:0;flex:none}
+.filter-toolbar.his-filter-toolbar .region-filter{min-width:0;max-width:none}
+.filter-toolbar.his-filter-toolbar .date-group{min-width:0}
+.filter-toolbar.his-filter-toolbar .search-group{min-width:0;max-width:none;flex:none}
+.filter-toolbar.his-filter-toolbar .reason-group{min-width:0;max-width:none}
+.filter-toolbar.his-filter-toolbar .his-reason-select{max-width:none;width:100%}
+.filter-toolbar.his-filter-toolbar .filter-actions{grid-column:1/-1;justify-self:end;margin-left:0}
+@media(max-width:1605px){.filter-toolbar.his-filter-toolbar{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .region-cascader{position:relative;width:100%}.region-cascader-input{width:100%;height:36px;padding:0 32px 0 10px;border:1px solid #d1d8e0;border-radius:4px;background:#fff;color:#1f2937;cursor:pointer;display:flex;align-items:center;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.region-cascader-input:hover{border-color:var(--primary)}.region-cascader-input.placeholder{color:#9aa8b8}.region-cascader-arrow{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none;transition:transform .2s}.region-cascader.open .region-cascader-arrow{transform:translateY(-50%) rotate(180deg)}.region-cascader-panel{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:40;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px rgba(15,23,42,.16);max-height:320px;max-width:700px;overflow-x:auto;overflow-y:hidden}.region-cascader.open .region-cascader-panel{display:flex}.region-cascader-col{min-width:140px;max-height:320px;overflow-y:auto;border-right:1px solid var(--border)}.region-cascader-col:last-child{border-right:0}.region-cascader-col-item{padding:8px 14px;font-size:13px;color:#334155;cursor:pointer;white-space:nowrap;display:flex;align-items:center;justify-content:space-between;gap:8px}.region-cascader-col-item:hover{background:var(--primary-soft)}.region-cascader-col-item.active{background:var(--primary-soft);color:var(--primary);font-weight:600}.region-cascader-col-item .col-arrow{color:#94a3b8;font-size:10px}
 .void-info-alert{margin-bottom:16px;padding:14px 18px;border:1px solid #c2daf5;border-left:4px solid var(--primary);border-radius:6px;background:var(--primary-soft);color:var(--primary-strong);line-height:1.8}.void-info-alert-title{font-weight:700;color:var(--primary-strong);margin-bottom:2px}
 .void-tabs{display:flex;gap:0;border-bottom:1px solid var(--border);margin-bottom:16px;background:#fff;border-radius:6px 6px 0 0;overflow:hidden}.void-tab{flex:0 0 auto;padding:12px 24px;border:0;background:transparent;color:#64748b;cursor:pointer;font-weight:600;font-size:14px;border-bottom:2px solid transparent;transition:color .2s,border-color .2s}.void-tab:hover{color:var(--primary)}.void-tab.active{color:var(--primary);border-bottom-color:var(--primary);background:var(--primary-soft)}
@@ -760,7 +772,7 @@ button,input,select,textarea{font-family:inherit}
 </style>
 <link rel="stylesheet" href="portrait-cost.css?v=20261030v17">
 <link rel="stylesheet" href="portrait-overview.css?v=20261106-report2">
-<link rel="stylesheet" href="specialty-overview.css?v=20261206">
+<link rel="stylesheet" href="specialty-overview.css?v=20261207">
 <link rel="stylesheet" href="ocr-assist.css?v=20261106h">
 </head>
 <body>
@@ -797,6 +809,17 @@ button,input,select,textarea{font-family:inherit}
 const menuData=[
   {id:'dashboard',label:'首页',icon:'●'},
   {id:'collection',label:'报告卡管理',icon:'●',children:[/* 报告卡录入入口暂时隐藏（页面保留，只能经「批量登记」collection-batch 及首页快捷入口进入；报告卡列表 / 上报数据管理已移除「+ 添加」「批量添加」按钮） */{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'datamgmt-card',label:'报告卡列表'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
+  /* 2026-12-07 筛查中心（一级导航）：对照《肿瘤筛查高危评估与阳性闭环管理_产品方案_001.docx》
+     4 个任务型页面 / 60 个功能点，链路为 登记 → 高危评估 → 检查(AI判读) → 人工审核 →
+     阳性转诊 → 确诊追踪 → 闭环。页面 id 全部以 xc- 开头，由 xc-data.js（数据层）+
+     xc-page-archive.js / xc-workbench.js / xc-referral.js / xc-stats-config.js 注册到 QCC 路由；
+     隐藏详情页用竖线形式：xc-archive|<MPI_ID>、xc-referral|<病例ID>。 */
+  {id:'screening',label:'筛查中心',icon:'●',children:[
+    {id:'xc-archive',label:'居民筛查档案'},
+    {id:'xc-workbench',label:'登记与评估检查工作台'},
+    {id:'xc-referral',label:'阳性转诊闭环处理'},
+    {id:'xc-stats-config',label:'统计分析与数据管理'}
+  ]},
   {id:'followup',label:'随访结局管理',icon:'●',children:[{id:'followup-tasks',label:'随访任务列表'},{id:'followup',label:'随访信息管理'},{id:'postop-followup',label:'术后随访'},{id:'followup-cycle',label:'随访周期管理'}]},
   /* 2026-11-18 死亡信息管理：死亡信息列表从随访结局管理迁出。 */
   {id:'death-management',label:'死亡信息管理',icon:'●',children:[{id:'death-info',label:'死亡信息列表'},{id:'link-analysis-v2',label:'对照分析（V2）'},{id:'death-consistency',label:'一致性核验日志'}]},
@@ -908,35 +931,23 @@ const menuData=[
       {id:'hc-recommend',label:'社区优质内容推荐配置'}
     ]}
   ]},
-  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-dashboard',label:'画像总览'},{id:'sp-patients',label:'患者专科画像'},{id:'sp-overview',label:'画像指标汇总'},{id:'sp-config',label:'画像配置'},
-    /* 数据质控中心（2026-12-02 新增）：按《数据质控与患者画像功能前端信息架构与交互设计方案》
-       挂在专科画像下，复用患者数据与画像快照。首轮落地模块一~三：
-       偏差事件 P01/P02/P03/P04、修正日志 P05/P06、知识库 P07/P08、画像版本快照 P09/P10。
-       页面 id 统一 qcc- 前缀；隐藏详情页 qcc-event|<id>、qcc-kb|<id>、qcc-version|<id>。
-       渲染与共享组件在 qc-center-shell.js（window.QCC），业务页在 qc-center-events.js /
-       qc-center-knowledge.js / qc-center-versions.js。 */
+  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-dashboard',label:'画像总览'},{id:'sp-patients',label:'患者专科画像'},{id:'sp-config',label:'画像配置'},
+    /* 数据质控中心：沿用原有模块分组与隐藏详情页，保留既有的 QCC 页面规范。 */
     {id:'qcc-root',label:'数据质控中心',children:[
       {id:'qcc-events',label:'偏差事件'},
-      {id:'qcc-todo',label:'我的待办'},
-      {id:'qcc-logs',label:'修正日志与知识库'},
+      {id:'qcc-logs',label:'修正日志'},
+      {id:'qcc-kb',label:'知识库'},
       {id:'qcc-versions',label:'画像版本快照'},
-      /* 模块四：事中质控绩效与报告（P11 仪表盘 / P12 科室·医生排名，同一页两侧） */
       {id:'qcc-perf',label:'质控绩效报告'},
-      /* 模块五：终末期数据与多轮质控（P13 采集表单 / P14 多轮任务 / P15 预警中心）。
-         P13 按方案 6.1 挂在患者详情页的「终末期数据」标签，同时保留独立入口
-         qcc-terminal|<身份证号>，便于从 P14 / P15 直接跳转。 */
       {id:'qcc-terminal-group',label:'终末期数据与多轮质控',children:[
         {id:'qcc-terminal',label:'终末数据采集'},
         {id:'qcc-rounds',label:'多轮质控任务'},
         {id:'qcc-alerts',label:'预警中心'}
       ]},
-      /* 模块六：回溯验证与规则反哺（P16 报告 / P17 规则后台 / P18 量化对比）。
-         P18 是 P17 的「查看优化效果」出口，不占独立菜单，用隐藏页 qcc-compare|<规则ID>。 */
       {id:'qcc-retro-group',label:'回溯验证与规则库',children:[
         {id:'qcc-retro',label:'回溯验证报告'},
         {id:'qcc-rules',label:'质控规则配置'}
       ]},
-      /* 模块七：终末画像归档（P19 列表 / P20 一致性校验 / P21 操作留痕） */
       {id:'qcc-archive-group',label:'终末画像归档',children:[
         {id:'qcc-archives',label:'归档列表'},
         {id:'qcc-audit',label:'操作留痕'}
@@ -958,9 +969,9 @@ const menuData=[
       {id:'qc-pf-nq05',label:'分子病理检测率'},
       {id:'qc-pf-nq06',label:'淋巴结清扫规范率'}
     ]},
-    /* 2026-11-26 MDT 合并：原「MDT质控」工作台并入本页，页内三页签
-       （指标统计 / 待办处理 / 质控报表）——指标统计为主视图，申请与结论闭环质控
-       由 qc-mdt-workflow.js（数据/规则）+ mdt-qc.js（视图）承载，菜单只保留本入口；
+    /* 2026-12-08 MDT 功能点融合：原「MDT质控」工作台是另一套演示数据，已下线；
+       8 个功能点改为融进同一批病例 —— ①指标统计 / ②质控待办 / ③质控报表 单页三段，
+       质控处置做在病例详情页内。菜单只保留本入口；
        旧 id qc-tnm / mdt-qc 由 LEGACY_MAP 重定向到本页。 */
     {id:'qc-mdt',label:'MDT指标统计'},
     {id:'qc-rules',label:'质控规则配置'},
@@ -993,12 +1004,14 @@ const menuData=[
        24 个功能点全部落在对应任务上下文中，处置意见统一挂在会诊上并带阶段字段
        （remote-consult-qc-data.js + remote-consult-qc.js）。 */
     {id:'rcq-workbench',label:'远程会诊质控'},
-    /* MDT申请与结论闭环工作台已并入「MDT指标统计」页签（2026-11-26），不再单独占菜单；
-       mdt-qc 作为旧入口仅保留重定向。 */
+    /* MDT申请与结论闭环工作台已于 2026-12-08 下线（另一套演示数据），
+       功能点融进「MDT指标统计」的病例详情；mdt-qc 仅保留旧链接重定向。 */
     {id:'qc-monitor',label:'全域数据质控与绩效监测'},
-    /* 2026-11-13 TNM分期质控：对照 3 张信息表 / 22 个功能点，单页 3 页签工作台
-       （TNM分期主记录 / 分期佐证材料索引 / TNM分期模板配置），另有隐藏详情页
-       tq-case|<分期ID>（tnm-qc-data.js + tnm-qc.js）。 */
+    /* 2026-11-13 TNM分期质控：对照 3 张信息表 / 22 个功能点，单页 2 页签工作台
+       （TNM分期主记录 / TNM分期模板配置），另有隐藏详情页 tq-case|<分期ID>
+       （tnm-qc-data.js + tnm-qc.js）。
+       2026-12-08 用户确认：佐证材料（DB-AZSC-0043）取消独立页签，只在病例详情维护；
+       数据层仍为分期从属子表（一条分期可挂多份佐证，如影像 CT + 病理切片）。 */
     {id:'tq-workbench',label:'TNM分期质控'}
   ]},
   {id:'integration',label:'集成管理',icon:'●',children:[{id:'int-app',label:'第三方集成应用'},{id:'int-entry',label:'集成入口展示配置'},{id:'int-security',label:'集成安全与参数映射'}]}
@@ -1009,7 +1022,7 @@ const hisRecords=[
   {id:3,checked:false,validation:'警告',duplicate:'无重卡',uploadType:'HIS',name:'李娜',idNo:'360104198207221234',sex:'女',birth:'1982-07-22',age:42,marriage:'已婚',nation:'汉族',job:'离退休人员',workUnit:'南昌市第一人民医院',household:'江西省/南昌市/青云谱区/三家店街道',residence:'江西省/南昌市/青云谱区/三家店街道',site:'乳腺',pathology:'导管癌',icd10:'C50.9',diagnosisDate:'2024-04-18',reportDate:'2024-05-30',reportUnit:'测试机构',doctor:'张医生',outpatientNo:'MZ240734',inpatientNo:'ZY240219',uploadTime:'2024-06-12 09:18',fileName:'HIS_20240612.xlsx',rowNo:10,error:'诊断依据与病理结果不一致，建议复核'},
   {id:4,checked:false,validation:'通过',duplicate:'疑似重卡',uploadType:'HIS',name:'张伟',idNo:'360111197503151234',sex:'男',birth:'1975-03-15',age:49,marriage:'已婚',nation:'汉族',job:'无业人员',workUnit:'南昌市机械制造厂',household:'江西省/南昌市/青山湖区/上海路街道',residence:'江西省/南昌市/青山湖区/上海路街道',site:'胃',pathology:'腺癌',icd10:'C16.0',diagnosisDate:'2024-03-14',reportDate:'2024-03-16',reportUnit:'测试机构',doctor:'赵医生',outpatientNo:'MZ240812',inpatientNo:'ZY240311',uploadTime:'2024-06-12 09:18',fileName:'HIS_20240612.xlsx',rowNo:11,error:'与登记编号 JX202403160024 疑似重复'}
 ];
-let hisFilters={validation:'全部',duplicate:'全部',dateType:'确诊日期',dateStart:'',keyword:''};
+let hisFilters={validation:'全部',duplicate:'全部',errorReason:'全部',submitState:'全部',dateType:'确诊日期',dateStart:'',keyword:''};
 let hisUploadTimer=null;
 let entryStep=0;
 
@@ -1835,8 +1848,33 @@ function clearDateRangePicker(id){const si=document.getElementById(id+'_start');
 function getDateRangeValue(id){const s=document.getElementById(id+'_start')?.value||'';const e=document.getElementById(id+'_end')?.value||'';return{start:s,end:e}}
 let _autoQueryTimer;function autoQuery(fn){clearTimeout(_autoQueryTimer);_autoQueryTimer=setTimeout(fn,300)}
 
-function getVisibleHisRecords(){return hisRecords.filter(r=>r.validation!=='已处理').filter(r=>hisFilters.validation==='全部'||r.validation===hisFilters.validation).filter(r=>hisFilters.duplicate==='全部'||r.duplicate===hisFilters.duplicate).filter(r=>{if(!hisFilters.dateStart)return true;const field=hisFilters.dateType==='上传日期'?'uploadTime':hisFilters.dateType==='报告日期'?'reportDate':'diagnosisDate';const d=(r[field]||'').slice(0,10);return d===hisFilters.dateStart}).filter(r=>!hisFilters.keyword||[r.name,r.idNo,r.workUnit,r.inpatientNo,r.outpatientNo,r.icd10].some(v=>(v||'').includes(hisFilters.keyword)))}
-function getHisSummary(){return {total:hisRecords.filter(r=>r.validation!=='已处理').length,importable:hisRecords.filter(r=>(r.validation==='通过'||r.validation==='警告')&&r.duplicate==='无重卡').length,error:hisRecords.filter(r=>r.validation==='错误').length,duplicate:hisRecords.filter(r=>r.duplicate==='疑似重卡').length}}
+/* 临时表「错误原因」：一条记录的问题来自解析/校验写入的 r.error（分号分隔多条），
+   一条记录可能命中多个原因，任一命中即通过筛选；无问题的行不属于任何原因。 */
+function hisErrorReasons(r){var out=[];String((r&&r.error)||'').split(/[；;]/).forEach(function(s){s=s.trim();if(s)out.push(s)});return out}
+/* 下拉选项 = 当前临时表（未删除）里出现过的全部原因，去重后按出现顺序排列 */
+function hisErrorReasonOptions(){
+  var list=[],seen={};
+  hisRecords.forEach(function(r){
+    if(r.validation==='已处理')return;
+    hisErrorReasons(r).forEach(function(x){if(!seen[x]){seen[x]=1;list.push(x)}});
+  });
+  /* 已选原因若因数据变化不再出现，仍保留在选项里，避免筛选条件被静默清空 */
+  if(hisFilters.errorReason&&hisFilters.errorReason!=='全部'&&!seen[hisFilters.errorReason])list.push(hisFilters.errorReason);
+  return list;
+}
+function hisErrorReasonFilterHtml(){
+  var cur=hisFilters.errorReason||'全部';
+  var opts=['全部'].concat(hisErrorReasonOptions());
+  return '<select id="hisErrorReasonFilter" class="his-reason-select" title="按校验错误的原始原因筛选，选「全部」不限制" onchange="queryHisRecords()">'
+    +opts.map(function(x){return '<option value="'+hqcEsc(x)+'"'+(x===cur?' selected':'')+'>'+hqcEsc(x)+'</option>'}).join('')
+    +'</select>';
+}
+/* 临时表「提交状态」：未提交 = 还留在临时表待上传；已提交 = 已批量上传到报告卡列表。
+   submitState 缺省视为「未提交」（存量行没有该字段）。 */
+function hisSubmitState(r){return (r&&r.submitState)==='已提交'?'已提交':'未提交'}
+function hisSubmitBadge(r){return hisSubmitState(r)==='已提交'?hisBadge('已提交','success'):hisBadge('未提交','muted')}
+function getVisibleHisRecords(){return hisRecords.filter(r=>r.validation!=='已处理').filter(r=>hisFilters.validation==='全部'||r.validation===hisFilters.validation).filter(r=>hisFilters.duplicate==='全部'||r.duplicate===hisFilters.duplicate).filter(r=>!hisFilters.submitState||hisFilters.submitState==='全部'||hisSubmitState(r)===hisFilters.submitState).filter(r=>!hisFilters.errorReason||hisFilters.errorReason==='全部'||hisErrorReasons(r).indexOf(hisFilters.errorReason)>=0).filter(r=>{if(!hisFilters.dateStart)return true;const field=hisFilters.dateType==='上传日期'?'uploadTime':hisFilters.dateType==='报告日期'?'reportDate':'diagnosisDate';const d=(r[field]||'').slice(0,10);return d===hisFilters.dateStart}).filter(r=>!hisFilters.keyword||[r.name,r.idNo,r.workUnit,r.inpatientNo,r.outpatientNo,r.icd10].some(v=>(v||'').includes(hisFilters.keyword)))}
+function getHisSummary(){return {total:hisRecords.filter(r=>r.validation!=='已处理'&&hisSubmitState(r)!=='已提交').length,importable:hisRecords.filter(r=>(r.validation==='通过'||r.validation==='警告')&&r.duplicate==='无重卡'&&hisSubmitState(r)!=='已提交').length,error:hisRecords.filter(r=>r.validation==='错误'&&hisSubmitState(r)!=='已提交').length,duplicate:hisRecords.filter(r=>r.duplicate==='疑似重卡'&&hisSubmitState(r)!=='已提交').length}}
 function hisBadge(text,type){return `<span class="badge badge-${type}">${text}</span>`}
 function validationBadge(v){return v==='通过'?hisBadge(v,'success'):v==='警告'?hisBadge(v,'warning'):v==='错误'?hisBadge(v,'danger'):v==='已处理'?hisBadge(v,'muted'):hisBadge(v,'muted')}
 function duplicateBadge(v){return v==='无重卡'?hisBadge(v,'success'):v==='疑似重卡'?hisBadge(v,'warning'):v==='已处理'?hisBadge(v,'info'):hisBadge(v,'muted')}
@@ -1862,7 +1900,7 @@ function hisMarkReviewed(id){
   row.reviewTime=hisNowStamp();
   return row;
 }
-function renderHisTable(rows){if(!rows.length)return '<div class="empty-state">当前筛选条件下没有待处理 HIS 临时数据</div>';const headers=['校验状态','质量分','重卡状态','姓名','身份证号码','性别','年龄','出生日期','发病部位','ICD10','确诊日期','最后接触状态','最后接触时间','报告单位','报卡类型','来源类型','上传日期','审核人','审核时间'];return `<div class="table-wrap"><table class="data-table" style="min-width:2060px"><thead><tr><th><input type="checkbox" onchange="toggleAllHisRows(this.checked)"></th>${headers.map(h=>`<th>${h}</th>`).join('')}<th class="sticky-col">操作</th></tr></thead><tbody>${rows.map(r=>`<tr><td><input type="checkbox" ${r.checked?'checked':''} onchange="toggleHisRow(${r.id},this.checked)"></td><td>${validationBadge(r.validation)}</td><td>${typeof qsScoreCell==='function'?qsScoreCell(r):'-'}</td><td>${duplicateBadge(r.duplicate)}</td><td>${r.name}</td><td>${r.idNo}</td><td>${r.sex}</td><td>${r.age||'-'}</td><td>${r.birth}</td><td>${r.site}</td><td>${r.icd10||'-'}</td><td>${r.diagnosisDate}</td><td>${r.lastContactState||'-'}</td><td>${r.lastContactTime||'-'}</td><td>${r.reportUnit}</td><td>${r.cardType||'-'}</td><td>${r.uploadType||'HIS'}</td><td>${(r.uploadTime||'').slice(0,10)||'-'}</td><td>${r.reviewer||'-'}</td><td>${r.reviewTime||'-'}</td><td class="sticky-col"><button class="btn btn-ghost btn-xs" onclick="hisRecordEdit(${r.id})">编辑</button> <button class="btn btn-ghost btn-xs" onclick="deleteHisRecord(${r.id})">删除</button></td></tr>`).join('')}</tbody></table></div>`}
+function renderHisTable(rows){if(!rows.length)return '<div class="empty-state">当前筛选条件下没有待处理 HIS 临时数据</div>';const headers=['校验状态','提交状态','质量分','重卡状态','姓名','身份证号码','性别','年龄','出生日期','发病部位','ICD10','确诊日期','最后接触状态','最后接触时间','报告单位','报卡类型','来源类型','上传日期','审核人','审核时间'];return `<div class="table-wrap"><table class="data-table" style="min-width:2140px"><thead><tr><th><input type="checkbox" onchange="toggleAllHisRows(this.checked)"></th>${headers.map(h=>`<th>${h}</th>`).join('')}<th class="sticky-col">操作</th></tr></thead><tbody>${rows.map(r=>`<tr><td><input type="checkbox" ${r.checked?'checked':''} onchange="toggleHisRow(${r.id},this.checked)"></td><td>${validationBadge(r.validation)}</td><td>${hisSubmitBadge(r)}</td><td>${typeof qsScoreCell==='function'?qsScoreCell(r):'-'}</td><td>${duplicateBadge(r.duplicate)}</td><td>${r.name}</td><td>${r.idNo}</td><td>${r.sex}</td><td>${r.age||'-'}</td><td>${r.birth}</td><td>${r.site}</td><td>${r.icd10||'-'}</td><td>${r.diagnosisDate}</td><td>${r.lastContactState||'-'}</td><td>${r.lastContactTime||'-'}</td><td>${r.reportUnit}</td><td>${r.cardType||'-'}</td><td>${r.uploadType||'HIS'}</td><td>${(r.uploadTime||'').slice(0,10)||'-'}</td><td>${r.reviewer||'-'}</td><td>${r.reviewTime||'-'}</td><td class="sticky-col"><button class="btn btn-ghost btn-xs" onclick="hisRecordEdit(${r.id})">编辑</button> <button class="btn btn-ghost btn-xs" onclick="deleteHisRecord(${r.id})">删除</button></td></tr>`).join('')}</tbody></table></div>`}
 /* ---------- 报告卡登记：录入方式选择屏 ---------- */
 /* 默认展示选择屏；选定后 entryFlowPicked=true，同一菜单下不再重复询问。 */
 function renderEntryModeChoice(){
@@ -1964,7 +2002,7 @@ function backToEntryModeChoice(){
 }
 
 function renderHisUploadManagement(){const visible=getVisibleHisRecords();const checkedCount=hisRecords.filter(r=>r.checked).length;/* 工具栏三按钮（添加 / 批量登记 / 模板下载）已下线：录入入口统一走上方「请选择录入方式」选择屏，模板下载移至该屏「填写 / 上传说明」第 3 项。 */
-return `<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter"><label>过滤行政区划</label>${renderRegionCascader()}</div><div class="form-group"><label>重卡状态</label><select id="hisDuplicateFilter" onchange="queryHisRecords()"><option>全部</option><option>无重卡</option><option>疑似重卡</option></select></div><div class="form-group"><label>校验状态</label><select id="hisValidationFilter" onchange="queryHisRecords()"><option>全部</option><option>通过</option><option>警告</option><option>错误</option></select></div><div class="form-group"><label>日期类型</label><select id="hisDateType" onchange="queryHisRecords()"><option>确诊日期</option><option>报告日期</option><option>上传日期</option></select></div><div class="form-group date-group"><label>日期</label>${renderDateRangePicker('dr_his',hisFilters.dateStart,hisFilters.dateStart)}</div><div class="form-group search-group"><label>检索内容</label><input id="hisKeyword" placeholder="姓名 / 身份证号 / 登记编号" value="${hisFilters.keyword}" oninput="autoQuery(queryHisRecords)"></div><div class="filter-actions"><button class="btn btn-import btn-sm" onclick="openBatchImportDialog(window.entryFlowMode==='mrms'?'病案首页导入':'批量登记')">导入新文件</button><button class="btn btn-outline btn-sm" onclick="hisQcReport()" title="基于当前临时表校验结果自动生成结构化质控报告">生成质控报告</button><button class="btn btn-ghost btn-sm" onclick="resetHisFilters()">重置</button></div></div>${checkedCount>0?`<div class="void-batch-bar"><div class="void-batch-info">已选择 <strong>${checkedCount}</strong> 条记录（仅校验"通过"的可上传至报告卡列表）</div><div class="void-batch-actions"><button class="btn btn-outline btn-sm" onclick="exportSelectedHisExcel()">导出 Excel</button><button class="btn btn-primary btn-sm" onclick="hisBatchUpload()">批量上传</button><button class="btn btn-danger btn-sm" onclick="hisBatchDelete()">批量删除</button></div></div>`:''}${renderHisTable(visible)}</div></div>`}
+return `<div class="panel"><div class="panel-body"><div class="filter-toolbar his-filter-toolbar"><div class="form-group region-filter"><label>过滤行政区划</label>${renderRegionCascader()}</div><div class="form-group"><label>重卡状态</label><select id="hisDuplicateFilter" onchange="queryHisRecords()">${['全部','无重卡','疑似重卡'].map(v=>`<option${hisFilters.duplicate===v?' selected':''}>${v}</option>`).join('')}</select></div><div class="form-group"><label>校验状态</label><select id="hisValidationFilter" onchange="queryHisRecords()">${['全部','通过','警告','错误'].map(v=>`<option${hisFilters.validation===v?' selected':''}>${v}</option>`).join('')}</select></div><div class="form-group"><label>提交状态</label><select id="hisSubmitStateFilter" onchange="queryHisRecords()">${['全部','未提交','已提交'].map(v=>`<option${hisFilters.submitState===v?' selected':''}>${v}</option>`).join('')}</select></div><div class="form-group reason-group"><label>错误原因</label>${hisErrorReasonFilterHtml()}</div><div class="form-group"><label>日期类型</label><select id="hisDateType" onchange="queryHisRecords()">${['确诊日期','报告日期','上传日期'].map(v=>`<option${hisFilters.dateType===v?' selected':''}>${v}</option>`).join('')}</select></div><div class="form-group date-group"><label>日期</label>${renderDateRangePicker('dr_his',hisFilters.dateStart,hisFilters.dateStart)}</div><div class="form-group search-group"><label>检索内容</label><input id="hisKeyword" placeholder="姓名 / 身份证号 / 登记编号" value="${hisFilters.keyword}" oninput="autoQuery(queryHisRecords)"></div><div class="filter-actions"><button class="btn btn-import btn-sm" onclick="openBatchImportDialog(window.entryFlowMode==='mrms'?'病案首页导入':'批量登记')">导入新文件</button><button class="btn btn-outline btn-sm" onclick="hisQcReport()" title="基于当前临时表校验结果自动生成结构化质控报告">生成质控报告</button>${window.lexExportButtonHtml?window.lexExportButtonHtml():''}<button class="btn btn-ghost btn-sm" onclick="resetHisFilters()">重置</button></div></div>${checkedCount>0?`<div class="void-batch-bar"><div class="void-batch-info">已选择 <strong>${checkedCount}</strong> 条记录（仅校验"通过"的可上传至报告卡列表）</div><div class="void-batch-actions"><button class="btn btn-outline btn-sm" onclick="exportSelectedHisExcel()">导出 Excel</button><button class="btn btn-primary btn-sm" onclick="hisBatchUpload()">批量上传</button><button class="btn btn-danger btn-sm" onclick="hisBatchDelete()">批量删除</button></div></div>`:''}${renderHisTable(visible)}</div></div>`}
 function downloadTemplate(){toast('模板文件下载中...')}
 function exportSelectedHisExcel(){const rows=getSelectedHis();if(!rows.length){toast('请先选择要导出的记录','error');return}const headers=['校验状态','重卡状态','姓名','性别','出生日期','身份证号码','发病部位','病理类型','ICD10编号','确诊日期','报告日期','报告单位'];const body=rows.map(r=>[r.validation,r.duplicate,r.name,r.sex,r.birth,r.idNo,r.site,r.pathology,r.icd10||'',r.diagnosisDate,r.reportDate,r.reportUnit]);const html='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body.map(row=>'<tr>'+row.map(value=>'<td>'+String(value||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')+'</td>').join('')+'</tr>').join('')+'</tbody></table>';const blob=new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel;charset=utf-8'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='报告卡登记_已选记录.xls';link.click();URL.revokeObjectURL(url);toast('已导出 '+rows.length+' 条记录')}
 function hisAddFile(){navigateTo('collection-entry')}
@@ -1977,8 +2015,8 @@ function biSelectFile(input){if(input.files&&input.files[0]){biState.fileName=in
 function biParseFile(){if(!biState.fileName){toast('请先选择文件','error');return}const parsed=[{id:Date.now()+1,checked:false,validation:'错误',duplicate:'无重卡',uploadType:'批量登记',name:'赵伟',idNo:'360102196509051234',sex:'男',birth:'1965-09-05',age:58,marriage:'已婚',nation:'汉族',job:'工人',workUnit:'南昌市钢铁厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/民巷社区',site:'肺',pathology:'腺癌',icd10:'',diagnosisDate:'2024-05-16',reportDate:'2024-05-19',reportUnit:'测试机构',doctor:'王医生',outpatientNo:'MZ240501',inpatientNo:'ZY240088',uploadTime:new Date().toISOString().slice(0,16).replace('T',' '),fileName:biState.fileName,rowNo:1,error:'ICD10 编号为空'},{id:Date.now()+2,checked:false,validation:'通过',duplicate:'无重卡',uploadType:'批量登记',name:'王建国',idNo:'360121196811301234',sex:'男',birth:'1968-11-30',age:56,marriage:'已婚',nation:'汉族',job:'农民',workUnit:'南昌县贸易公司',household:'江西省/南昌市/南昌县/莲塘镇',residence:'江西省/南昌市/南昌县/莲塘镇',site:'肺',pathology:'鳞状细胞癌',icd10:'C34.9',diagnosisDate:'2024-05-20',reportDate:'2024-05-21',reportUnit:'测试机构',doctor:'李医生',outpatientNo:'MZ240622',inpatientNo:'ZY240103',uploadTime:new Date().toISOString().slice(0,16).replace('T',' '),fileName:biState.fileName,rowNo:2,error:''},{id:Date.now()+3,checked:false,validation:'警告',duplicate:'无重卡',uploadType:'批量登记',name:'李娜',idNo:'360104198207221234',sex:'女',birth:'1982-07-22',age:42,marriage:'已婚',nation:'汉族',job:'离退休人员',workUnit:'南昌市第一人民医院',household:'江西省/南昌市/青云谱区/三家店街道',residence:'江西省/南昌市/青云谱区/三家店街道',site:'乳腺',pathology:'导管癌',icd10:'C50.9',diagnosisDate:'2024-04-18',reportDate:'2024-05-30',reportUnit:'测试机构',doctor:'张医生',outpatientNo:'MZ240734',inpatientNo:'ZY240219',uploadTime:new Date().toISOString().slice(0,16).replace('T',' '),fileName:biState.fileName,rowNo:3,error:'诊断依据与病理结果不一致，建议复核'},{id:Date.now()+4,checked:false,validation:'通过',duplicate:'疑似重卡',uploadType:'批量登记',name:'张伟',idNo:'360111197503151234',sex:'男',birth:'1975-03-15',age:49,marriage:'已婚',nation:'汉族',job:'无业人员',workUnit:'南昌市机械制造厂',household:'江西省/南昌市/青山湖区/上海路街道',residence:'江西省/南昌市/青山湖区/上海路街道',site:'胃',pathology:'腺癌',icd10:'C16.0',diagnosisDate:'2024-03-14',reportDate:'2024-03-16',reportUnit:'测试机构',doctor:'赵医生',outpatientNo:'MZ240812',inpatientNo:'ZY240311',uploadTime:new Date().toISOString().slice(0,16).replace('T',' '),fileName:biState.fileName,rowNo:4,error:'与登记编号 JX202403160024 疑似重复'}];closeBatchImportDialog();if(typeof scoreHis==='function')parsed.forEach(function(r){scoreHis(r)});hisRecords.push(...parsed);renderPage('collection-batch');toast('解析完成，'+parsed.length+' 条数据已填充到列表，请检查校验状态')}
 function closeBatchImportDialog(){document.querySelectorAll('.bi-overlay').forEach(o=>o.remove())}
 function batchImportHis(){toast('批量导入完成')}
-function queryHisRecords(){hisFilters.validation=document.getElementById('hisValidationFilter')?.value||'全部';hisFilters.duplicate=document.getElementById('hisDuplicateFilter')?.value||'全部';hisFilters.dateType=document.getElementById('hisDateType')?.value||'确诊日期';const dr=getDateRangeValue('dr_his');hisFilters.dateStart=dr.start;hisFilters.keyword=(document.getElementById('hisKeyword')?.value||'').trim();renderPage('collection-batch')}
-function resetHisFilters(){hisFilters={validation:'全部',duplicate:'全部',dateType:'确诊日期',dateStart:'',keyword:''};hisRecords.forEach(r=>r.checked=false);renderPage('collection-batch');toast('筛选条件已重置')}
+function queryHisRecords(){hisFilters.validation=document.getElementById('hisValidationFilter')?.value||'全部';hisFilters.duplicate=document.getElementById('hisDuplicateFilter')?.value||'全部';hisFilters.submitState=document.getElementById('hisSubmitStateFilter')?.value||'全部';hisFilters.errorReason=document.getElementById('hisErrorReasonFilter')?.value||'全部';hisFilters.dateType=document.getElementById('hisDateType')?.value||'确诊日期';const dr=getDateRangeValue('dr_his');hisFilters.dateStart=dr.start;hisFilters.keyword=(document.getElementById('hisKeyword')?.value||'').trim();renderPage('collection-batch')}
+function resetHisFilters(){hisFilters={validation:'全部',duplicate:'全部',errorReason:'全部',submitState:'全部',dateType:'确诊日期',dateStart:'',keyword:''};hisRecords.forEach(r=>r.checked=false);renderPage('collection-batch');toast('筛选条件已重置')}
 function toggleHisRow(id,checked){const row=hisRecords.find(r=>r.id===id);if(row)row.checked=checked}
 function toggleAllHisRows(checked){getVisibleHisRecords().forEach(r=>r.checked=checked);renderPage('collection-batch')}
 function getSelectedHis(){return hisRecords.filter(r=>r.checked&&r.validation!=='已处理')}
@@ -1989,20 +2027,28 @@ function deleteHisRecord(id){const row=hisRecords.find(r=>r.id===id);if(row){row
 function hisBatchUpload(){
 const checked=hisRecords.filter(r=>r.checked);
 if(checked.length===0){toast('请先选择要上传的记录','error');return}
-const passed=checked.filter(r=>r.validation==='通过');
-const failed=checked.filter(r=>r.validation!=='通过');
+/* 已提交过的记录不再重复上传 */
+const pending=checked.filter(r=>hisSubmitState(r)!=='已提交');
+const already=checked.length-pending.length;
+if(pending.length===0){toast('选中的记录均已提交，无需重复上传','error');return}
+const passed=pending.filter(r=>r.validation==='通过');
+const failed=pending.filter(r=>r.validation!=='通过');
 if(passed.length===0){toast('选中的记录均未通过校验，无法上传','error');return}
 /* 质量门禁：致命或低于上报分数线的不上传，并在提示里列出具体问题 */
 const blocked=passed.filter(r=>{const g=typeof qualityGate==='function'?qualityGate(r):{allowed:true};return !g.allowed});
 const allowed=passed.filter(r=>blocked.indexOf(r)<0);
 if(!allowed.length&&blocked.length){const first=blocked[0];const g=qualityGate(first);toast('质量分不达标，无法上传：'+first.name+'（'+g.reasons.join('；')+'）','error');return}
-const passedIds=allowed.map(r=>r.id);
-for(let i=hisRecords.length-1;i>=0;i--){if(passedIds.includes(hisRecords[i].id))hisRecords.splice(i,1)}
-hisRecords.forEach(r=>r.checked=false);
+/* 提交后记录保留在临时表，只把状态改成「已提交」，供「提交状态」筛选与追溯使用 */
+const stamp=hisNowStamp();
+allowed.forEach(r=>{r.submitState='已提交';r.submitTime=stamp;r.checked=false});
+hisRecords.forEach(r=>{if(allowed.indexOf(r)<0)r.checked=false});
+/* 停在当前筛选下能看到这批记录：默认视图是「未提交」，切到全部/已提交即可复核 */
+if(hisFilters.submitState==='未提交')hisFilters.submitState='全部';
 renderPage('collection-batch');
 let msg='上传成功 '+allowed.length+' 条，已进入报告卡列表';
 if(blocked.length>0)msg+='；'+blocked.length+' 条质量分不达标已保留';
 if(failed.length>0)msg+='；'+failed.length+' 条未通过校验已保留';
+if(already>0)msg+='；'+already+' 条此前已提交已跳过';
 toast(msg)
 }
 function hisBatchDelete(){const checked=hisRecords.filter(r=>r.checked);if(checked.length===0){toast('请先选择要删除的记录','error');return}showConfirm('批量删除','确定要删除选中的 '+checked.length+' 条记录吗？删除后不可恢复。',()=>{const ids=checked.map(r=>r.id);for(let i=hisRecords.length-1;i>=0;i--){if(ids.includes(hisRecords[i].id))hisRecords.splice(i,1)}renderPage('collection-batch');toast('已删除 '+checked.length+' 条记录')})}
@@ -2069,7 +2115,9 @@ function hqcRiskChip(level){
   return '<span class="st-ok">低风险</span>';
 }
 function hqcReportData(){
-  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'});
+  /* 报告口径 = 待处理记录：删除（已处理）与已上传（已提交）都不计入，
+     与报告正文「不含已处理 / 已上传」一致 */
+  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'&&hisSubmitState(r)!=='已提交'});
   var n=scope.length,ok=0,warn=0,err=0,dup=0,importable=0;
   var issueCounts={},examples={},problemCount=0,issueCases=0;
   HQC_ISSUE_TYPES.forEach(function(t){issueCounts[t]=0});
@@ -2294,7 +2342,7 @@ function hqcEnsureStyle(){
 }
 /* 入口：基于当前临时表校验结果生成结构化质控报告（预览弹窗） */
 function hisQcReport(){
-  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'});
+  var scope=hisRecords.filter(function(r){return r.validation!=='已处理'&&hisSubmitState(r)!=='已提交'});
   if(!scope.length){toast('临时表当前没有待处理记录，无法生成质控报告','error');return}
   hqcEnsureStyle();
   document.querySelectorAll('.hqc-overlay').forEach(function(o){o.remove()});
@@ -2330,7 +2378,7 @@ function hisQcReportPrint(){
   }catch(e){toast('打印窗口打开失败，请重试','error')}
 }
 
-function renderCardEntryForm(){const errors=window.editCardErrors||[];const isEdit=!!window.editCardId;const backBar=(window.entryFlowPicked&&!isEdit)?'<div class="entry-back-bar"><button class="btn btn-ghost btn-sm" onclick="backToEntryModeChoice()">← 返回</button><span>单条录入：填写单张报告卡并提交入库</span></div>':'';const errorBlock=errors.length?'<div class="entry-alert" style="background:#fee2e2;border-color:#fca5a5;margin-bottom:14px"><div class="entry-alert-title" style="color:#b91c1c">⚠ 校验错误：'+(isEdit?window.editCardId+' - '+window.editCardData.name:'当前报告卡')+'</div><ol style="margin:8px 0 0 18px;color:#7f1d1d;font-size:13px;line-height:1.8">'+errors.map(e=>'<li><strong style="color:#b91c1c">['+stepName(e.step)+'] '+e.field+'：</strong>'+e.msg+(e.field&&e.field!=='系统校验'?' <a href="javascript:void(0)" onclick="jumpToErrorField('+e.step+',this)" data-field="'+e.field+'" style="color:var(--primary);text-decoration:underline">→ 立即定位</a>':'')+'</li>').join('')+'</ol></div>':'';const scoreBlock=(isEdit&&typeof qsEntryScoreBanner==='function')?qsEntryScoreBanner(window.editCardData||{}):'';return backBar+scoreBlock+errorBlock+`<div class="entry-alert"><div class="entry-alert-title">⚠ 提示！</div><ol><li>表单界面标题中带红色 <span class="required">*</span> 的提示为必填 / 选项，黄色 <span class="conditional-required">*</span> 为条件触发必填；</li><li>"身份证号码 中"性别、出生年月" 必须任填 / 选其一，二者不能同时为空；</li><li>三个 Tab 标签（发病基本信息、肿瘤报告信息与随访报告信息）必须同时完成填写才允许提交。</li></ol></div><div class="panel entry-form-panel${isEdit?' ocr-entry-panel':''}"><div class="panel-body"><div class="entry-step-tabs" id="cardEntryTabs"><div class="step-tabs-inner"><button class="step-btn active" onclick="goEntryStep(0)"><span class="step-index">1</span><span>发病人口信息</span></button><button class="step-btn" onclick="goEntryStep(1)"><span class="step-index">2</span><span>肿瘤报告信息</span></button><button class="step-btn" onclick="goEntryStep(2)"><span class="step-index">3</span><span>随访报告信息</span></button></div></div>${renderEntryStepOne()}${renderEntryStepTwo()}${renderEntryStepThree()}${renderEntrySharedNote()}${isEdit?'<button type="button" class="btn btn-outline ocr-open-btn" onclick="openOcrDialog()" title="上传病案首页或检查报告图片"><span class="ocr-open-icon" aria-hidden="true">🖼</span><span class="ocr-open-label">补充图片素材</span></button>':''}<div class="form-actions"><button class="btn btn-ghost" id="entryPrevBtn" onclick="goEntryStep(entryStep - 1)">上一步</button><button class="btn btn-primary" id="entryNextBtn" onclick="nextEntryStep()">下一步</button><button class="btn btn-primary" id="entrySubmitBtn" style="display:none" onclick="submitEntryForm()">`+(isEdit?'保存修改':'提交')+`</button><button class="btn btn-ghost" onclick="`+(isEdit?'cancelCardEdit()':'resetEntryForm()')+`">`+(isEdit?'取消编辑':'重置')+`</button></div><div class="entry-note"><span class="required">*</span> 必填项。点击“下一步”会先校验当前步骤，通过后再进入下一模块。`+(isEdit?' <span style="margin-left:12px;color:var(--primary);font-weight:600">● 正在编辑：'+window.editCardId+'</span>':'')+`</div></div></div>`}
+function renderCardEntryForm(){const errors=window.editCardErrors||[];const isEdit=!!window.editCardId;const backBar=(window.entryFlowPicked&&!isEdit)?'<div class="entry-back-bar"><button class="btn btn-ghost btn-sm" onclick="backToEntryModeChoice()">← 返回</button><span>单条录入：填写单张报告卡并提交入库</span></div>':'';const errorBlock=errors.length?'<div class="entry-alert" style="background:#fee2e2;border-color:#fca5a5;margin-bottom:14px"><div class="entry-alert-title" style="color:#b91c1c">⚠ 校验错误：'+(isEdit?window.editCardId+' - '+window.editCardData.name:'当前报告卡')+'</div><ol style="margin:8px 0 0 18px;color:#7f1d1d;font-size:13px;line-height:1.8">'+errors.map(e=>'<li><strong style="color:#b91c1c">['+stepName(e.step)+'] '+e.field+'：</strong>'+e.msg+(e.field&&e.field!=='系统校验'?' <a href="javascript:void(0)" onclick="jumpToErrorField('+e.step+',this)" data-field="'+e.field+'" style="color:var(--primary);text-decoration:underline">→ 立即定位</a>':'')+'</li>').join('')+'</ol></div>':'';const scoreBlock=(isEdit&&typeof qsEntryScoreBanner==='function')?qsEntryScoreBanner(window.editCardData||{}):'';return backBar+scoreBlock+errorBlock+`<div class="entry-alert"><div class="entry-alert-title">⚠ 提示！</div><ol><li>表单界面标题中带红色 <span class="required">*</span> 的提示为必填 / 选项，黄色 <span class="conditional-required">*</span> 为条件触发必填；</li><li>"身份证号码 中"性别、出生年月" 必须任填 / 选其一，二者不能同时为空；</li><li>三个 Tab 标签（发病基本信息、肿瘤报告信息与随访报告信息）必须同时完成填写才允许提交。</li></ol></div><div class="panel entry-form-panel${isEdit?' ocr-entry-panel':''}"><div class="panel-body"><div class="entry-step-tabs" id="cardEntryTabs"><div class="step-tabs-inner"><button class="step-btn active" onclick="goEntryStep(0)"><span class="step-index">1</span><span>发病人口信息</span></button><button class="step-btn" onclick="goEntryStep(1)"><span class="step-index">2</span><span>肿瘤报告信息</span></button><button class="step-btn" onclick="goEntryStep(2)"><span class="step-index">3</span><span>随访报告信息</span></button></div></div>${renderEntryStepOne()}${renderEntryStepTwo()}${renderEntryStepThree()}${renderEntrySharedNote()}${(window.rlxButtonHtml?window.rlxButtonHtml(isEdit):'')}${isEdit?'<button type="button" class="btn btn-outline ocr-open-btn" onclick="openOcrDialog()" title="上传病案首页或检查报告图片"><span class="ocr-open-icon" aria-hidden="true">🖼</span><span class="ocr-open-label">补充图片素材</span></button>':''}<div class="form-actions"><button class="btn btn-ghost" id="entryPrevBtn" onclick="goEntryStep(entryStep - 1)">上一步</button><button class="btn btn-primary" id="entryNextBtn" onclick="nextEntryStep()">下一步</button><button class="btn btn-primary" id="entrySubmitBtn" style="display:none" onclick="submitEntryForm()">`+(isEdit?'保存修改':'提交')+`</button><button class="btn btn-ghost" onclick="`+(isEdit?'cancelCardEdit()':'resetEntryForm()')+`">`+(isEdit?'取消编辑':'重置')+`</button></div><div class="entry-note"><span class="required">*</span> 必填项。点击“下一步”会先校验当前步骤，通过后再进入下一模块。`+(isEdit?' <span style="margin-left:12px;color:var(--primary);font-weight:600">● 正在编辑：'+window.editCardId+'</span>':'')+`</div></div></div>`}
 function renderEntryStepOne(){return `<section class="entry-section active" id="entry-population" data-step="0"><div class="entry-section-title">发病人口信息</div><div class="form-grid"><div class="form-group"><label>姓名 ${requiredMark()}</label><input placeholder="请输入姓名" data-required="姓名"></div><div class="form-group"><label>身份证号 ${requiredMark()}</label><input placeholder="请输入身份证号" data-required="身份证号"></div><div class="form-group"><label>其他证件</label><select id="otherCertType" onchange="toggleOtherCertInput(this)"><option value="">请选择</option><option value="护照">护照</option><option value="军官证">军官证</option><option value="其他">其他</option></select></div><div class="form-group"><label>性别 ${requiredMark()}</label><select data-required="性别"><option>请选择</option><option>男</option><option>女</option><option>不详</option></select></div><div class="form-group"><label>出生日期 ${requiredMark()}</label><input type="date" data-required="出生日期"></div><div class="form-group"><label>联系电话 ${requiredMark()}</label><input placeholder="请输入联系电话" data-required="联系电话"></div><div class="form-group" id="otherCertInputGroup" style="display:none"><label>其他证件号码</label><input placeholder="请输入其他证件号码" id="otherCertNo"></div><div class="form-group"><label>联系人关系</label><select><option>选择联系人关系</option><option>配偶</option><option>子女</option><option>父母</option><option>其他</option></select></div><div class="form-group"><label>联系人</label><input placeholder="联系人"></div><div class="form-group"><label>联系人电话</label><input placeholder="联系人电话"></div><div class="form-group"><label>民族 ${requiredMark()}</label><select data-required="民族"><option>汉族</option><option>回族</option><option>其他</option></select></div><div class="form-group"><label>婚姻状况 ${requiredMark()}</label><select data-required="婚姻状况"><option>请选择</option><option>未婚</option><option>已婚</option><option>离异</option><option>丧偶</option></select></div><div class="form-group"><label>职业 ${requiredMark()}</label><select data-required="职业"><option>请选择</option><option>农民</option><option>工人</option><option>干部</option><option>退休</option><option>其他</option></select></div><div class="form-group full"><label>工作单位 ${requiredMark()}</label><input placeholder="请输入工作单位" data-required="工作单位"></div><div class="form-group full"><label>户籍地址 ${requiredMark()}</label><div class="cascader-row"><select data-required="户籍省"><option>省</option><option>江西省</option></select><select data-required="户籍市"><option>市</option><option>南昌市</option></select><select data-required="户籍区县"><option>区县</option><option>东湖区</option></select><select><option>乡镇</option><option>董家窑街道</option></select><select><option>村/社区</option><option>民巷社区</option></select></div></div><div class="form-group full"><label>户籍详细地址 ${requiredMark()}</label><input placeholder="请输入详细地址" data-required="户籍详细地址"></div><div class="form-group full"><label>常住地址</label><div class="cascader-row"><select><option>省</option><option>江西省</option></select><select><option>市</option><option>南昌市</option></select><select><option>区县</option><option>东湖区</option></select><select><option>乡镇</option><option>董家窑街道</option></select><select><option>村/社区</option><option>民巷社区</option></select></div></div><div class="form-group full"><label>常驻详细地址</label><input placeholder="请输入常驻详细地址" id="residenceDetail"></div></div></section>`}
 function renderEntryStepTwo(){return `<section class="entry-section" id="entry-tumor" data-step="1"><div class="entry-section-title">肿瘤报告信息</div><div class="form-grid"><div class="form-group"><label>发病部位 ${requiredMark()}</label><select data-required="发病部位"><option>请选择</option><option>肺</option><option>胃</option><option>肝</option><option>乳腺</option><option>结直肠</option></select></div><div class="form-group"><label>亚部位 ${requiredMark()}</label><select data-required="亚部位"><option>请选择</option><option>上叶</option><option>中叶</option><option>下叶</option><option>贲门</option></select></div><div class="form-group"><label>病理类型 ${requiredMark()}</label><select data-required="病理类型"><option>请选择</option><option>腺癌</option><option>鳞状细胞癌</option><option>小细胞癌</option><option>其他</option></select></div><div class="form-group"><label>肿瘤位置/侧位 ${requiredMark()}</label><select data-required="肿瘤位置/侧位"><option>请选择</option><option value="1">左</option><option value="2">右</option><option value="3">双侧</option><option value="9">不详</option></select></div><div class="form-group"><label>行为 ${requiredMark()}</label><select data-required="行为"><option>请选择</option><option>/0 良性</option><option>/1 未定</option><option>/2 原位</option><option>/3 恶性原发</option><option>/6 恶性转移</option><option>/9 恶性(原发/转移未定)</option></select></div><div class="form-group"><label>分级 ${requiredMark()}</label><select data-required="分级"><option>请选择</option><option>I级</option><option>II级</option><option>III级</option><option>不详</option></select></div><div class="form-group"><label>诊断依据 ${requiredMark()}</label><select data-required="诊断依据"><option>请选择</option><option>临床诊断</option><option>影像学诊断</option><option>病理学诊断</option></select></div><div class="form-group full"><label>TNM分期</label><div class="tnm-row"><select><option>选择TNM类型</option><option>cTNM</option><option>pTNM</option></select><select><option>选择N</option><option>N0</option><option>N1</option><option>N2</option></select><select><option>选择M</option><option>M0</option><option>M1</option></select></div></div><div class="form-group"><label>确诊日期 ${requiredMark()}</label><input type="date" data-required="确诊日期"></div><div class="form-group"><label>ICD10 ${requiredMark()}</label><input placeholder="ICD10（系统带出，不可修改）" data-required="ICD10" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed"></div><div class="form-group"><label>肿瘤解剖学部位代码 (ICD-O-3) ${requiredMark()}</label><input id="entry-icdo3-topo" placeholder="如 C34.9" data-required="肿瘤解剖学部位代码" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed"></div><div class="form-group"><label>肿瘤形态学代码 (ICD-O-3) ${requiredMark()}</label><input id="entry-icdo3-morph" placeholder="如 8140/3" data-required="肿瘤形态学代码" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed"></div><div class="form-group" id="entry-diag-unit-group"><label>诊断单位 <span class="conditional-required">*</span></label><select id="entry-diag-unit" onchange="entryDiagUnitChange(this)"><option value="">请选择（本省）</option><option>江西省肿瘤医院</option><option>南昌大学第一附属医院</option><option>南昌大学第二附属医院</option><option>江西省人民医院</option><option>南昌市中心医院</option><option>赣州市肿瘤医院</option><option value="__outer__">外省 / 其他（自定义填写）</option></select><input id="entry-diag-unit-custom" placeholder="请输入外省诊断单位名称" style="display:none;margin-top:6px"></div><div class="form-group"><label>诊断单位区划</label><input placeholder="如：江西省/南昌市/东湖区"></div><div class="form-group full"><label>治疗信息</label><div class="ms-dropdown" id="treatment-ms"><div class="ms-display" onclick="toggleMsDropdown('treatment-ms')">请选择治疗方式<span class="ms-arrow">▾</span></div><div class="ms-options" style="display:none"><label class="ms-option"><input type="checkbox" value="手术治疗" onchange="updateMsDisplay('treatment-ms')">手术治疗</label><label class="ms-option"><input type="checkbox" value="放射治疗" onchange="updateMsDisplay('treatment-ms')">放射治疗</label><label class="ms-option"><input type="checkbox" value="化学治疗" onchange="updateMsDisplay('treatment-ms')">化学治疗</label><label class="ms-option"><input type="checkbox" value="靶向治疗" onchange="updateMsDisplay('treatment-ms')">靶向治疗</label><label class="ms-option"><input type="checkbox" value="免疫治疗" onchange="updateMsDisplay('treatment-ms')">免疫治疗</label></div></div></div><div class="form-group full"><label>诊断结果 ${requiredMark()}</label><input placeholder="诊断结果" data-required="诊断结果"></div><div class="form-group full"><label>详细诊断结果</label><textarea placeholder="详细诊断结果"></textarea></div><div class="form-group"><label>门诊号</label><input placeholder="门诊号"></div><div class="form-group"><label>住院号</label><input placeholder="住院号"></div><div class="form-group"><label>报告日期 ${requiredMark()} <span style="font-weight:400;color:#94a3b8">（当前上报日期，自动填充，不可修改）</span></label><input type="date" id="entry-report-date" data-required="报告日期" readonly style="background:#f1f5f9;color:#475569;cursor:not-allowed"></div><div class="form-group"><label>报告医师</label><input placeholder="报告医师"></div><div class="form-group"><label>手动ICD10</label><input id="entry-manual-icd10" placeholder="请自行填写 ICD10（自动带出上方编码）" oninput="applyManualIcd10(this)"></div></div></section>`}
 /* 备注或专家干预记录：三个板块共用同一个输入组件（单一实例，切换 Tab 不丢失内容）。
@@ -3871,12 +3919,12 @@ return '<div class="page-toolbar"><div class="toolbar-actions"><button class="bt
 function followupBatchUpdateCount(){const c=document.querySelectorAll('.batch-followup-check:checked').length;const el=document.getElementById('batchCount');if(el)el.textContent=c}
 function followupBatchExecute(){const c=document.querySelectorAll('.batch-followup-check:checked').length;if(c===0){toast('请至少选择一条记录','error');return}showConfirm('批量随访确认','确定要对选中的 '+c+' 条记录执行批量随访吗？',()=>{toast('批量随访已执行，共生成 '+c+' 条随访记录')})}
 
-function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-reg-qc-log'){if(typeof window.renderRegQcLogPage==='function'){window.renderRegQcLogPage();return}html=''}else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qccPageIds&&window.qccPageIds.indexOf(id)>=0)html=window.renderQCCPage(id);else if(typeof id==='string'&&window.qccPagePrefixes&&window.qccPagePrefixes.some(function(p){return id.indexOf(p)===0}))html=window.renderQCCPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-dashboard'||id==='sp-overview'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-overview'?'overview':id==='sp-config'?'config':id==='sp-dashboard'?'dashboard':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
+function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-reg-qc-log'){if(typeof window.renderRegQcLogPage==='function'){window.renderRegQcLogPage();return}html=''}else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(typeof id==='string'&&id.indexOf('xc-')===0)html=(typeof window.renderScreeningPage==='function'?window.renderScreeningPage(id):renderGeneric('筛查中心'));else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qccPageIds&&window.qccPageIds.indexOf(id)>=0)html=window.renderQCCPage(id);else if(typeof id==='string'&&window.qccPagePrefixes&&window.qccPagePrefixes.some(function(p){return id.indexOf(p)===0}))html=window.renderQCCPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-dashboard'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-config'?'config':id==='sp-dashboard'?'dashboard':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
 function updateTime(){document.getElementById('currentTime').textContent=new Date().toLocaleString('zh-CN')}
 function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('qcc-event|')===0||_h.indexOf('qcc-kb|')===0||_h.indexOf('qcc-version|')===0||_h.indexOf('qcc-')===0||_h.indexOf('cq-case|')===0||_h.indexOf('pq-case|')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('rcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('tq-case|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-issues'||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
 setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initApp);
 </script>
-<script src="quality-score.js?v=20261201a"></script>
+<script src="quality-score.js?v=20261210a"></script>
 <script src="modules.js"></script>
 <script src="survey.js"></script>
 <script src="content-display.js?v=20261111a"></script>
@@ -4303,16 +4351,23 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
 </script>
   <script src="portrait-transfers.js?v=20261030"></script>
   <script src="portrait-cost.js?v=20261206"></script>
-  <script src="qc-center-shell.js?v=20261202a"></script>
-  <script src="qc-center-events.js?v=20261202a"></script>
-  <script src="qc-center-knowledge.js?v=20261202a"></script>
-  <script src="qc-center-versions.js?v=20261202a"></script>
-  <script src="qc-center-perf.js?v=20261202a"></script>
-  <script src="qc-center-terminal.js?v=20261202a"></script>
-  <script src="qc-center-retro.js?v=20261202a"></script>
-  <script src="qc-center-archive.js?v=20261202a"></script>
+  <script src="qc-center-shell.js?v=20261207b"></script>
+  <script src="qc-center-events.js?v=20261207b"></script>
+  <script src="qc-center-knowledge.js?v=20261207b"></script>
+  <script src="qc-center-versions.js?v=20261207b"></script>
+  <script src="qc-center-perf.js?v=20261207b"></script>
+  <script src="qc-center-terminal.js?v=20261207d"></script>
+  <script src="qc-center-retro.js?v=20261207d"></script>
+  <script src="qc-center-archive.js?v=20261207d"></script>
+  <!-- 筛查中心（2026-12-07）：数据层必须先于四个页面模块加载；页面挂 QCC 路由，依赖 qc-center-shell.js -->
+  <script src="xc-data.js?v=20261207a"></script>
+  <script src="xc-routes.js?v=20261207a"></script>
+  <script src="xc-page-archive.js?v=20261207a"></script>
+  <script src="xc-workbench.js?v=20261207a"></script>
+  <script src="xc-referral.js?v=20261207a"></script>
+  <script src="xc-stats-config.js?v=20261207a"></script>
   <script src="specialty-portrait.js?v=20261206"></script>
-  <script src="specialty-overview.js?v=20261206"></script>
+  <script src="specialty-overview.js?v=20261207"></script>
   <script src="monitor-module.js?v=20260829b"></script>
 <script src="monitor2-module.js?v=20261022"></script>
 <script src="warning-module.js?v=20261024b"></script>
@@ -4329,22 +4384,19 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="kb-detail.js?v=20261024p"></script>
   <script src="kb-sheet.js?v=20261021e6"></script>
   <script src="kb-bulk.js?v=20261024c"></script>
-  <script src="qc-data.js?v=20261021a"></script>
-  <script src="qc-ui.js?v=20261028a"></script>
+  <script src="qc-data.js?v=20261208g"></script>
+  <script src="qc-ui.js?v=20261208b"></script>
   <script src="qc-l1.js?v=20261021a"></script>
   <script src="qc-l2.js?v=20260928qc"></script>
   <script src="qc-l3.js?v=20260928qc"></script>
   <script src="qc-l4.js?v=20260928qc"></script>
   <script src="qc-l5.js?v=20260928qc"></script>
-  <script src="qc-performance.js?v=20261028a"></script>
-  <!-- MDT 多学科诊疗质控（2026-11-26 合并版）：唯一菜单入口「MDT指标统计」，
-       页内三页签——指标统计（本文件，数据层 qc-mdt-data.js）/ 待办处理 / 质控报表
-       （window.MDTC，数据/规则在 qc-mdt-workflow.js，渲染层 mdt-qc.js 在文件尾部加载）。 -->
-  <script src="qc-mdt-data.js?v=20261026b"></script>
-  <script src="qc-mdt.js?v=20261126a"></script>
-  <!-- MDT申请/结论事务质控：唯一workflow数据层（localStorage），渲染层见文件尾部 mdt-qc.js。
-       2026-11-26 起不再依赖服务端（原 mdt-api.js / /api/mdt/* 已下线）。 -->
-  <script src="qc-mdt-workflow.js?v=20261113c"></script>
+  <script src="qc-performance.js?v=20261208am"></script>
+  <!-- MDT 多学科诊疗质控（2026-12-08 功能点融合）：唯一菜单入口「MDT指标统计」，
+       单页三段——① 指标统计 / ② 质控待办 / ③ 质控报表，全部读同一批病例（qc-mdt-data.js）；
+       质控处置（审核意见 / 指派责任人 / 提交整改 / 复核）在病例详情页内完成并留痕。 -->
+  <script src="qc-mdt-data.js?v=20261208k"></script>
+  <script src="qc-mdt.js?v=20261208q"></script>
   <script src="qc-issues.js?v=20261026a"></script>
   <script src="quality-control.js?v=20261012a"></script>
   <script src="data-sharing-module.js?v=20261111f"></script>
@@ -4359,8 +4411,8 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
        与报告卡管理联动，脚本与联动层统一放在 body 末尾（见文件尾部）。 -->
   <!-- 专病病程质控：单页 3 页签 + 隐藏详情页（dcq-workbench / dcq-case|<id>）。
        数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 病程模块时只替换 course-qc-data.js。 -->
-  <script src="course-qc-data.js?v=20261112a"></script>
-  <script src="course-qc.js?v=20261112a"></script>
+  <script src="course-qc-data.js?v=20261210b"></script>
+  <script src="course-qc.js?v=20261210b"></script>
   <!-- 人群纳管与分组质控：单页 3 页签 + 隐藏详情页（pg-workbench / pg-case|<kind>|<id>）。
        数据层独立于 qc-data.js 主脊，接真实筛查/主数据系统时只替换 population-group-qc-data.js。 -->
   <script src="population-group-qc-data.js?v=20261113a"></script>
@@ -4442,7 +4494,8 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
       'qc-pf-detail': '被质控数据明细', 'qc-pf-case': '病例质控详情',
       'qc-rules': '质控规则配置', 'qc-issues': '整改问题',
       'qc-mdt': 'MDT指标统计',
-      'qc-mdt-detail': '被质控数据', 'qc-mdt-case': '病例详情'
+      'qc-mdt-detail': '被质控数据', 'qc-mdt-case': '病例详情',
+      'qc-mdt-whitelist': '科室白名单配置'
     };
     /* 隐藏页（不占菜单）的面包屑：被质控数据明细 / 病例质控详情挂在来源指标页下。
        navigateTo 与 renderPage 都会独立调用 updateBreadcrumb，因此包在这里最稳。 */
@@ -4476,8 +4529,8 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
           var c = window.qcPerformance.crumb(id);
           if (c) id = c.menuId;
         }
-        /* MDT 隐藏页（qc-mdt-detail / qc-mdt-case）同理高亮到总览 */
-        if ((id === 'qc-mdt-detail' || id === 'qc-mdt-case') && window.qcMdtPage && window.qcMdtPage.crumb) {
+        /* MDT 隐藏页（qc-mdt-detail / qc-mdt-case / qc-mdt-whitelist）同理高亮到总览 */
+        if ((id === 'qc-mdt-detail' || id === 'qc-mdt-case' || id === 'qc-mdt-whitelist') && window.qcMdtPage && window.qcMdtPage.crumb) {
           var m = window.qcMdtPage.crumb(id);
           if (m) id = m.menuId;
         }
@@ -4515,6 +4568,9 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
     /* 顶层 renderPage 拦截：质控三入口 + 规则分组 id 走质控渲染，其余交回 shell。 */
     window.renderPage = (function (orig) {
       return function (id) {
+        /* 旧 MDT 工作台的病例详情深链（mdt-qc-case|<kind>|<id>）已随工作台下线：
+           那套记录不存在了，落到 MDT 主页面而不是让 shell 渲染成无关页面。 */
+        if (typeof id === 'string' && id.indexOf('mdt-qc-case|') === 0) id = 'qc-mdt';
         var isQc = id === 'qc-performance' || id === 'qc-rules' || id === 'qc-issues'
           || PF_IDS.indexOf(id) >= 0
           || (window.qcPageIds && window.qcPageIds.indexOf(id) >= 0)
@@ -4591,12 +4647,17 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="wv2-model-data.js?v=20261113a"></script>
   <script src="wv2-model.js?v=20261113a"></script>
   <script src="ocr-assist.js?v=20261106h"></script>
+  <!-- 病案首页导入（HIS 临时表）列表的「导出」悬浮下拉：源文件 / 脱敏文件 / JSON / 配置清单 -->
+  <script src="list-export.js?v=20261210a"></script>
+  <!-- 报告卡录入/编辑页「关联报告」侧拉抽屉：病理 / 检验 / 影像报告编号绑定、格式校验、缺失预警、一致性核对 -->
+  <script src="report-linkage.js?v=20261210d"></script>
 <script src="integration-management.js"></script>
-  <!-- 报告卡病理质控联动层：列表「病理质控」列 / 详情「病理质控结果」section / 问题回写。
-       必须放在所有 cardCells / cardListDetail / renderPage 包装之后（最外层）。 -->
+  <!-- 报告卡病理质控联动层：列表「病理质控」列 / 问题回写。
+       详情页「病理质控结果」导航项与区块已于 2026-12-10 按需求下线。
+       必须放在所有 cardCells / renderPage 包装之后（最外层）。 -->
   <script src="pathology-qc-data.js?v=20261113b"></script>
   <script src="pathology-qc.js?v=20261113b"></script>
-  <script src="card-pathology-qc-link.js?v=20261113b"></script>
+  <script src="card-pathology-qc-link.js?v=20261210a"></script>
   <!-- 远程会诊质控：从「发起远程会诊」开始，主视图=会诊台账（照登记系统的台账页：
        会诊名称 / 患者姓名 / 会诊时间筛选 + 新建 + 分页），第二页签=质控待处置队列，
        第三页签=统计与报表；详情=会诊质控处置单 rcq-case|<会诊ID>（申请 / 专家反馈 / 归档三段）。
@@ -4607,17 +4668,16 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 全域数据质控与绩效监测：单页 3 页签（质控指标定义库 / 机构质控绩效快照 /
        质控预警与报告生成），对照 3 张信息表 / 24 个功能点小实现（qc-monitor.js）。 -->
   <script src="qc-monitor.js?v=20261127d"></script>
-  <!-- TNM分期质控：单页 3 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
-       数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。 -->
-  <script src="tnm-qc-data.js?v=20261113a"></script>
-  <script src="tnm-qc.js?v=20261113b"></script>
-  <!-- MDT质控（2026-11-26 架构重构）：纯前端工作台，直连 qc-mdt-workflow.js，
-       详情页 mdt-qc-case|<kind>|<id> 走 hash 深链；与 tq-/rcq- 同构，无服务端依赖。
-       必须放在 tq/rcq 之后加载，作为最外层 renderPage 包装接住自己的路由。 -->
-  <!-- MDT质控工作台（2026-11-26 并入「MDT指标统计」页签）：纯前端模块，直连
-       qc-mdt-workflow.js，病例详情 mdt-qc-case|<kind>|<id> 走 hash 深链；与 tq-/rcq- 同构。
-       必须放在 qc-mdt.js 之后加载（宿主页 render 引用 window.MDTC）。 -->
-  <script src="mdt-qc.js?v=20261126d"></script>
+  <!-- TNM分期质控：单页 2 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
+       数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。
+       2026-12-08 佐证材料（DB-AZSC-0043）取消独立页签，只在病例详情维护。 -->
+  <script src="tnm-qc-data.js?v=20261208c"></script>
+  <script src="tnm-qc.js?v=20261208c"></script>
+  <!-- MDT 旧的独立工作台（qc-mdt-workflow.js + mdt-qc.js）已于 2026-12-08 下线：
+       它是另一套 localStorage 演示数据，与指标统计的病例池毫无关系，并入只会造成
+       「同一页面两套互不相干的记录」。8 个功能点已改为融进病例详情页
+       （见 qc-mdt-data.js 的 reviewOf/submitOpinion/assignOwner/submitRectification/reviewCase）。
+       旧脚本文件保留在仓库里供回溯，页面不再加载。 -->
   <script src="capability-warning-data.js?v=20261118c-profile"></script>
   <script src="capability-warning.js?v=20261118b"></script>
   <!-- 权限扩展：权限变更记录 + 权限扩展配置两个页面（配置驱动 CRUD）。
@@ -4633,7 +4693,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 死亡监测工作台（肿瘤死亡监测）：与上一条同架构，iframe 载入
        death-monitor/dist/index.html。同样置于最后加载以接住整条 renderPage 包装链；
        与发病版页面 id / holder / 存储键互不冲突，两者可并存。 -->
-  <script src="death-monitor.js?v=20261118i"></script>
+  <script src="death-monitor.js?v=20261208dmquota"></script>
   <!-- 发病登记审核流程：React + antd + echarts 工程，通过 iframe 载入
        audit-workflow/dist/index.html。4 个页面（工作台/追溯台/效能分析/配置中心）
        共用同一 iframe 与 store，切换不重建文档以保留上下文。
@@ -4678,13 +4738,23 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
          · 晚于 specialty-portrait.js，才能拿到 SP_QC_API；
          · 晚于 qc-center-events.js，才能包装 QCC.renderPage / submitCorrection / transition。
        数据源只有专科画像，不读登记质控 / 死亡一致性 / 多源对账。 -->
-  <script src="qc-center-sources.js?v=20261202a"></script>
-  <!-- 统一待办中心（2026-12-02）：把偏差事件 / 画像核验 / 多轮质控 / 预警归一到
-       同一个「我的待办」。必须晚于 qc-center-events.js——它在本模块里重新注册
-       同名 qcc-todo 路由以覆盖原来的「只看偏差事件」视图。 -->
-  <script src="qc-center-todo.js?v=20261202a"></script>
+  <script src="qc-center-sources.js?v=20261207a"></script>
+  <script src="qc-center-todo.js?v=20261207d"></script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

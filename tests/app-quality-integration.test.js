@@ -45,6 +45,7 @@ Object.assign(sandbox, sandbox.window);
 const helpers = `
 function validationBadge(v){return '<span class="badge">'+v+'</span>'}
 function duplicateBadge(v){return '<span class="badge">'+v+'</span>'}
+function hisSubmitBadge(r){return '<span class="badge">'+((r&&r.submitState)||'未提交')+'</span>'}
 function requiredMark(){return '<span class="required">*</span>'}
 function renderEntryStepOne(){return '<section>step1</section>'}
 function renderEntryStepTwo(){return '<section>step2</section>'}

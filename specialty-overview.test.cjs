@@ -16,7 +16,7 @@ const toasts=[];
 window.scrollTo=()=>{};
 window.setActiveMenu=()=>{};
 window.updateBreadcrumb=()=>{};
-window.navigateTo=id=>{document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait({dashboard:'dashboard',overview:'overview',config:'config'}[id]||'workbench')};
+window.navigateTo=id=>{document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait({dashboard:'dashboard',config:'config'}[id]||'workbench')};
 const context=vm.createContext({window,document,Date:FixedDate,console,setTimeout,clearTimeout,toast(message,type){toasts.push({message,type})}});
 function load(name){vm.runInContext(fs.readFileSync(path.join(__dirname,name),'utf8'),context,{filename:name})}
 ['portrait-transfers.js','portrait-cost.js','specialty-portrait.js'].forEach(load);
@@ -69,6 +69,14 @@ function barRows(node){
     rest:!!r.querySelector('.sov-rest')||r.className.includes('sov-rest')
   }));
 }
+/* 紧凑金额列表的行（无条形轨道）：label / 数值 / 占比 */
+function plainRows(node){
+  return all(node,'.sov-plain-row').map(r=>({
+    label:text(r.querySelector('.sov-label')),
+    value:text(r.querySelector('.sov-val')),
+    share:text(r.querySelector('.sov-pct'))
+  }));
+}
 /* 构成条图例：label / 数值 / 占比 */
 function legendRows(node){
   return all(node,'.sov-share-legend li').map(li=>({
@@ -82,7 +90,7 @@ function kpiShare(node){const s=node.querySelector('.sov-share');return s?legend
 
 check('app.html：菜单首位、路由分支、样式与脚本的引入顺序',()=>{
   const html=fs.readFileSync(path.join(__dirname,'app.html'),'utf8');
-  const at=html.indexOf("children:[{id:'sp-dashboard',label:'画像总览'},{id:'sp-patients',label:'患者专科画像'},{id:'sp-overview',label:'画像指标汇总'},{id:'sp-config',label:'画像配置'}");
+  const at=html.indexOf("children:[{id:'sp-dashboard',label:'画像总览'},{id:'sp-patients',label:'患者专科画像'},{id:'sp-config',label:'画像配置'}");
   assert.ok(at>0&&html.indexOf("id:'specialty-portrait',label:'专科画像'")<at,'「画像总览」应是专科画像的第一个二级菜单');
   assert.ok(html.includes("id==='sp-dashboard'||")&&html.includes("id==='sp-dashboard'?'dashboard'"),'renderPage 应把 sp-dashboard 路由到 dashboard');
   const portrait=html.indexOf('<script src="specialty-portrait.js'),overview=html.indexOf('<script src="specialty-overview.js'),body=html.lastIndexOf('</body>');
@@ -133,7 +141,13 @@ check('页面只有汇总数：不出现任何瘤例编号、姓名、证件号�
   }
   all(root,'.sov a,.sov button,.sov input,.sov select,.sov textarea').forEach(el=>assert.ok(el.closest('.sov-filter')||el.closest('.sov-empty'),'不应有可操作元素 '+el.outerHTML.slice(0,60)));
   all(root,'.sov [onclick]').forEach(el=>assert.ok(el.closest('.sov-filter')||el.closest('.sov-empty'),'不应有内联事件'));
-  assert.equal(all(root,'.sov dialog,.sov table,.sov svg,.sov canvas').length,0);
+  /* SVG 只允许卡头图标（aria-hidden、无交互）；不允许图表类 svg / canvas / table */
+  assert.equal(all(root,'.sov dialog,.sov table,.sov canvas').length,0);
+  all(root,'.sov svg').forEach(el=>{
+    assert.ok(el.closest('.sov-sec-head'),'SVG 只能是卡头图标');
+    assert.equal(attr(el,'aria-hidden'),'true','卡头图标应 aria-hidden');
+    assert.ok(!el.querySelector('text'),'图标不应含文字');
+  });
 });
 
 check('输出干净：不含 NaN、undefined、null、Infinity',()=>{
@@ -165,7 +179,9 @@ check('页头规模与登记指标一致',()=>{
   assert.equal(m.cityCount,cities.size);assert.equal(m.cityCount,11);
   const complete=kpi(head,'关键字段完整患者比例');
   assert.equal(kpiValue(complete),agg.metrics.complete.value.toFixed(1)+'%');
-  assert.equal(kpiSub(complete),agg.metrics.complete.numerator+' / '+agg.metrics.complete.denominator+' 人');
+  /* 页头不放次行：分母写进悬停提示，避免标题行挤成一片 */
+  assert.equal(kpiSub(complete),'');
+  assert.ok(attr(complete,'title').includes(agg.metrics.complete.definition),'分母口径放在悬停提示里');
 });
 
 /* ---- 医保费用 ---- */
@@ -193,13 +209,19 @@ check('医保费用：支付构成与省内外构成挂在指标块内，金额�
 });
 
 check('医保费用：费用类别构成按金额降序，占比以医疗总费用为分母',()=>{
-  const sec=section(root,'医保费用'),a=m.cost.stats,rows=barRows(block(sec,'费用类别构成'));
+  const sec=section(root,'医保费用'),a=m.cost.stats,rows=plainRows(block(sec,'费用类别构成'));
   const cats=Object.keys(a.items).sort((x,y)=>a.items[y]-a.items[x]);
-  same(rows.map(r=>r.label),cats);
-  rows.forEach((r,i)=>{
-    assert.equal(amount(r.value),a.items[cats[i]]/100,'金额 '+cats[i]);
-    assert.equal(r.share,pctText(a.items[cats[i]],a.total),'占比 '+cats[i]);
+  assert.equal(rows.length,cats.length);
+  same(rows.map(r=>r.label).sort(),cats.slice().sort());
+  rows.forEach(r=>{
+    const cat=cats.find(c=>c===r.label);
+    assert.equal(amount(r.value),a.items[cat]/100,'金额 '+cat);
+    assert.equal(r.share,pctText(a.items[cat],a.total),'占比 '+cat);
   });
+  /* 两列排布，每列各 3 行 */
+  const cols=all(block(sec,'费用类别构成'),'.sov-plain');
+  assert.equal(cols.length,2);
+  same(cols.map(c=>all(c,'.sov-plain-row').length),[3,3]);
 });
 
 /* ---- 转出治疗 ---- */
@@ -209,7 +231,7 @@ check('转出治疗：三项登记指标与 spAgg 一致，且 转出 = 跨市 +
     const node=kpi(sec,name),metric=mt[id];
     assert.equal(text(node.querySelector('.sov-kpi-k')),metric.name,'指标名用登记原名');
     assert.equal(kpiValue(node),metric.value.toFixed(1)+'%');
-    assert.equal(kpiSub(node),pctText(metric.numerator,metric.denominator)+'（'+metric.numerator+' / '+metric.denominator+' 人）');
+    assert.equal(kpiSub(node),metric.numerator+' / '+metric.denominator+' 人');
   }
   assert.equal(mt.treatOut.numerator,mt.treatCrossCity.numerator+mt.treatCrossProvince.numerator,'转出 = 跨市 + 跨省');
 });
@@ -295,11 +317,8 @@ check('患者基础：固定枚举全部列出（含 0），未记录行不给�
   assert.equal(rows[0].value,'0例','0–39 岁为 0 也列出');
   const rest=rows.slice(bands.length);
   assert.equal(rest.length,1);assert.equal(rest[0].label,'未记录');assert.equal(rest[0].share,'—');
-  /* 户籍地市：开放类别最多 4 行 + 「其余 N 市」 */
-  const city=barRows(block(sec,'户籍地市'));
-  assert.equal(city.reduce((t,r)=>t+amount(r.value),0),m.agg.total);
-  assert.ok(city.length<=5);
-  assert.equal(city[city.length-1].label,'其余 7 市');
+  /* 户籍地市已从患者基础移除（拥挤度优化）：地市来源在「转出患者户籍地」承载 */
+  assert.equal(all(sec,'.sov-block').filter(b=>text(b.querySelector('.sov-k')).startsWith('户籍地市')).length,0,'患者基础不应再出现户籍地市');
 });
 
 check('肿瘤特征：三项登记指标与分期、原发部位列表一致',()=>{
@@ -424,16 +443,13 @@ check('非法区间不生效：给出提示、范围保持不变、控件弹回�
   reset();
 });
 
-check('筛选互不影响：总览页的范围不改变「画像指标汇总」页的范围，反之亦然',()=>{
+check('画像总览的范围只属于本页：切地市后取数只按本页范围，不改动画像模块的全局范围',()=>{
   reset();
-  const summaryBefore=JSON.stringify(api().scope());
+  const scopeBefore=JSON.stringify(api().scope());
   window._sovField('city','赣州市');mount();
-  assert.equal(JSON.stringify(api().scope()),summaryBefore,'总览筛选不应改动汇总页范围');
+  assert.equal(page().scope().city,'赣州市');
+  assert.equal(JSON.stringify(api().scope()),scopeBefore,'总览筛选不应改动画像模块的全局范围');
   reset();
-  window._spScopeField('city','九江市');
-  mount();
-  assert.notEqual(page().scope().city,'九江市','汇总页筛选不应改动总览范围');
-  window._spScopeReset();reset();
 });
 
 check('截止日不依赖当前页面：不经页面直接取数与进入总览页后取数一致',()=>{
@@ -446,7 +462,7 @@ check('截止日不依赖当前页面：不经页面直接取数与进入总览�
   reset();
 });
 
-check('取数异常后范围不变：取数中途抛异常，「画像指标汇总」页的范围与截止日保持原值',()=>{
+check('取数异常后范围不变：取数中途抛异常，「画像总览」页的范围与截止日保持原值',()=>{
   const before=JSON.stringify(api().scope());
   const original=window.SPCost.populationModel;
   window.SPCost.populationModel=function(){throw new Error('取数失败')};
@@ -561,16 +577,14 @@ check('同一患者既有跨市记录又有跨省记录：只计入跨省，不�
   }finally{target.treatments[0].hospital=original}
 });
 
-check('既有页面不受影响：患者画像、指标汇总、配置页照常渲染，不含总览的样式类',()=>{
-  for(const sub of ['workbench','overview','config']){
+check('既有页面不受影响：患者画像、配置页照常渲染，不含总览的样式类',()=>{
+  for(const sub of ['workbench','config']){
     const html=window.renderSpecialtyPortrait(sub);
     assert.ok(html.length>500,sub+' 应有内容');
     assert.ok(!html.includes('sov-page')&&!html.includes('sov-sec')&&!html.includes('sov-kpi'),sub+' 不应带总览的样式类');
   }
-  /* 登记指标从 30 项增加到 33 项，三项转出指标在汇总页可见 */
+  /* 登记指标从 30 项增加到 33 项 */
   assert.equal(Object.keys(agg.metrics).length,33);
-  const overview=window.renderSpecialtyPortrait('overview');
-  assert.ok(overview.includes('画像指标总览'));
 });
 
 console.log('\n'+checks+' overview checks passed (no browser launched).');

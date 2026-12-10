@@ -335,6 +335,13 @@ function apiPost(path,body){
     .then(function(r){ return r.json().then(function(j){ if(!r.ok||j.ok===false) throw new Error(j.message||('接口 '+path+' 失败')); return j; }); });
 }
 /* 拉取全量状态；完成后触发当前视图重绘 */
+function seedLocal(){
+  /* 离线演示种子：与 loadState 的 catch 回退同口径，测试与无服务端场景共用 */
+  DB.cases=seedCases(); DB.reports=seedReports(); DB.results=seedResults();
+  DB.storages=(typeof seedStorage==='function')?seedStorage():[];
+  DB.loaded=true; DB.error=''; DB.offline=true;
+  return DB;
+}
 function loadState(cb){
   return apiGet('/state').then(function(s){
     DB.cases=s.cases||[]; DB.reports=s.reports||[]; DB.results=s.results||[];
@@ -344,6 +351,11 @@ function loadState(cb){
     if(cb) cb();
     return DB;
   }).catch(function(e){
+    /* 无服务端（离线演示/未启动 _srv.js）时回退本地演示数据，保证页面可用的闭环；
+       有服务端时仍以服务端为准，这里只做兜底 */
+    if(!DB.cases.length){
+      try{ seedLocal(); if(cb) cb(); return DB; }catch(err){}
+    }
     DB.loaded=true; DB.error=e.message||'加载失败';
     if(cb) cb();
     throw e;
@@ -620,7 +632,8 @@ function tabs(){
 }
 /* 页头：与确诊病例质控 / 专病病程质控一致，走 qcUI.head 规范（纯文字标题 + 页签副标题 + 右侧按钮） */
 function head(sub){
-  var acts='<button class="btn btn-ghost btn-sm" onclick="mrqcFpList()">功能点覆盖对照</button>'+
+  var acts='<button class="btn btn-primary btn-sm" onclick="mrqcLoadHIS()">从 HIS/EMR 加载</button>'+
+    '<button class="btn btn-ghost btn-sm" onclick="mrqcFpList()">功能点覆盖对照</button>'+
     '<button class="btn btn-ghost btn-sm" onclick="mrqcReload()">刷新数据</button>';
   if(window.qcUI&&window.qcUI.head) return window.qcUI.head('肿瘤病案首页质控',sub,'',false,acts);
   return '<div class="qc-head"><div><div class="t">肿瘤病案首页质控</div>'+(sub?'<div class="s">'+esc(sub)+'</div>':'')+'</div><div class="acts">'+acts+'</div></div>';
@@ -763,6 +776,12 @@ window.mrqcGotoFollowup=function(ipNo){
 window.mrqcCaseRisk=function(cid){
   var c=cases.find(cid); if(!c) return;
   var next=!c.highRisk;
+  /* 离线演示态：直接改本地对象，保证「标记/解除高风险」在无服务端时也闭环 */
+  if(DB.offline){
+    c.highRisk=next;
+    toast(next?('已将 '+c.ipNo+'（'+c.name+'）标记为高风险病例'):('已解除 '+c.ipNo+' 的高风险标记'),next?'warn':'success');
+    refresh(); return;
+  }
   apiPost('/case-update',{cid:cid,patch:{highRisk:next}}).then(function(){
     toast(next?('已将 '+c.ipNo+'（'+c.name+'）标记为高风险病例'):('已解除 '+c.ipNo+' 的高风险标记'),next?'warn':'success');
     loadState(function(){ refresh(); });
@@ -812,8 +831,7 @@ window.mrqcVitEdit=function(cid){
 };
 window.mrqcVitSave=function(cid){
   var c=cases.find(cid); if(!c) return;
-  var vit=fv('mrqcVitVal'),note=fv('mrqcVitNote');
-  apiPost('/case-update',{cid:cid,patch:{vitStatus:vit,opinion:note}}).then(function(){
+  var vit=fv('mrqcVitVal'),note=fv('mrqcVitNote'); if(DB.offline){ c.vitStatus=vit; if(note)c.opinion=note; var msA=document.querySelectorAll('.news-confirm-modal'); if(msA.length) msA[msA.length-1].remove(); toast('随访标识已更新：'+vit,'success'); refresh(); return; } apiPost('/case-update',{cid:cid,patch:{vitStatus:vit,opinion:note}}).then(function(){
     var ms=document.querySelectorAll('.news-confirm-modal'); if(ms.length) ms[ms.length-1].remove();
     toast('已保存随访标识：'+vit,'success');
     loadState(function(){ refresh(); });
@@ -824,8 +842,7 @@ window.mrqcVitSave=function(cid){
 window.mrqcIcdFixCell=function(cid,field,val){
   var c=cases.find(cid); if(!c||!val) return;
   if(field!=='icd10'&&field!=='icdo3') return;
-  var patch={}; patch[field]=val;
-  apiPost('/case-update',{cid:cid,patch:patch}).then(function(){
+  var patch={}; patch[field]=val; if(DB.offline){ c[field]=val; toast('已采纳建议值：'+val,'success'); refresh(); return; } apiPost('/case-update',{cid:cid,patch:patch}).then(function(){
     toast('已采纳建议值：'+val,'success');
     loadState(function(){ refresh(); });
   }).catch(function(e){ toast('采纳失败：'+e.message,'error'); });
@@ -901,6 +918,14 @@ window.mrqcRpNewSave=function(ipNo){
   if(exists){ toast('该编号已存在，无需重复新增','warn'); return; }
   var items=rpItems(r).map(function(x){ return {k:x.k,no:x.no,date:x.date||''}; });
   items.push({k:k,no:no,date:date});
+  /* 离线演示：直接写本地索引，保证 3-1 补录在无服务端时闭环 */
+  if(DB.offline){
+    var rp=reports.find(ipNo); if(!rp) return;
+    rp.items=items;
+    var ms0=document.querySelectorAll('.news-confirm-modal'); if(ms0.length) ms0[ms0.length-1].remove();
+    toast(bad?('已保存，其中 '+bad+' 份格式异常'):('已保存 '+items.length+' 份报告编号'),bad?'warn':'success');
+    refresh(); return;
+  }
   apiPost('/report',{ipNo:ipNo,items:items}).then(function(){
     var ms=document.querySelectorAll('.news-confirm-modal'); if(ms.length) ms[ms.length-1].remove();
     toast(RP_FMT[k].re.test(no)?'已新增关联':('已新增，但编号不符合 '+RP_FMT[k].ex+' 规范'),RP_FMT[k].re.test(no)?'success':'warn');
@@ -935,6 +960,14 @@ window.mrqcRpOneSave=function(ipNo,k,oldNo,isEdit){
     items.push({k:x.k,no:x.no,date:x.date||''});
   });
   if(!replaced) items.push({k:k,no:no,date:date});
+  /* 离线演示：直接写本地索引，保证 3-1 补录在无服务端时闭环 */
+  if(DB.offline){
+    var rp=reports.find(ipNo); if(!rp) return;
+    rp.items=items;
+    var ms0=document.querySelectorAll('.news-confirm-modal'); if(ms0.length) ms0[ms0.length-1].remove();
+    toast(bad?('已保存，其中 '+bad+' 份格式异常'):('已保存 '+items.length+' 份报告编号'),bad?'warn':'success');
+    refresh(); return;
+  }
   apiPost('/report',{ipNo:ipNo,items:items}).then(function(){
     var ms=document.querySelectorAll('.news-confirm-modal'); if(ms.length) ms[ms.length-1].remove();
     toast(RP_FMT[k].re.test(no)?'已保存':('已保存，但编号不符合 '+RP_FMT[k].ex+' 规范'),RP_FMT[k].re.test(no)?'success':'warn');
@@ -960,6 +993,14 @@ window.mrqcRpSave=function(ipNo){
       items.push({k:k,no:m[0],date:m[1]||''});
     });
   });
+  /* 离线演示：直接写本地索引，保证 3-1 补录在无服务端时闭环 */
+  if(DB.offline){
+    var rp=reports.find(ipNo); if(!rp) return;
+    rp.items=items;
+    var ms0=document.querySelectorAll('.news-confirm-modal'); if(ms0.length) ms0[ms0.length-1].remove();
+    toast(bad?('已保存，其中 '+bad+' 份格式异常'):('已保存 '+items.length+' 份报告编号'),bad?'warn':'success');
+    refresh(); return;
+  }
   apiPost('/report',{ipNo:ipNo,items:items}).then(function(){
     var ms=document.querySelectorAll('.news-confirm-modal'); if(ms.length) ms[ms.length-1].remove();
     toast(bad?('已保存，其中 '+bad+' 份格式异常'):('已保存 '+items.length+' 份报告编号'),bad?'warn':'success');
@@ -970,6 +1011,12 @@ window.mrqcRpSave=function(ipNo){
 window.mrqcRpUnbind=function(ipNo,no){
   if(!reports.find(ipNo)) return;
   showConfirm('解绑报告编号','确认解绑 '+no+' 吗？同类其他报告不受影响。',function(){
+    /* 离线演示：本地解绑，保证 3-7 在无服务端时也可闭环 */
+    if(DB.offline){
+      var rp=reports.find(ipNo);
+      if(rp && rp.items){ rp.items=rp.items.filter(function(x){ return x.no!==no; }); }
+      toast('已解绑 '+no,'success'); refresh(); return;
+    }
     apiPost('/report-unbind',{ipNo:ipNo,no:no}).then(function(){
       toast('已解绑 '+no,'success');
       loadState(function(){ refresh(); });
@@ -1067,9 +1114,29 @@ function resultCell(c){
       '</div></div>';
 }
 /* 功能点 4-1：执行质控引擎 —— 规则在服务端执行并持久化，前端只发起与刷新 */
+/* 离线演示：用前端内置 computeIssues 跑一遍，结果结构与服务端 /run 对齐 */
+function mrqcRunLocal(){
+  var made=0,blocked=0;
+  var maxN=0; results.all().forEach(function(r){ var n=parseInt(String(r.qcId).replace('QC-2026-',''),10)||0; if(n>maxN)maxN=n; });
+  cases.all().forEach(function(c){
+    var iss=computeIssues(c);
+    var sev=iss.filter(function(x){return x.sev==='重要';}).length;
+    var st=sev?'待修正':(iss.length?'待复核':'校验通过');
+    c.qcState=st; c.score=iss.length?Math.max(40,100-iss.length*6):100;
+    c.issues=iss;
+    maxN++;
+    results.all().push({qcId:'QC-2026-'+('000'+maxN).slice(-4),ipNo:c.ipNo,ruleVer:'v3.2',
+      ruleId:iss[0]?iss[0].ruleId:'-',errType:iss[0]?iss[0].type:'通过',sevLevel:iss[0]?iss[0].sev:'-',
+      fmtState:iss.length?'不通过':'通过',missing:[],conflicts:iss.map(function(x){return x.sugg;}),
+      score:c.score,blocked:sev>0,state:st,execTime:new Date().toISOString().slice(0,16).replace('T',' '),
+      qcBy:'质控引擎（离线演示）',opinion:''});
+    made++; if(sev>0) blocked++;
+  });
+  toast('执行完成（离线演示）：生成 '+made+' 条结果，阻断 '+blocked+' 份',blocked?'warn':'success');
+  refresh();
+}
 window.mrqcRunEngine=function(){
-  toast('质控引擎执行中…');
-  apiPost('/run',{}).then(function(res){
+  toast('质控引擎执行中…'); if(DB.offline){ try{ mrqcRunLocal(); }catch(e){ toast('执行失败：'+e.message,'error'); } return; } apiPost('/run',{}).then(function(res){
     toast('执行完成：生成 '+res.made+' 条结果，阻断 '+res.blocked+' 份'+(res.skipped?('，跳过今日已执行 '+res.skipped+' 份'):''),res.blocked?'warn':'success');
     loadState(function(){ refresh(); });
   }).catch(function(e){ toast('执行失败：'+e.message,'error'); });
@@ -1084,8 +1151,7 @@ window.mrqcReview=function(qcId){
     '<button class="btn btn-ghost" onclick="mrqcCloseModal(this)">取消</button><button class="btn btn-primary" onclick="mrqcReviewSave(\''+qcId+'\')">提交复核</button>','mid');
 };
 window.mrqcReviewSave=function(qcId){
-  var verdict=fv('mrqcRvRes'),opinion=fv('mrqcRvOp');
-  apiPost('/review',{qcId:qcId,verdict:verdict,opinion:opinion}).then(function(){
+  var verdict=fv('mrqcRvRes'),opinion=fv('mrqcRvOp'); if(DB.offline){ var rr=results.find(qcId); if(rr){ rr.state=verdict==='通过'?'已通过':'待复核'; if(opinion)rr.opinion=opinion; } var msB=document.querySelectorAll('.news-confirm-modal'); if(msB.length) msB[msB.length-1].remove(); toast('复核已提交：'+verdict,'success'); refresh(); return; } apiPost('/review',{qcId:qcId,verdict:verdict,opinion:opinion}).then(function(){
     var ms=document.querySelectorAll('.news-confirm-modal'); if(ms.length) ms[ms.length-1].remove();
     toast('复核已提交：'+verdict,'success');
     loadState(function(){ refresh(); });
@@ -1518,6 +1584,7 @@ window.mrqcUploadSave=function(){
   rows.push({contId:nextId(storages.all(),'contId','CT-2026'),ipNo:ip,fmt:'JSON',sizeKB:size||0.1,jsonStr:txt,
     fieldMap:'上传时自动登记（按病案首页标准字段）',maskFlag:false,ver:1,state:'在线',
     versions:[{v:1,time:now(),state:'原始入库（尚未脱敏）'}],note:'手工上传'});
+  if(DB.offline){ DB.storages=rows; stForm=null; toast('JSON 已入库：'+ip+'，大小 '+size+'KB','success'); refresh(); return; }
   apiPost('/collection',{name:'storages',rows:rows,expectedRevision:DB.revision}).then(function(){
     stForm=null;
     toast('JSON 已入库：'+ip+'，大小 '+size+'KB','success');
@@ -1677,6 +1744,6 @@ document.addEventListener('DOMContentLoaded',function(){
 /* 调试 / 测试出口（数据为服务端快照） */
 window.MRQC={ cases:cases, reports:reports, results:results, storages:storages, policyStore:policyStore, DB:DB,
   TABS:TABS, FP_MAP:FP_MAP, RULES:RULES, computeIssues:computeIssues, maskJson:maskJson, maskVerifyOf:maskVerifyOf, MASK_FIELDS:MASK_FIELDS,
-  state:ST, refresh:refresh, openCase:openCase, loadState:loadState,
+  state:ST, refresh:refresh, openCase:openCase, loadState:loadState, seedLocal:seedLocal,
   resetAll:function(){ return apiPost('/reset',{}).then(function(){ return loadState(); }); } };
 })();

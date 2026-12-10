@@ -52,6 +52,9 @@
     'qc-pf-nq04': 'NQ-04', 'qc-pf-nq05': 'NQ-05', 'qc-pf-nq06': 'NQ-06',
     'qc-performance': 'NQ-01'    /* 旧链接兜底 */
   };
+  /* 六维序号的中文写法：列表「指标 / 编码」列按「指标一、临床分期评估率」展示，
+     与登记系统台账里「指标八、肺癌患者精确放疗率」的编号法一致。 */
+  var IND_CN = { 'NQ-01': '一', 'NQ-02': '二', 'NQ-03': '三', 'NQ-04': '四', 'NQ-05': '五', 'NQ-06': '六' };
 
   function curInd() { return S.ind(P.ind) || S.L1_IND[0]; }
   /* 当前维度对应的菜单 pageId；六维以外的兜底到第一维 */
@@ -599,20 +602,38 @@
       parts.push(scope.county ? S.cityName(scope.city) + ' · ' + scope.county : S.cityName(scope.city));
     }
     if (scope.cancer) parts.push(S.cancer(scope.cancer).name);
+    /* 合并清单新增的两个条件也要进面包屑，否则"查了却看不出筛了什么" */
+    if (scope.ind) parts.push((S.ind(scope.ind) || {}).short || scope.ind);
+    if (scope.keyword) parts.push('关键字「' + scope.keyword + '」');
     return parts.length ? parts.join(' · ') : scopeName();
   }
 
   /* 打开被质控数据页：scope 为对象则用该交叉口径，null 则沿用筛选条 */
+  /* 打开被质控数据页。scope 为对象则用该交叉口径，null 则沿用筛选条。
+     【必须带指标】合并台账混着六个指标的行，列表里点第一条详情可能是别的指标，
+     于是"从哪个指标进去都跳到第五个指标"。所以无论从哪个入口进来
+     （工具栏按钮 pf:detailOpen，还是表格里的交叉下钻 pf:x:city=… ），
+     都要把 scope.ind 补成当前指标；用户仍可在「指标」下拉里改回全部。
+     交叉下钻带来的 city/org/cancer 条件照常保留，只补 ind，不覆盖。 */
   function openDetail(scope) {
-    P.scope = scope || null;
+    var sc = {};
+    for (var k in (scope || {})) if (scope[k]) sc[k] = scope[k];
+    if (!sc.ind) sc.ind = P.ind || 'NQ-01';
+    P.scope = sc;
     P.verdict = 'ALL'; P.page = 1;
     window.navigateTo('qc-pf-detail');
   }
 
   /* 明细页的条件条：可在页内改 所属地区/机构/癌种（保持交叉口径），
      与考核页筛选条同风格（.qc-filter），但独立于 P.city/county/org，写在 P.scope 上。
-     地区同样用一个级联控件（与考核页一致），不再拆成两个下拉。 */
-  function detailScopeBar() {
+     地区同样用一个级联控件（与考核页一致），不再拆成两个下拉。
+     2026-12-08：列表改为跨六指标合并台账，条件条补「指标」「关键字」两项——
+     指标默认「全部指标」（与截图一致），关键字按居民/身份证/编码/医院/医生检索。 */
+  /* 明细页条件条：地区 / 机构 / 癌种 / 指标 / 判定 / 关键字 + 查询。
+     2026-12-08：判定页签（全部数据·符合·不符合·数据缺失·数据异常）改为下拉筛选项，
+     与其它条件同排，选项文案带各状态计数（与列表同源）；表格卡只放表格。
+     verdictHtml 由 renderDetailPage 传入（计数要先算数据）。 */
+  function detailScopeBar(verdictOpts, verdict) {
     var i = curInd();
     var sc = P.scope || {};
     /* 机构选项：随市 / 区县收敛 */
@@ -623,8 +644,12 @@
         return true;
       }).map(function (o) { return { v: o.id, l: o.name }; })
     );
-    var canOpts = [{ v: '', l: '全部癌种' }].concat(i.cancers.map(function (c) {
-      return { v: c, l: S.cancer(c).name };
+    /* 癌种选项：合并清单要跨指标，这里给全站癌种（不再限于当前指标） */
+    var canOpts = [{ v: '', l: '全部癌种' }].concat(S.CANCERS.map(function (c) {
+      return { v: c.id, l: c.name };
+    }));
+    var indOpts = [{ v: '', l: '全部指标' }].concat(S.MIX_INDS.map(function (id) {
+      return { v: id, l: (S.ind(id) || {}).short || id };
     }));
     function sel(key, label, list, cur, style) {
       var opts = list.map(function (o) {
@@ -641,15 +666,30 @@
       if (ct) path.push(ct.name);
     }
     if (sc.county) path.push(sc.county);
-    return '<div class="qc-filter qc-scope" data-qcscope="1">' +
+    /* 筛选卡：所有条件同一排，判定也在这里（下拉），不再单独占一行页签 */
+    return '<div class="qc-filter-card">' +
+      '<div class="qc-filter qc-scope" data-qcscope="1">' +
       '<div class="fg w-mid"><label>所属地区</label>' +
       U.cascader('pf-detail-region', path, '全部地区') +
       '</div>' +
       sel('org', '医疗机构', orgOpts, sc.org || '', 'w-mid') +
       sel('cancer', '癌种', canOpts, sc.cancer || '', 'w-mid') +
+      sel('ind', '指标', indOpts, sc.ind || '', 'w-mid') +
+      /* 判定：下拉筛选（原表格上方的页签），选项带各状态计数 */
+      '<div class="fg w-mid"><label>判定</label>' +
+      '<select data-qcv="verdict">' +
+      (verdictOpts || []).map(function (o) {
+        return '<option value="' + S.esc(o.v) + '"' + (String(verdict) === String(o.v) ? ' selected' : '') +
+          '>' + S.esc(o.l) + '</option>';
+      }).join('') +
+      '</select></div>' +
+      '<div class="fg w-mid"><label>关键字</label>' +
+      '<input type="text" data-qcs="keyword" placeholder="居民 / 身份证 / 编码 / 医院 / 医生" value="' +
+      S.esc(sc.keyword || '') + '"></div>' +
       '<div class="acts">' +
       '<button class="btn btn-ghost btn-sm" data-qc="pf:scope:reset">重置条件</button>' +
-      '<button class="btn btn-primary btn-sm" data-qc="pf:scope:apply">应用</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="pf:scope:apply">查询</button>' +
+      '</div>' +
       '</div>' +
       '</div>';
   }
@@ -659,64 +699,97 @@
     var i = curInd();
     var ofs = scopeOrgIds(P.scope);
     var cfs = scopeCancerIds(P.scope);
-    var vc = S.verdictCounts(i.id, { orgIds: ofs, cancerIds: cfs });
-    /* 判定页签：沿用站内既有 .qc-tabs 风格（与「指标分析」页一致） */
-    var tabs = [
-      ['ALL', '全部数据', vc.ALL], ['ok', '符合', vc.ok], ['bad', '不符合', vc.bad],
-      ['miss', '数据缺失', vc.miss], ['abn', '数据异常', vc.abn]
+    var sc = P.scope || {};
+    /* 2026-12-08 列表口径改为「跨六指标合并台账」（对齐登记系统被质控数据列表）：
+       列 = 居民/身份证 · 指标/编码 · 癌种 · 医院 · 科室/医生 · 分子 · 业务日期 · 判定原因 · 操作。
+       同一患者可因不同指标各出现一行；指标列各自显示指标名 + 指标编码（CA-XX-NN）。 */
+    var data = S.mixCases({
+      orgIds: ofs, cancerIds: cfs, verdict: P.verdict,
+      keyword: sc.keyword || '', ind: sc.ind || '',
+      limit: 20, offset: (P.page - 1) * 20
+    });
+    var vc = data.counts;
+    /* 判定下拉选项：全部数据 / 符合 / 不符合 / 数据缺失 / 数据异常，各带计数（与列表同源） */
+    var verdictOpts = [
+      { v: 'ALL', l: '全部数据（' + S.fmt(vc.ALL || 0) + '）' },
+      { v: 'ok', l: '符合（' + S.fmt(vc.ok || 0) + '）' },
+      { v: 'bad', l: '不符合（' + S.fmt(vc.bad || 0) + '）' },
+      { v: 'miss', l: '数据缺失（' + S.fmt(vc.miss || 0) + '）' },
+      { v: 'abn', l: '数据异常（' + S.fmt(vc.abn || 0) + '）' }
     ];
-    var tabHtml = '<div class="qc-tabs">' + tabs.map(function (t) {
-      return '<button class="' + (P.verdict === t[0] ? 'on' : '') + '" data-qc="pf:verdict:' + t[0] + '">' +
-        t[1] + '（' + S.fmt(t[2] || 0) + '）</button>';
-    }).join('') + '</div>';
 
-    /* 审核修复 B06：分页以数据层完整 total 为准，用 offset 取当前页窗口，
-       不再"取前 page×20 条再截断"。超过 8 页的页码可达性由 qc-ui 分页控件
-       的窗口化页码 + 上/下页解决。 */
-    var totalInView = (P.verdict === 'ALL' ? vc.ALL : vc[P.verdict]) || 0;
-    var maxP = Math.max(1, Math.ceil(totalInView / 20));
+    /* 分页以数据层完整 total 为准，用 offset 取当前页窗口（同原有 B06 修复口径）。 */
+    var maxP = Math.max(1, Math.ceil(data.total / 20));
     if (P.page > maxP) P.page = maxP;
     if (P.page < 1) P.page = 1;
-    var data = S.cases(i.id, { orgIds: ofs, cancerIds: cfs, verdict: P.verdict, limit: 20, offset: (P.page - 1) * 20 });
+
     var rows = data.rows.map(function (r) {
-      var bad = r.v !== 'ok';
+      var ok = r.v === 'ok';
+      /* 指标编码带癌种：同一指标在不同癌种下编码不同，所以按行内指标 + 癌种现算 */
+      var code = S.indCodeOf(r.ind, r.cancer);
+      /* 指标名 = 「指标X、简称」：序号取六维次序（一~六），与截图「指标八、…」的
+         写法一致；癌种已在独立列里，指标名不再重复「肺癌患者…」前缀。
+         简称 + 编码两行，一眼可读，也不会把这一列挤成省略号。 */
+      var indName = '指标' + IND_CN[r.ind] + '、' + ((S.ind(r.ind) || {}).short || r.ind);
+      var orgLabel = S.esc(r.orgShort || r.orgName) + '（' + S.esc(r.orgCode || '—') + '）';
       return {
-        cls: bad ? 'abn-row' : '',
+        cls: ok ? '' : 'abn-row',
         cells: [
-          { h: U.link(r.name + '（' + S.esc(r.id) + '）', 'pf:case:' + i.id + ':' + r.key), cls: 'txt' },
-          { h: S.cityName(r.city), cls: 'txt' },
-          { h: S.esc(r.orgName), cls: 'txt' },
+          /* 居民 / 身份证：姓名 + 脱敏身份证，两行显示 */
+          { h: '<div class="qc-pf-cell"><span class="l1">' + S.esc(r.name) + '</span>' +
+               '<span class="l2">' + S.esc(S.maskIdNo(r.idNo)) + '</span></div>', cls: 'txt' },
+          /* 指标 / 编码 */
+          { h: '<div class="qc-pf-cell"><span class="l1">' + S.esc(indName) + '</span>' +
+               '<span class="l2">' + S.esc(code) + '</span></div>', cls: 'txt' },
           { h: S.esc(r.cancerName), cls: 'txt' },
-          { h: U.verdictBadge(r.v), cls: 'center' },
-          { h: bad ? '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>' : '—', cls: 'txt' },
-          /* 「病例详情」是文本链接列，左对齐（不要 num/act，否则会跟右侧操作列挤成一堆） */
-          { h: U.link('病例详情', 'pf:case:' + i.id + ':' + r.key), cls: 'txt' },
-          { h: bad ? U.link('纳入整改', 'pf:fix:' + r.key) : '—', cls: 'num act' }
+          { h: orgLabel, cls: 'txt' },
+          /* 科室 / 医生（工号） */
+          { h: '<div class="qc-pf-cell"><span class="l1">' + S.esc(r.dept) + '（' + S.esc(r.deptCode) + '）</span>' +
+               '<span class="l2">' + S.esc(r.doctor) + '（' + S.esc(r.doctorCode) + '）</span></div>', cls: 'txt' },
+          /* 分子：是否计入分子（符合=是），用徽标表达，不写百分比 */
+          { h: ok ? U.badge('是', 'success') : U.badge('否', 'caution'), cls: 'center' },
+          { h: S.esc(r.bizDate), cls: 'txt' },
+          { h: ok ? '—' : '<span class="qc-pf-reason" title="' + S.esc(r.reason || '') + '">' + S.esc(r.reason || '—') + '</span>', cls: 'txt qc-pf-reason-cell' },
+          /* 操作列只保留「详情」：被质控记录是质控证据链，不提供删除（避免误删判定依据） */
+          { h: U.link('详情', 'pf:case:' + r.ind + ':' + r.key), cls: 'num act' }
         ]
       };
     });
 
-    /* 表格上方不再放"异常原因结构"提示带与"实际纳入计算的全部病例"说明段，
-       直接给页签 + 表格，保持页面干净。 */
-    var card = U.card('被质控数据明细',
-      tabHtml +
-      '<div style="height:10px"></div>' +
-      U.table(['患者', '设区市', '医疗机构', '癌种', '质控结果', '问题原因', '病例详情', '操作'], rows,
-        { compact: true, fit: true, empty: '该交叉条件下暂无被质控数据' }) +
+    var card = U.card('被质控数据',
+      U.table(['居民/身份证', '指标/编码', '癌种', '医院', '科室/医生', '分子', '业务日期', '判定原因', '操作'], rows,
+        {
+          compact: true, empty: '当前条件下暂无被质控数据',
+          /* 九列用像素列宽（合计 1160px），配 minWidth：容器够宽时铺满，
+             窄屏时横向滚动 —— 宁可滚动，也不把身份证/业务日期/判定原因压成省略号。
+             判定原因 200px：它是复核时唯一要读的正文，其余列只需识别。 */
+          widths: ['132px', '188px', '74px', '136px', '136px', '54px', '96px', '188px', '70px'],
+          minWidth: 1074,
+          align: { 5: 'center' }
+        }) +
       U.pager(data.total, P.page, 20, 'pf'));
 
     return '<div class="qc-page">' +
-      U.head('被质控数据明细',
-        i.name + ' · ' + scopeLabel(P.scope) + '，共 ' + S.fmt(data.total) + ' 条（抽样）',
+      U.head('被质控数据',
+        scopeLabel(P.scope) + ' · 六项指标合并台账，共 ' + S.fmt(data.total) + ' 条（抽样）',
         '', false,
         '<button class="btn btn-ghost btn-sm" data-qc="pf:back">← 返回考核表</button>' +
         '<button class="btn btn-ghost btn-sm" data-qc="pf:toReport">前往报卡质量监测</button>') +
-      detailScopeBar() +
+      detailScopeBar(verdictOpts, P.verdict) +
       card +
       '</div>';
   }
 
-  /* 与指标相关的关键字段（按指标裁剪，不做全病历展示）。
+  /* 六大绩效 ↔ TNM分期质控：按病案号（mrn）关联同一位患者的分期记录。   有记录→显示组合码与质控状态，可点进 TNM 病例详情；无记录→「无分期记录」，
+   这正是 NQ-01/NQ-03 分子缺口在病例级的呈现。 */
+function tnmCell(r) {
+  var D = window.TQD;
+  var rec = (D && D.findByMrn) ? D.findByMrn(r.mrn) : null;
+  if (!rec) return '<span style="color:#94a3b8">无分期记录</span>';
+  var tone = { '待质控': 'caution', '需重新审核': 'danger', '校验通过': 'success' }[rec.status] || 'neutral';
+  return '<button class="qc-link" data-qc="tq:detail:' + rec.id + '">' + S.esc(rec.tnmCode) + '</button> ' + U.badge(rec.status, tone);
+}
+/* 与指标相关的关键字段（按指标裁剪，不做全病历展示）。
      NQ-01 只保留可直取的字段：初次诊断日期 / 临床分期 / 首次治疗日期。
      已移除「分期评估日期」——它需要从病程记录文本提炼，不在本系统的取数口径内。 */
   function keyFieldsOf(r) {
@@ -762,94 +835,348 @@
       ['病理诊断', r.pathology, '病理系统']];
   }
 
-  /* 页面：病例质控详情（某一条病例的证据链） */
+  /* 页面：居民指标结果详情（独立页面，不是弹层）。
+     三段：字段表 → TNM 分期质控 → 分期佐证材料索引（材料直接内嵌，不弹层）。 */
   function renderCasePage() {
     var indId = P.caseInd || P.ind;
     var i = S.ind(indId) || curInd();
     var r = S.caseByKey(indId, P.caseKey);
     if (!r) {
       return '<div class="qc-page">' +
-        U.head('病例质控详情', '病例级质控证据', '', false,
+        U.head('居民指标结果详情', '结果级质控证据', '', false,
           '<button class="btn btn-ghost btn-sm" data-qc="pf:backList">← 返回被质控数据</button>') +
-        U.card('未找到病例', '<div class="qc-empty">请从「被质控数据明细」点击患者进入。</div>') +
+        U.card('未找到该质控结果', '<div class="qc-empty">请从「被质控数据」列表点击「详情」进入。</div>') +
         '</div>';
     }
-    var rule = r.rule || S.ruleOf(indId, r.v, r.cancer) || {};
     var ok = r.v === 'ok';
-
-    /* 基础信息：只保留与本次质控直接相关、且都能从报告卡/病案首页直取的字段。
-       已移除 科室 / 主管医生 / 住院号 / 病案号 —— 与指标判定无关，
-       且需额外的病历关联才能取到完整值。 */
-    /* 首次诊断日期已在「诊疗过程」时间轴与「质控相关数据」表中展示，基础信息不再重复。 */
-    var baseCard = U.card('基础信息', U.kv([
-      ['病例号', S.esc(r.id)], ['姓名', S.esc(r.name)],
-      ['性别', r.sex], ['年龄', r.age + ' 岁'],
-      ['医疗机构', S.esc(r.orgName)], ['设区市', S.cityName(r.city)],
-      ['癌种', S.esc(r.cancerName)]
-    ], 2), '与本次质控判定直接相关的患者与就诊信息');
-
-    /* 诊疗过程：只列可直取的时间节点。
-       已移除「分期评估」（无对应字段）与「后续治疗」（与指标判定无关）。 */
-    var tl = [
-      { title: '首次诊断', date: r.diagDate, desc: '确诊为 ' + S.esc(r.cancerName), state: 'ok' },
-      { title: '病理诊断', date: r.pathDate, desc: r.pathology ? S.esc(r.pathology) : '<span style="color:#d98b2b">未记录病理结果</span>', state: r.pathology ? 'ok' : 'miss' },
-      {
-        title: '临床分期', date: '—',
-        desc: r.stageVal ? '临床分期 ' + S.esc(r.stageVal) : '<span style="color:#d98b2b">未记录临床分期</span>',
-        state: r.stageVal ? 'ok' : 'miss'
-      },
-      { title: '首次抗肿瘤治疗', date: r.treatDate, desc: '首次抗肿瘤治疗执行日期', state: 'ok' }
-    ];
-    if (r.surgDate) tl.push({ title: '手术', date: r.surgDate, desc: '术后病理 pTNM ' + (S.esc(r.ptnm) || '未记录'), state: r.ptnm ? 'ok' : 'miss' });
-    if (r.deathDate) tl.push({ title: '死亡', date: r.deathDate, desc: '死亡结局（是否计入本指标按癌种结局窗口判定）', state: 'bad' });
-    /* 时间轴按指标裁剪：只保留与本指标判定相关的节点，剔除跑题节点。
-       NQ-01 去掉 病理诊断 / 手术 / 死亡（属 NQ-02~04 的判定字段，与"分期评估率"无关）；
-       严格模式下补回「分期评估」节点，未配置的指标保持原有全量节点行为。 */
-    if (indId === 'NQ-01' && r.stageEvalOn) {
-      tl.splice(2, 0, {
-        title: '分期评估', date: r.stageEvalDate || '—',
-        desc: r.stageEvalDate ? ('评估日期 ' + S.esc(r.stageEvalDate)) : '<span style="color:#d98b2b">未记录分期评估日期</span>',
-        state: r.stageEvalDate ? (r.v === 'ok' ? 'ok' : 'bad') : 'miss'
-      });
-    }
-    var tlSub = '诊断 → 病理 → 临床分期 → 首次治疗 → 手术';
-    var tlKeep = { 'NQ-01': r.stageEvalOn ? ['首次诊断', '临床分期', '分期评估', '首次抗肿瘤治疗'] : ['首次诊断', '临床分期', '首次抗肿瘤治疗'] };
-    var keep = tlKeep[indId];
-    if (keep) {
-      tl = tl.filter(function (n) { return keep.indexOf(n.title) >= 0; });
-      tlSub = tl.map(function (n) { return n.title; }).join(' → ');
-    }
-    var tlCard = U.card('诊疗过程', U.timeline(tl), tlSub);
-
-    var fields = keyFieldsOf(r);
-    function v(x) {
-      return x == null || x === '' ? '<span style="color:#b42335">（空）</span>' : S.esc(x);
-    }
-    var relCard = U.card('质控相关数据',
-      U.note('按方案要求，本页<b>只展示与当前指标「' + S.esc(i.name) + '」有关的数据字段</b>，不提供完整病历浏览器。') +
-      '<div style="height:10px"></div>' +
-      U.table(['数据项', '数据值', '数据来源'],
-        fields.map(function (f) { return { cells: [f[0], { h: v(f[1]) }, f[2]] }; }),
-        { compact: true, fit: true }));
-
-    /* 规则判定不再重复列举字段值（已在「质控相关数据」表展示），只给规则与判定结论。
-       NQ-01 的降级/严格判定差异属于计算口径，不在界面提示，改由
-       《六大绩效质控_口径与计算规则.md》§4.3 交代。 */
-    var judgeCard = U.card('规则判定',
-      U.judgeBlock(rule, '详见上方「质控相关数据」表（共 ' + fields.length + ' 项）', r.verdictText, ok ? '' : r.reason) +
-      '<div style="height:12px"></div>' +
-      U.note(ok
-        ? '本病例符合质控规则要求，判定为「符合」，无需整改。'
-        : '本病例判定为「' + S.esc(r.verdictText) + '」，原因：<b>' + S.esc(r.reason) + '</b>。' +
-          '可点击下方「纳入整改」将本问题推送至质控问题中心。', !ok));
-
+    var evi = S.evidenceOf(r.key, r.ind || indId, r) || [];
+    var st = S.evidenceStat(r.key, r.ind || indId, r);
     return '<div class="qc-page">' +
-      U.head('病例质控详情', i.name + ' · ' + S.esc(r.name) + '（' + S.esc(r.orgName) + ' · ' + S.esc(r.cancerName) + '）',
+      U.head('居民指标结果详情', '结果ID ' + S.esc(String(r.resultId)) + ' · ' + S.esc(r.name) +
+        '（' + S.esc(r.orgName) + ' · ' + S.esc(r.cancerName) + '）',
         '', false,
         '<button class="btn btn-ghost btn-sm" data-qc="pf:backList">← 返回被质控数据</button>' +
         '<button class="btn btn-ghost btn-sm" data-qc="pf:mark">标记质控问题</button>' +
         '<button class="btn btn-primary btn-sm" data-qc="pf:fix:' + S.esc(r.key) + '">纳入整改</button>') +
-      baseCard + tlCard + relCard + judgeCard +
+      U.card('居民指标结果详情', resultDetailBody(r, indId, ok),
+        '结果ID ' + S.esc(String(r.resultId)) + ' · 来源版本 ' + S.esc(r.srcVersion || '—') +
+        ' · 更新时间 ' + S.esc(r.updatedAt || '—')) +
+      /* 分期佐证材料索引：材料原文直接内嵌 */
+      U.card('分期佐证材料索引', evidenceBody(r, evi),
+        '共 ' + S.fmt(st.total) + ' 条 · 时间校验通过 ' + S.fmt(st.pass) +
+        ' · 错付 ' + S.fmt(st.bad) + ' · 按发生时间先后排列',
+        '<button class="btn btn-ghost btn-sm" data-qc="pf:evi:add:' + S.esc((r.ind || indId) + ':' + r.key) + '">+ 新增材料</button>' +
+        '<button class="btn btn-ghost btn-sm" data-qc="pf:evi:exp:' + S.esc((r.ind || indId) + ':' + r.key) + '">导出材料</button>') +
+      '</div>';
+  }
+
+  /* 居民指标结果详情的字段表（详情页与弹层共用一套，避免两处口径分叉）。
+     字段与登记系统台账一致：
+       居民姓名 / 身份证 · 指标编码 / 指标名称 · 判定原因（整行）·
+       癌种 / 医院 · 业务日期 / 科室 · 医生 / 分母 · 分子（可改）/ 来源版本 ·
+       患者ID / 就诊事件ID · TNM分期码 / AJCC版本 · 质量评分 / 质控状态 ·
+       更新时间 / 关联证据
+     分子是"是否计入本指标分子"：判定符合即为是；不符合/缺失/异常为否，
+     并提供「修改」让质控员在复核时纠正（演示口径，仅本次会话生效）。 */
+  /* 居民指标结果详情的字段表。
+     【2026-12-08 两套字段】只有「首次治疗前临床分期评估率（NQ-01）」和
+     「术后病理 TNM 分期率（NQ-03）」用新字段（患者ID / TNM分期码 / AJCC版本 /
+     质量评分 / 质控问题），因为这两项本身就是分期指标，TNM 是它们的判定依据；
+     其余四个指标回到台账那套字段（截图口径），不掺分期专属信息。
+
+     新字段（NQ-01 / NQ-03）：
+       居民姓名 / 患者ID · 身份证 / 就诊事件ID · 指标编码 / 指标名称 ·
+       癌种 / 医院 · 业务日期 / 科室 · 医生 / 分母 · 分子 / 来源版本 ·
+       TNM分期码 / AJCC版本 · 质量评分 / 更新时间 · 关联证据 · 判定原因 · 质控问题
+     台账字段（其余四项）：
+       居民姓名 / 身份证 · 指标编码 / 指标名称 · 判定原因（整行）· 癌种 / 医院 ·
+       业务日期 / 科室 · 医生 / 分母 · 分子 / 来源版本 · 更新时间 / 关联证据 */
+  var TNM_DETAIL_INDS = { 'NQ-01': 1, 'NQ-03': 1 };
+  function resultDetailBody(r, indId, ok) {
+    var curInd = r.ind || indId;
+    var code = S.indCodeOf(curInd, r.cancer);
+    var indName = '指标' + IND_CN[curInd] + '、' + ((S.ind(curInd) || {}).short || curInd);
+    var numFlag = r.inNumerator == null ? ok : r.inNumerator;
+    /* 关联证据取实际材料条数（增删后会变） */
+    var eviN = S.evidenceOf(r.key, curInd, r).length;
+    function flagHtml(v, action) {
+      return (v ? U.badge('是', 'success') : U.badge('否', 'caution')) +
+        (action ? ' <button class="qc-link" data-qc="' + S.esc(action) + '">修改</button>' : '');
+    }
+    var rows;
+    if (TNM_DETAIL_INDS[curInd]) {
+      /* ---- 分期指标（NQ-01 / NQ-03）：新字段 ---- */
+      var tq = tnmSummaryOf(r);
+      rows = [
+        ['居民姓名', S.esc(r.name), '患者ID', tq ? S.esc(tq.rec.patientId || '—') : '—'],
+        ['身份证', S.esc(S.maskIdNo(r.idNo) || '—'), '就诊事件ID', tq ? S.esc(tq.rec.visitId || '—') : '—'],
+        ['指标编码', S.esc(code), '指标名称', S.esc(indName)],
+        ['癌种', S.esc(r.cancerName), '医院',
+          S.esc(r.orgShort || r.orgName) + '（' + S.esc(r.orgCode || '—') + '）'],
+        ['业务日期', S.esc(r.bizDate || '—'), '科室',
+          S.esc(r.dept) + '（' + S.esc(r.deptCode) + '）'],
+        ['医生', S.esc(r.doctor) + '（' + S.esc(r.doctorCode) + '）', '分母', U.badge('是', 'info')],
+        ['分子', flagHtml(numFlag, 'pf:num:' + curInd + ':' + r.key), '来源版本', S.esc(r.srcVersion || '—')],
+        ['TNM分期码', tq ? tnmCodeCell(tq.rec.tnmCode) : '—',
+          'AJCC版本', tq ? S.esc(tq.rec.ajccVersion || '—') : '—'],
+        ['质量评分', tq ? tq.scoreHtml : '—', '更新时间', S.esc(r.updatedAt || '—')],
+        ['关联证据', '<span style="color:#334155">' + S.fmt(eviN) + ' 条（见下方「分期佐证材料索引」）</span>',
+          '', ''],
+        ['判定原因', ok ? '—' : '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>', '', ''],
+        ['质控问题', tnmIssueCell(r), '', '']
+      ];
+    } else {
+      /* ---- 其余四个指标：台账字段（截图口径） ---- */
+      rows = [
+        ['居民姓名', S.esc(r.name), '身份证', S.esc(S.maskIdNo(r.idNo) || '—')],
+        ['指标编码', S.esc(code), '指标名称', S.esc(indName)],
+        ['判定原因', ok ? '—' : '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>', '', ''],
+        ['癌种', S.esc(r.cancerName), '医院',
+          S.esc(r.orgShort || r.orgName) + '（' + S.esc(r.orgCode || '—') + '）'],
+        ['业务日期', S.esc(r.bizDate || '—'), '科室',
+          S.esc(r.dept) + '（' + S.esc(r.deptCode) + '）'],
+        ['医生', S.esc(r.doctor) + '（' + S.esc(r.doctorCode) + '）', '分母', U.badge('是', 'info')],
+        ['分子', flagHtml(numFlag, 'pf:num:' + curInd + ':' + r.key), '来源版本', S.esc(r.srcVersion || '—')],
+        ['更新时间', S.esc(r.updatedAt || '—'), '关联证据',
+          '<button class="qc-link" data-qc="pf:evi:' + S.esc(curInd + ':' + r.key) + '">查看 ' +
+          S.fmt(eviN) + ' 条证据诊疗记录</button>']
+      ];
+    }
+    var html = rows.map(function (x) {
+      if (!x[2]) {
+        return '<tr><th>' + x[0] + '</th><td colspan="3">' + x[1] + '</td></tr>';
+      }
+      return '<tr><th>' + x[0] + '</th><td>' + x[1] + '</td><th>' + x[2] + '</th><td>' + x[3] + '</td></tr>';
+    }).join('');
+    return '<table class="qc-res-tbl"><colgroup><col class="c-k"><col><col class="c-k"><col></colgroup>' +
+      '<tbody>' + html + '</tbody></table>';
+  }
+
+  /* 「质控问题」通栏单元格：列出该病例 TNM 分期的逻辑一致性矛盾项
+     （N 阳性但无淋巴结转移数、M1 无转移部位、M0 却填了转移部位…）。
+     与下方「分期佐证材料索引」的佐证口径一致；无矛盾时显示「未发现问题」。 */
+  function tnmIssueCell(r) {
+    var D = window.TQD;
+    if (!D) return '<span style="color:#94a3b8">TNM 分期质控模块未加载</span>';
+    var pack = tnmRecOf(r);
+    if (!pack) return '<span style="color:#94a3b8">未找到 TNM 分期记录</span>';
+    var lg = D.logicCheck(pack.rec, tnmEvsOf(r, S.evidenceOf(r.key, r.ind || P.ind, r)));
+    if (!lg.length) return '<span style="color:#15803d">✓ 未发现逻辑一致性矛盾项</span>';
+    var order = { '错误': 0, '警告': 1, '提示': 2 };
+    lg.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
+    return '<div class="qc-issue-list">' + lg.map(function (x) {
+      var t = { '错误': 'danger', '警告': 'caution', '提示': 'info' }[x.level] || 'neutral';
+      return '<div class="it ' + t + '">' + U.badge(x.level, t) +
+        '<span class="src">' + S.esc(x.code || '') + '</span>' +
+        '<span class="d">' + S.esc(x.detail) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  /* TNM 组合码的格式校验单元格：先按 AJCC 结构（c/p + T + N + M）判格式，
+     通过的显示绿色「通过」，不通过的标红并写明哪里不符合。
+     结构校验复用 TNM 模块的 parseTnm（同一条正则，避免两套口径）。 */
+  function tnmCodeCell(code) {
+    var s = String(code == null ? '' : code).trim();
+    var html = '<code>' + S.esc(s || '—') + '</code>';
+    if (!s) return html + ' ' + U.badge('格式缺失', 'danger');
+    var D = window.TQD;
+    var p = D && D.parseTnm ? D.parseTnm(s) : null;
+    if (!p) {
+      /* TNM 模块未加载时退回本地正则，与 TNM_RE 同形 */
+      var ok = /^[cp]t(is|[0-4][a-h]?)n([0-3][a-c]?)m([01][a-b]?)$/i.test(s);
+      return html + ' ' + (ok ? U.badge('通过', 'success') : U.badge('格式错误', 'danger'));
+    }
+    if (p.ok) return html + ' ' + U.badge('通过', 'success');
+    return html + ' ' + U.badge('格式错误', 'danger') +
+      ' <span class="qc-tnm-bad" title="应形如 cT1bN0M0 / pT2aN2aM1">不符合 AJCC 组合码结构</span>';
+  }
+
+  /* 打开居民指标结果详情页面（列表「详情」入口）。 */
+  function openResultPage(indId, key) {
+    P.caseInd = indId; P.caseKey = key;
+    window.navigateTo('qc-pf-case');
+  }
+
+  /* ---------- 分期佐证材料索引 ---------- */
+  /* TNM 三要素（分期码 / AJCC 版本 / 质量评分 / 质控状态）的取值：
+     与 tnmQcBlock 共用 tnmRecOf + scoreOf，保证两张卡上的数字完全一致。 */
+  function tnmSummaryOf(r) {
+    var D = window.TQD;
+    if (!D) return null;
+    var pack = tnmRecOf(r);
+    if (!pack) return null;
+    var evs = tnmEvsOf(r, S.evidenceOf(r.key, r.ind || P.ind, r));
+    var sc = D.scoreOf(pack.rec, evs);
+    var lg = D.logicCheck(pack.rec, evs);
+    var cb = D.comboCheck(pack.rec);
+    var issues = lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; }));
+    var state = issues.some(function (x) { return x.level === '错误'; })
+      ? '需重新审核' : (pack.virtual ? '待质控' : pack.rec.status);
+    var tone = { '待质控': 'caution', '需重新审核': 'danger', '校验通过': 'success' }[state] || 'neutral';
+    var gradeCls = sc.total >= 90 ? 'ok' : sc.total >= 75 ? 'mid' : 'bad';
+    return {
+      rec: pack.rec, virtual: pack.virtual, score: sc, issues: issues, state: state,
+      scoreHtml: '<span class="qc-tq-mini"><b>' + sc.total + '</b> 分' +
+        '<span class="g ' + gradeCls + '">' + S.esc(sc.grade) + '</span></span>',
+      stateHtml: U.badge(state, tone)
+    };
+  }
+
+  /* 新增材料弹窗：材料类型 / 发生时间 / 上传时间 / 正文。
+     时间校验在保存时做（发生时间晚于上传时间 → 仍保存，但标「错付」并提示）。 */
+  var EVI_TYPES = ['首次病程记录', '入院记录', '查房记录', '手术记录', '病理报告',
+    '影像检查报告', '检验报告', '分子病理检测报告', '死亡记录', '分期评估记录', '外院会诊单'];
+  function openAddEvidence(r, indId) {
+    var now = new Date();
+    function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+    var today = now.getFullYear() + '-' + pad2(now.getMonth() + 1) + '-' + pad2(now.getDate()) +
+      ' ' + pad2(now.getHours()) + ':' + pad2(now.getMinutes()) + ':00';
+    var opts = EVI_TYPES.map(function (t) {
+      return '<option value="' + S.esc(t) + '">' + S.esc(t) + '</option>';
+    }).join('');
+    var body =
+      '<div class="qc-form">' +
+      '<label class="row"><span class="k">材料类型 <i>*</i></span>' +
+      '<select id="qcEviType">' + opts + '</select></label>' +
+      '<label class="row"><span class="k">发生时间 <i>*</i></span>' +
+      '<input id="qcEviOccur" type="text" placeholder="YYYY-MM-DD HH:mm:ss" value="' + S.esc(r.diagDate) + ' 09:00:00"></label>' +
+      '<label class="row"><span class="k">上传时间 <i>*</i></span>' +
+      '<input id="qcEviUpload" type="text" placeholder="YYYY-MM-DD HH:mm:ss" value="' + S.esc(today) + '"></label>' +
+      '<label class="row"><span class="k">材料正文</span>' +
+      '<textarea id="qcEviBody" rows="5" placeholder="可粘贴材料原文；留空则按材料类型生成默认正文"></textarea></label>' +
+      '<div class="qc-note">校验规则：<b>发生时间不得晚于上传时间</b>；晚于则标记为「错付」，' +
+      '不阻止保存，但会在材料卡片上标红提示。</div>' +
+      '</div>';
+    U.modal('新增分期佐证材料（结果ID: ' + r.resultId + '）', body,
+      '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="pf:evi:save">保存材料</button>');
+  }
+  function saveEvidenceForm() {
+    var el = function (id) { return document.getElementById(id); };
+    var t = el('qcEviType'), o = el('qcEviOccur'), u = el('qcEviUpload'), b = el('qcEviBody');
+    if (!t || !o || !u) return;
+    var res = S.addEvidence(P.caseKey, P.caseInd || P.ind, {
+      type: t.value, occurTime: o.value, uploadTime: u.value,
+      body: b ? b.value : ''
+    }, S.caseByKey(P.caseInd || P.ind, P.caseKey));
+    if (!res.ok) { U.toast('保存失败：' + res.error); return; }
+    U.closeModal();
+    U.toast(res.check.ok
+      ? '已新增材料（时间校验通过，当前共 ' + res.total + ' 条）'
+      : '已新增材料，但时间校验不通过：' + res.check.reason + '，已标记「错付」');
+    if (window.qcRender) window.qcRender('qc-pf-case');
+  }
+
+  /* 分期佐证材料索引：一材料一卡片（编号 / 类型 / 发生时间 / 上传时间 / 校验 + 正文）。
+     list 可传入已算好的材料，避免重复生成。 */
+  function evidenceBody(r, list) {
+    var indId = r.ind || P.ind;
+    list = list || S.evidenceOf(r.key, indId, r) || [];
+    if (!list.length) {
+      return U.note('该结果暂未关联分期佐证材料。可点右上角「新增材料」补录。');
+    }
+    var cards = list.map(function (ev) {
+      var ps = (ev.paragraphs || []).map(function (p) {
+        if (/^[一二三四五六七八九十]+、/.test(p)) {
+          return '<p class="qc-evi-sec">' + S.esc(p) + '</p>';
+        }
+        return '<p>' + S.esc(p) + '</p>';
+      }).join('');
+      var chk = ev.check || S.eviCheck(ev.occurTime, ev.uploadTime);
+      return '<article class="qc-evi' + (chk.ok ? '' : ' bad') + '">' +
+        '<header class="qc-evi-hd">' +
+        '<span class="no">' + S.esc(ev.no) + '</span>' +
+        '<span class="t">' + S.esc(ev.type) + '</span>' +
+        '<span class="tm">发生 ' + S.esc(ev.occurTime) + '</span>' +
+        '<span class="tm">上传 ' + S.esc(ev.uploadTime) + '</span>' +
+        (chk.ok ? U.badge('通过', 'success') : U.badge('错付', 'danger')) +
+        '<span class="acts">' +
+        '<button class="qc-link danger" data-qc="pf:evi:del:' + S.esc((r.ind || indId) + ':' + r.key + ':' + ev.no) + '">删除</button>' +
+        '</span>' +
+        '</header>' +
+        (chk.ok ? '' : '<div class="qc-evi-warn">时间校验不通过：' + S.esc(chk.reason) + '</div>') +
+        '<div class="qc-evi-bd">' + ps + '</div>' +
+        '</article>';
+    }).join('');
+    return '<div class="qc-evi-list">' + cards + '</div>';
+  }
+
+  /* ---------- TNM 分期质控（嵌在居民指标结果详情里） ---------- */
+  var TQ_CANCER = { C34: '肺', C50: '乳腺', C18: '结直肠', C16: '胃', C22: '肝', C53: '宫颈' };
+  /* 病例 → TNM 记录（优先取真实记录，否则按病例事实构造一条待质控记录） */
+  function tnmRecOf(r) {
+    var D = window.TQD;
+    if (!D) return null;
+    var real = D.findByMrn ? D.findByMrn(r.mrn) : null;
+    if (real) return { rec: real, virtual: false };
+    var code = String(r.ptnm || '').trim();
+    if (!/^[cp]?T/i.test(code)) code = 'p' + (code || 'T2N0M0');
+    if (!/^[cp]T/i.test(code)) code = 'p' + code;
+    var ln = r.lymph == null || String(r.lymph).trim() === '' ? '' : String(r.lymph).trim();
+    var rec = {
+      id: 'TNM-V-' + (r.resultId || r.key),
+      mrn: r.mrn, patientId: 'P-' + String(r.resultId || ''),
+      visitId: 'V-' + String(r.resultId || '') + '-01',
+      cancerType: TQ_CANCER[r.cancer] || '肺',
+      tnmCode: code,
+      ajccVersion: '第8版',
+      basisType: '影像+病理',
+      lymphNodes: ln,
+      metastasis: /M1/i.test(code) ? '见影像报告（远处转移）' : '',
+      diagDate: r.diagDate || '',
+      assessedAt: r.treatDate || r.diagDate || '',
+      assessor: r.doctor || '质控员',
+      status: '待质控',
+      responsible: r.doctor || ''
+    };
+    return { rec: rec, virtual: true };
+  }
+  /* 病例的「分期佐证材料索引」→ TNM 校验用的佐证形状（type 只认 影像/病理） */
+  function tnmEvsOf(r, list) {
+    return (list || []).filter(function (e) {
+      return /影像|CT|MRI|PET|超声|胃镜|肠镜/.test(e.type) || /病理|会诊/.test(e.type);
+    }).map(function (e) {
+      return {
+        id: e.no, type: /病理|会诊/.test(e.type) ? '病理' : '影像',
+        reportNo: e.no, uploadAt: (e.uploadTime || '').slice(0, 10),
+        summary: (e.paragraphs || []).join(' ').slice(0, 60)
+      };
+    });
+  }
+  /* TNM 分期质控区（N1/N2/N5 结论 + N3 主记录） */
+  /* TNM 分期质控区：只呈现「逻辑一致性」质控问题（N1）。
+     自动检查 T/N/M 分期是否符合临床或病理依据的逻辑关系，识别如
+     「N 分期为阳性但无淋巴结转移数」「M1 但无转移部位」这类矛盾项。
+     主记录字段、质量评分、组合码校验都已分别上移或移除，本卡只列矛盾项。 */
+  function tnmQcBlock(r, eviList) {
+    var D = window.TQD;
+    if (!D) return U.note('TNM 分期质控模块未加载，暂无法校验。');
+    var pack = tnmRecOf(r);
+    if (!pack) return U.note('未找到该病例的 TNM 分期记录。');
+    var evs = tnmEvsOf(r, eviList);
+    /* 只要逻辑一致性问题（L1~L6），不含组合码与评分提示 */
+    var lg = D.logicCheck(pack.rec, evs);
+    if (!lg.length) {
+      return '<div class="qc-tq-pass">✓ 未发现逻辑一致性矛盾项：' +
+        'T/N/M 分期与分期依据、淋巴结转移数、远处转移部位相互一致。</div>';
+    }
+    /* 错误在前、警告次之、提示最后 */
+    var order = { '错误': 0, '警告': 1, '提示': 2 };
+    lg.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
+    var rows = lg.map(function (x) {
+      var t = { '错误': 'danger', '警告': 'caution', '提示': 'info' }[x.level] || 'neutral';
+      return '<div class="it ' + t + '">' + U.badge(x.level, t) +
+        '<span class="src">' + S.esc(x.code || '') + '</span>' +
+        '<span class="d">' + S.esc(x.detail) + '</span></div>';
+    }).join('');
+    var errs = lg.filter(function (x) { return x.level === '错误'; }).length;
+    var warns = lg.filter(function (x) { return x.level === '警告'; }).length;
+    return '<div class="qc-tq">' +
+      '<div class="qc-tq-sum">共 <b>' + lg.length + '</b> 个质控问题' +
+      (errs ? ' · <span style="color:#a3253b">错误 ' + errs + '</span>' : '') +
+      (warns ? ' · <span style="color:#8a6314">警告 ' + warns + '</span>' : '') +
+      ' · 按严重程度排列</div>' +
+      '<div class="qc-tq-issues">' + rows + '</div>' +
       '</div>';
   }
 
@@ -958,7 +1285,127 @@
     '#pageContainer .qc-tbl .abn-row td{background:#fdf3f4}',
     '#pageContainer .qc-tbl .sum-row td{background:#f8fafc;font-weight:600;border-top:2px solid #e2e8f0}',
     /* 交叉矩阵：单元格是链接按钮，去掉默认内边距让它贴着列头右对齐 */
-    '#pageContainer .qc-tbl td.num .qc-link{padding:2px 0}'
+    '#pageContainer .qc-tbl td.num .qc-link{padding:2px 0}',
+    /* 被质控数据列表：居民/指标/科室三列是「主行 + 次行」双行单元格。
+       主行深色 13px，次行浅灰 11.5px 等宽（身份证、编码、工号对齐好看），
+       两行都 nowrap + ellipsis，靠 fit 测宽保证不挤压邻列。 */
+    '#pageContainer .qc-tbl td .qc-pf-cell{display:flex;flex-direction:column;gap:2px;min-width:0}',
+    '#pageContainer .qc-tbl td .qc-pf-cell .l1{font-size:13px;color:#1f2d3d;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#pageContainer .qc-tbl td .qc-pf-cell .l2{font-size:11.5px;color:#8a94a6;line-height:1.3;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    /* 判定原因列允许两行换行（长文案不撑破表格，也不被截成半句）。
+       必须压过 qc-ui.js 的 `#pageContainer table.qc-tbl.fixed td.txt{white-space:nowrap}`
+       —— 那条是 (1,3,2) 权重，这里写成 td.txt.qc-pf-reason-cell 得 (1,4,2) 才生效。 */
+    '#pageContainer table.qc-tbl.fixed td.txt.qc-pf-reason-cell{white-space:normal;line-height:1.45;color:#b42335}',
+    '#pageContainer .qc-tbl td .qc-pf-reason{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
+    /* 操作列「详情」按钮在窄列里不换行 */
+    '#pageContainer .qc-tbl td.act .qc-link{white-space:nowrap}',
+    /* 居民指标结果详情：四列键值表（键浅灰底、值白底），与登记系统台账同一观感。
+       窄屏（<900px）缩小键列宽度，值仍完整换行。 */
+    '#pageContainer .qc-res-tbl{width:100%;border-collapse:collapse;table-layout:fixed}',
+    '#pageContainer .qc-res-tbl th{width:96px;padding:9px 12px;background:#f8fafc;border:1px solid #e8edf3;' +
+      'font-size:12.5px;font-weight:600;color:#5b6673;text-align:left;vertical-align:middle;white-space:nowrap}',
+    '#pageContainer .qc-res-tbl td{padding:9px 12px;border:1px solid #e8edf3;font-size:13px;color:#1f2d3d;' +
+      'line-height:1.5;word-break:break-all;vertical-align:middle}',
+    /* 值列宽窄配比：键窄、值宽（居民姓名/指标名称/判定原因都要能读完整） */
+    '#pageContainer .qc-res-tbl col.c-k{width:104px}',
+    '#pageContainer .qc-res-tbl col.c-v{width:auto}',
+    '#pageContainer .qc-res-tbl td .badge{margin-right:2px}',
+    '@media(max-width:900px){#pageContainer .qc-res-tbl th{width:86px;padding:8px 10px;font-size:12px}' +
+      '#pageContainer .qc-res-tbl td{padding:8px 10px;font-size:12.5px}}',
+    /* 筛选卡：条件行 + 判定页签行合并成一张卡，表格卡只放表格 */
+    '#pageContainer .qc-filter-card{background:#fff;border:1px solid var(--border);border-radius:8px;' +
+      'padding:14px 16px 8px;margin-bottom:12px}',
+    '#pageContainer .qc-filter-card .qc-filter{margin-bottom:0}',
+    /* 判定下拉的选项文案较长（带计数），窄屏时 select 会撑宽导致这一排折行；
+       限定 max-width 让它与其它条件同排，超长由 text-overflow 省略。 */
+    '#pageContainer .qc-filter-card [data-qcv="verdict"]{max-width:190px}',
+    '#pageContainer .qc-filter-card .fg.w-mid{flex:1 1 0;min-width:0}',
+    '#pageContainer .qc-filter-card .qc-tabs-inbar{margin:10px 0 0;border-bottom:0;gap:2px}',
+    '#pageContainer .qc-filter-card .qc-tabs-inbar button{height:34px}',
+    /* 分期佐证材料索引：一材料一卡片（头部编号/类型/发生时间/上传时间/校验 + 正文） */
+    '.qc-evi-list{display:flex;flex-direction:column;gap:12px}',
+    '.qc-evi{border:1px solid #e6ebf2;border-radius:6px;background:#fff;overflow:hidden}',
+    '.qc-evi.bad{border-color:#f3c9ce;background:#fffbfb}',
+    '.qc-evi-hd{display:flex;align-items:center;gap:10px;padding:9px 14px;background:#f7f9fc;' +
+      'border-bottom:1px solid #eef2f7;flex-wrap:wrap}',
+    '.qc-evi.bad .qc-evi-hd{background:#fdf3f4;border-bottom-color:#f3c9ce}',
+    '.qc-evi-hd .no{font-size:12px;font-weight:700;color:#244765;background:#e8f0fa;' +
+      'border-radius:3px;padding:1px 7px;font-variant-numeric:tabular-nums}',
+    '.qc-evi-hd .t{font-size:13.5px;font-weight:700;color:#1f2d3d}',
+    '.qc-evi-hd .tm{font-size:12px;color:#5b6673;font-variant-numeric:tabular-nums}',
+    '.qc-evi-hd .acts{margin-left:auto;display:inline-flex;gap:10px}',
+    '.qc-evi-hd .acts .qc-link{font-size:12px}',
+    '.qc-evi-hd .acts .qc-link.danger{color:#b42335}',
+    '.qc-evi-warn{padding:7px 14px;background:#fdf3f4;border-bottom:1px solid #f3c9ce;' +
+      'font-size:12px;color:#b42335}',
+    '.qc-evi-bd{padding:12px 16px 14px;font-size:13px;color:#334155;line-height:1.85}',
+    '.qc-evi-bd p{margin:0 0 2px;text-indent:2em}',
+    '.qc-evi-bd p.qc-evi-sec{text-indent:0;font-weight:700;color:#1f2d3d;margin:8px 0 2px}',
+    '.qc-evi-bd p.qc-evi-sec:first-child{margin-top:0}',
+    '@media(max-width:900px){.qc-evi-bd{padding:10px 12px 12px;font-size:12.5px;line-height:1.8}' +
+      '.qc-evi-hd .tm{display:none}}',
+    /* 新增材料弹窗的表单 */
+    '.qc-form{display:flex;flex-direction:column;gap:12px}',
+    '.qc-form .row{display:flex;align-items:flex-start;gap:12px}',
+    '.qc-form .row .k{flex:0 0 88px;padding-top:7px;font-size:12.5px;color:#5b6673;text-align:right}',
+    '.qc-form .row .k i{color:#b42335;font-style:normal}',
+    '.qc-form .row select,.qc-form .row input,.qc-form .row textarea{flex:1;min-width:0;' +
+      'height:32px;padding:0 10px;border:1px solid #d6dee8;border-radius:4px;font-size:13px;' +
+      'color:#1f2d3d;background:#fff;font-family:inherit}',
+    '.qc-form .row textarea{height:auto;padding:8px 10px;line-height:1.6;resize:vertical}',
+    /* TNM 分期质控区：评分条 + 校验结论清单 */
+    '.qc-tq-h{font-size:12.5px;font-weight:700;color:#5b6673;margin:16px 0 8px;' +
+      'padding-left:8px;border-left:3px solid #244765;line-height:1.2}',
+    '.qc-tq-score{display:flex;gap:20px;align-items:flex-start;padding:12px 14px;' +
+      'background:#f8fafc;border:1px solid #e8edf3;border-radius:6px}',
+    '.qc-tq-score .v{flex:0 0 auto;text-align:center;padding-right:16px;border-right:1px solid #e2e8f0}',
+    '.qc-tq-score .v b{font-size:30px;color:#244765;font-variant-numeric:tabular-nums;line-height:1}',
+    '.qc-tq-score .v .u{font-size:12px;color:#8a94a6;margin-left:2px}',
+    '.qc-tq-score .v .g{display:block;margin-top:6px;font-size:12px;font-weight:700;' +
+      'border-radius:10px;padding:1px 8px}',
+    '.qc-tq-score .v .g.ok{background:#e8f6ec;color:#2b6b34}',
+    '.qc-tq-score .v .g.mid{background:#fff7e6;color:#8a6314}',
+    '.qc-tq-score .v .g.bad{background:#fdecef;color:#a3253b}',
+    '.qc-tq-score .items{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0}',
+    '.qc-tq-score .it{display:flex;align-items:center;gap:10px;font-size:12.5px}',
+    '.qc-tq-score .it .n{flex:0 0 84px;color:#475569}',
+    '.qc-tq-score .it .bar{flex:0 0 120px;height:6px;background:#e6ebf2;border-radius:3px;overflow:hidden}',
+    '.qc-tq-score .it .bar i{display:block;height:100%;background:#4b7bb5;border-radius:3px}',
+    '.qc-tq-score .it .s{flex:0 0 54px;color:#1f2d3d;font-variant-numeric:tabular-nums}',
+    '.qc-tq-score .it .f{flex:1;color:#b54708;font-size:11.5px;overflow:hidden;' +
+      'text-overflow:ellipsis;white-space:nowrap;min-width:0}',
+    '.qc-tq-score .pen{font-size:12px;color:#a3253b;margin-top:2px}',
+    '.qc-tq-issues{display:flex;flex-direction:column;gap:6px}',
+    '.qc-tq-issues .it{display:flex;align-items:baseline;gap:10px;padding:7px 12px;' +
+      'border-radius:4px;font-size:12.5px;line-height:1.6}',
+    '.qc-tq-issues .it.danger{background:#fdf3f4;border:1px solid #f3c9ce}',
+    '.qc-tq-issues .it.caution{background:#fffbf5;border:1px solid #f0e0c8}',
+    '.qc-tq-issues .it.info{background:#f5f8fc;border:1px solid #dde7f2}',
+    '.qc-tq-issues .it .src{flex:0 0 60px;color:#8a94a6;font-size:11.5px}',
+    '.qc-tq-issues .it .d{flex:1;color:#334155;min-width:0}',
+    '.qc-tq-pass{padding:12px 14px;background:#f6fcf8;border:1px solid #cfe8d8;' +
+      'border-radius:6px;color:#15803d;font-size:13px}',
+    /* TNM 逻辑质控卡：问题条数汇总行 */
+    '.qc-tq-sum{font-size:12.5px;color:#5b6673;margin-bottom:10px}',
+    '.qc-tq-sum b{color:#1f2d3d;font-size:14px}',
+    /* 详情表里的「质量评分」小徽标 */
+    '.qc-tq-mini{display:inline-flex;align-items:baseline;gap:6px}',
+    '.qc-tq-mini b{font-size:15px;color:#244765;font-variant-numeric:tabular-nums}',
+    '.qc-tq-mini .g{font-size:11.5px;font-weight:700;border-radius:9px;padding:1px 7px}',
+    '.qc-tq-mini .g.ok{background:#e8f6ec;color:#2b6b34}',
+    '.qc-tq-mini .g.mid{background:#fff7e6;color:#8a6314}',
+    '.qc-tq-mini .g.bad{background:#fdecef;color:#a3253b}',
+    /* TNM 组合码格式不合法时的补充说明 */
+    '.qc-tnm-bad{font-size:11.5px;color:#b42335;margin-left:2px}',
+    /* 字段表里的「质控问题」通栏列表（与判定原因同为整行） */
+    '.qc-issue-list{display:flex;flex-direction:column;gap:6px;padding:2px 0}',
+    '.qc-issue-list .it{display:flex;align-items:baseline;gap:10px;padding:6px 12px;' +
+      'border-radius:4px;font-size:12.5px;line-height:1.6}',
+    '.qc-issue-list .it.danger{background:#fdf3f4;border:1px solid #f3c9ce}',
+    '.qc-issue-list .it.caution{background:#fffbf5;border:1px solid #f0e0c8}',
+    '.qc-issue-list .it.info{background:#f5f8fc;border:1px solid #dde7f2}',
+    '.qc-issue-list .it .src{flex:0 0 60px;color:#8a94a6;font-size:11.5px}',
+    '.qc-issue-list .it .d{flex:1;color:#334155;min-width:0}'
   ].join('\n');
   var styleEl = document.createElement('style');
   styleEl.textContent = CSS;
@@ -1026,11 +1473,91 @@
     if (a === 'pf:backList') { window.navigateTo('qc-pf-detail'); return; }
     if (a === 'pf:back') { window.navigateTo(pageOf()); return; }
 
-    /* 病例质控详情（独立页面 qc-pf-case） */
+    /* 居民指标结果详情（独立页面 qc-pf-case，不是弹层）：
+       列表「详情」→ 页内展开字段表 + TNM 分期质控 + 分期佐证材料索引。 */
     if (a.indexOf('pf:case:') === 0) {
       var p = a.split(':');
-      P.caseInd = p[2]; P.caseKey = p.slice(3).join(':');
-      window.navigateTo('qc-pf-case');
+      openResultPage(p[2], p.slice(3).join(':'));
+      return;
+    }
+    /* 分子「修改」：复核时纠正"是否计入本指标分子"（演示口径，本次会话生效），
+       改完就地重绘当前详情页。 */
+    if (a.indexOf('pf:num:') === 0) {
+      var np = a.split(':');
+      var nInd = np[2], nKey = np.slice(3).join(':');
+      var cur = S.caseByKey(nInd, nKey);
+      if (!cur) { U.toast('未找到该质控结果'); return; }
+      var nv = !(cur.inNumerator == null ? cur.v === 'ok' : cur.inNumerator);
+      S.setCaseNumerator(nInd, nKey, nv);
+      U.toast('分子已改为「' + (nv ? '是' : '否') + '」，判定结论按复核口径保留');
+      if (window.qcRender) window.qcRender('qc-pf-case');
+      return;
+    }
+
+    /* ---------- 分期佐证材料索引：新增 / 删除 / 导出 ---------- */
+    if (a.indexOf('pf:evi:add:') === 0) {
+      var ap = a.slice('pf:evi:add:'.length).split(':');
+      var aInd = ap[0], aKey = ap.slice(1).join(':');
+      var ar = S.caseByKey(aInd, aKey);
+      if (!ar) { U.toast('未找到该质控结果'); return; }
+      openAddEvidence(ar, aInd);
+      return;
+    }
+    if (a.indexOf('pf:evi:del:') === 0) {
+      var dp = a.slice('pf:evi:del:'.length).split(':');
+      var dInd = dp[0], dKey = dp[1], dNo = dp[2];
+      var dr = S.caseByKey(dInd, dKey);
+      if (!dr) { U.toast('未找到该质控结果'); return; }
+      U.modal('删除材料 ' + dNo,
+        '<div class="qc-note warn">确定删除索引编号 <b>' + S.esc(dNo) + '</b> 的材料？' +
+        '删除后该材料不再作为本结果的佐证依据（演示口径：本次会话内生效）。</div>',
+        '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button>' +
+        '<button class="btn btn-danger btn-sm" data-qc="pf:evi:delok:' + S.esc(dInd + ':' + dKey + ':' + dNo) + '">确定删除</button>');
+      return;
+    }
+    if (a.indexOf('pf:evi:delok:') === 0) {
+      var kp = a.slice('pf:evi:delok:'.length).split(':');
+      var kInd = kp[0], kKey = kp[1], kNo = kp[2];
+      var kr = S.caseByKey(kInd, kKey);
+      if (!kr) { U.toast('未找到该质控结果'); return; }
+      var del = S.delEvidence(kKey, kInd, kr, kNo);
+      U.closeModal();
+      U.toast(del.ok ? '已删除材料 ' + kNo + '（剩余 ' + del.total + ' 条）' : '删除失败：' + del.error);
+      if (del.ok && window.qcRender) window.qcRender('qc-pf-case');
+      return;
+    }
+    if (a.indexOf('pf:evi:exp:') === 0) {
+      var xp = a.slice('pf:evi:exp:'.length).split(':');
+      var xInd = xp[0], xKey = xp.slice(1).join(':');
+      var xr = S.caseByKey(xInd, xKey);
+      if (!xr) { U.toast('未找到该质控结果'); return; }
+      var csv = S.evidenceCsv(xKey, xInd, xr);
+      try {
+        var blob = new Blob(['\ufeff' + csv.csv], { type: 'text/csv;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url; link.download = csv.fileName;
+        document.body.appendChild(link); link.click();
+        setTimeout(function () { URL.revokeObjectURL(url); link.remove(); }, 400);
+        U.toast('已导出材料索引 ' + csv.rows.length + ' 条（' + csv.fileName + '）');
+      } catch (e) {
+        U.toast('导出失败：' + (e && e.message ? e.message : '浏览器不支持'));
+      }
+      return;
+    }
+    if (a === 'pf:evi:save') {
+      saveEvidenceForm();
+      return;
+    }
+    /* 「查看 N 条证据诊疗记录」（台账字段版详情用）：弹层展示材料原文，
+       与下方「分期佐证材料索引」同一份材料，只是不占页面高度。 */
+    if (a.indexOf('pf:evi:') === 0) {
+      var vp = a.slice('pf:evi:'.length).split(':');
+      var vInd = vp[0], vKey = vp.slice(1).join(':');
+      var vr = S.caseByKey(vInd, vKey);
+      if (!vr) { U.toast('未找到该质控结果'); return; }
+      U.modal('证据诊疗记录（结果ID: ' + vr.resultId + '）', evidenceBody(vr),
+        '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>');
       return;
     }
     /* 审核修复 B02：「标记质控问题」「纳入整改」不再是纯 toast——
@@ -1083,7 +1610,7 @@
   /* 达标线来源切换已从界面移除（口径收敛到文档）：不再监听 data-qcl 的 change。
      若后台需要切换来源，直接调 S.setL1PassSource(indId, src) 后 rerender 即可。 */
 
-  /* 读取明细页条件条里「非地区」的下拉（机构/癌种）写回 P.scope。
+  /* 读取明细页条件条里的下拉与关键字，写回 P.scope。
      地区条件由级联控件 onQcCascade 负责写 P.scope.city/county，这里读取时保留它们。 */
   function readDetailScope() {
     var box = document.querySelector('[data-qcscope]');
@@ -1098,7 +1625,8 @@
     var sels = box.querySelectorAll('[data-qcs]');
     for (var k = 0; k < sels.length; k++) {
       var key = sels[k].getAttribute('data-qcs');
-      var val = sels[k].value;
+      /* 关键字输入框用 value 原样取值（去首尾空格），其余是下拉 */
+      var val = String(sels[k].value == null ? '' : sels[k].value).trim();
       if (val) sc[key] = val;
     }
     /* 机构必须落在当前市/区县内；没选地区时让地区跟随机构（与考核页同一口径，
@@ -1117,11 +1645,30 @@
     P.scope = Object.keys(sc).length ? sc : null;
     P.page = 1;
   }
-  /* 明细页条件条：机构下拉变化时即时重绘（癌种只是暂存，点「应用」才生效） */
+  /* 明细页条件条：机构下拉变化时即时重绘（癌种/指标只是暂存，点「查询」才生效）；
+     判定下拉同样即时生效（原来是一排页签，点了就切，现在也要保持"点了就切"的手感）。 */
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (!el || !el.getAttribute) return;
+    if (!document.querySelector('[data-qcscope]')) return;
+    /* 判定下拉：直接切状态重绘，不经过 readDetailScope（它只读 data-qcs） */
+    if (el.getAttribute('data-qcv') === 'verdict') {
+      P.verdict = el.value || 'ALL';
+      P.page = 1;
+      if (window.qcRender) window.qcRender('qc-pf-detail');
+      return;
+    }
     if (el.getAttribute('data-qcs') !== 'org') return;
+    readDetailScope();
+    if (window.qcRender) window.qcRender('qc-pf-detail');
+  });
+  /* 关键字输入框回车即查询（与站内其他检索框一致，不必再点按钮） */
+  document.addEventListener('keydown', function (ev) {
+    var el = ev.target;
+    if (!el || !el.getAttribute) return;
+    if (el.getAttribute('data-qcs') !== 'keyword') return;
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
     if (!document.querySelector('[data-qcscope]')) return;
     readDetailScope();
     if (window.qcRender) window.qcRender('qc-pf-detail');
@@ -1136,13 +1683,16 @@
     render: render,
     state: P,
     /* 隐藏页的面包屑锚点：挂在"来源指标"那一页下，extra 为当前条件/病例。
-       app.html 的 updateBreadcrumb 包装层调用它（找不到返回 null 走默认逻辑）。 */
+       app.html 的 updateBreadcrumb 包装层调用它（找不到返回 null 走默认逻辑）。
+       2026-12-08：详情页的父级必须用**记录自己的指标**（P.caseInd），
+       不能用当前页面指标（P.ind）—— 合并台账里点开的可能是别的指标的行，
+       否则会出现"临床分期评估率 › 分子病理检测率 · 病例详情"这种自相矛盾的面包屑。 */
     crumb: function (id) {
-      var indPage = pageOf(P.ind);
-      if (id === 'qc-pf-detail') return { menuId: indPage, extra: scopeLabel(P.scope) };
+      if (id === 'qc-pf-detail') return { menuId: pageOf(P.ind), extra: scopeLabel(P.scope) };
       if (id === 'qc-pf-case') {
-        var i = S.ind(P.caseInd || P.ind) || curInd();
-        return { menuId: indPage, extra: i.short + ' · 病例详情' };
+        var ci = P.caseInd || P.ind;
+        var i = S.ind(ci) || curInd();
+        return { menuId: pageOf(ci), extra: i.short + ' · 病例详情' };
       }
       return null;
     }

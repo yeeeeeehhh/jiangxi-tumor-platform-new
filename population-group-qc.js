@@ -58,9 +58,9 @@
   var FP_MAP = {
     '高危人群纳管主记录': [
       ['1', '加载高危人群纳管记录', '工具条「从来源系统加载」→ PGCD.reloadEnrolls；表格列 = 纳管ID/患者ID/依据/纳管时间/审核医生/审核状态'],
-      ['2', '校验纳管依据合规性', '「校验纳管依据」→ PGCD.checkBasis（家族史须 ≥2 名一级亲属确诊；说明 <6 字判依据模糊）'],
-      ['3', '验证纳管时间及时性', '「校验纳管时限」→ PGCD.checkTimeliness（确诊后 72 小时）；表格「时限」列实时显示'],
-      ['4', '输出纳管超时预警清单', '「超时预警清单」→ PGCD.lateList()，按超时小时数降序，可一键标记整改'],
+      ['2', '校验纳管依据合规性', '表格「依据合规」列实时判定（家族史须 ≥2 名一级亲属确诊）+ 筛选条「校验结论=依据不合规」'],
+      ['3', '验证纳管时间及时性', '表格「时限(h)」列实时显示（确诊后 72 小时，超时标红）+ 筛选条「校验结论=时限超时」'],
+      ['4', '输出纳管超时预警清单', '筛选条「校验结论=时限超时」即成清单（表格按超时小时数可读），行内「标记整改」一键处置'],
       ['5', '查询某患者的纳管质控状态', '行「查询」→ 详情页 pg-case|enroll|<纳管ID>：状态 / 审核人 / 审核时间 / 问题项'],
       ['6', '提交纳管质控意见', '详情页意见表单 → PGCD.submitOpinion(\'enroll\',…)；结论=通过/需整改，落日志'],
       ['7', '导出纳管质控结果报表', '「导出报表」→ PGCD.exportEnrollReport()：统计汇总 + 问题分布 + 依据分布 + 明细'],
@@ -107,7 +107,7 @@
     tab: TABS[0],
     page: { enroll: 1, archive: 1, group: 1 },
     filter: {
-      enroll: { state: '', basis: '', kw: '' },
+      enroll: { state: '', basis: '', check: '', kw: '' },
       archive: { state: '', code: '', kw: '' },
       group: { kind: '', state: '', kw: '' }
     },
@@ -215,6 +215,12 @@
       var p = D.patientOf(e.patientId) || {};
       if (f.state && e.state !== f.state) return false;
       if (f.basis && e.basis !== f.basis) return false;
+      if (f.check) {
+        var _t = D.checkTimeliness(e), _b = D.checkBasis(e);
+        if (f.check === '依据不合规' && _b.ok) return false;
+        if (f.check === '时限超时' && _t.ok) return false;
+        if (f.check === '全部通过' && !(_b.ok && _t.ok)) return false;
+      }
       if (kw) {
         var hay = (e.id + ' ' + e.patientId + ' ' + (p.name || '') + ' ' + (e.basisDetail || '')).toLowerCase();
         if (hay.indexOf(kw) < 0) return false;
@@ -237,16 +243,15 @@
 
     var bar = '<div class="pg-bar"><div class="acts">' +
       '<button class="btn btn-primary btn-sm" data-qc="pg:enroll:load">从来源系统加载</button>' +
-      '<button class="btn btn-outline btn-sm" data-qc="pg:enroll:basis">校验纳管依据</button>' +
-      '<button class="btn btn-outline btn-sm" data-qc="pg:enroll:time">校验纳管时限</button>' +
-      '<button class="btn btn-outline btn-sm" data-qc="pg:enroll:late">超时预警清单</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="pg:enroll:auto">批量自动标记整改</button>' +
+      '<button class="btn btn-ghost btn-sm" data-qc="pg:enroll:lateexport">导出超时清单</button>' +
       '<button class="btn btn-ghost btn-sm" data-qc="pg:enroll:export">导出报表</button>' +
       '</div><div class="pg-hint">判定口径：家族史须 ≥2 名一级亲属确诊；确诊后 ' + D.TIMELINESS_HOURS + ' 小时内完成纳管</div></div>';
 
     var fields = [
       { key: 'state', label: '质控状态', inner: sel('pgf-e-state', optAll(D.ENROLL_ST), ST.filter.enroll.state) },
       { key: 'basis', label: '纳管依据', inner: sel('pgf-e-basis', optAll(D.BASIS), ST.filter.enroll.basis) },
+      { key: 'check', label: '校验结论', inner: '<select id="pgf-e-check">' + ['', '依据不合规', '时限超时', '全部通过'].map(function (v) { return '<option value="' + E(v) + '"' + (ST.filter.enroll.check === v ? ' selected' : '') + '>' + (v || '全部') + '</option>'; }).join('') + '</select>' },
       { key: 'kw', label: '关键词', inner: '<input type="text" value="' + E(ST.filter.enroll.kw) + '" placeholder="纳管ID / 患者ID / 姓名">' }
     ];
 
@@ -755,24 +760,6 @@
       '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button><button class="btn btn-primary btn-sm" data-qc="pg:op:do:' + kind + ':' + id + '">提交</button>');
   }
 
-  function lateModal() {
-    var list = D.lateList();
-    var rows = list.map(function (x, i) {
-      var p = D.patientOf(x.enroll.patientId) || {};
-      return [{ h: String(i + 1) }, { h: E(x.enroll.id) }, { h: E(x.enroll.patientId) }, { h: E(p.name || '—') },
-      { h: E(x.enroll.basis) }, { h: E(x.enroll.diagDate) }, { h: E(x.enroll.enrollAt) },
-      { h: String(x.hours), cls: 'danger' }, { h: String(x.over), cls: 'danger' },
-      { h: E(x.enroll.owner || '未指派') },
-      { h: '<button class="qc-link" data-qc="pg:rect:' + x.enroll.id + '">标记整改</button>', raw: true }];
-    });
-    modal('纳管超时预警清单（' + list.length + ' 条）',
-      (list.length
-        ? '<div class="pg-warn">以下病例超过确诊后 ' + D.TIMELINESS_HOURS + ' 小时才完成纳管，按超时小时数降序，需人工介入。</div>' +
-        U.table(['#', '纳管ID', '患者ID', '患者', '纳管依据', '确诊日期', '纳管时间', '#时限(h)', '#超时(h)', '责任人', '操作'], rows, { fit: true })
-        : '<div class="pg-ok">✓ 当前无超时纳管病例。</div>') +
-      '<div style="margin-top:10px"><button class="btn btn-outline btn-sm" data-qc="pg:enroll:lateexport">导出超时清单</button></div>',
-      '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>');
-  }
 
   function staleModal() {
     var list = D.staleArchiveList();
@@ -825,35 +812,6 @@
   }
 
   /* ==================== 动作 ==================== */
-  function doEnrollCheck(kind) {
-    if (kind === 'basis') {
-      var bad = [], okc = 0;
-      D.enrolls().forEach(function (e) { var r = D.checkBasis(e); if (r.ok) okc++; else bad.push({ e: e, r: r }); });
-      var rows = bad.map(function (x, i) {
-        return [{ h: String(i + 1) }, { h: E(x.e.id) }, { h: E(x.e.patientId) }, { h: E(x.e.basis) },
-        { h: E(x.r.issues.map(function (y) { return y.code; }).join('、')) }, { h: E((x.r.issues[0] || {}).reason || '') }];
-      });
-      modal('纳管依据合规性校验（' + (bad.length ? bad.length + ' 条不合规' : '全部合规') + '）',
-        '<div class="' + (bad.length ? 'pg-warn' : 'pg-ok') + '">合规 ' + okc + ' 条 / 不合规 ' + bad.length + ' 条。判定口径：家族史须提供 ≥2 名一级亲属确诊材料；依据说明须 ≥6 字且能核对到来源单据。</div>' +
-        U.table(['#', '纳管ID', '患者ID', '依据', '问题类型', '判定说明'], rows, { fit: true, empty: '全部纳管依据均符合定义' }),
-        '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>');
-      return;
-    }
-    if (kind === 'time') {
-      var stat = D.runEnrollChecks();
-      var late = D.lateList();
-      modal('纳管时限及时性校验',
-        '<div class="' + (late.length ? 'pg-warn' : 'pg-ok') + '">共校验 ' + stat.total + ' 条，超时 ' + late.length + ' 条（超时率 ' +
-        (stat.total ? Math.round(100 * late.length / stat.total) : 0) + '%）。时限口径：确诊后 ' + D.TIMELINESS_HOURS + ' 小时内完成纳管。</div>' +
-        U.table(['#', '纳管ID', '患者ID', '确诊日期', '纳管时间', '#时限(h)', '#超时(h)'],
-          late.slice(0, 20).map(function (x, i) {
-            return [{ h: String(i + 1) }, { h: E(x.enroll.id) }, { h: E(x.enroll.patientId) },
-            { h: E(x.enroll.diagDate) }, { h: E(x.enroll.enrollAt) }, { h: String(x.hours), cls: 'danger' }, { h: String(x.over), cls: 'danger' }];
-          }), { compact: true, empty: '无超时记录' }),
-        '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>');
-      return;
-    }
-  }
 
   function exportLate() {
     var list = D.lateList();
@@ -899,7 +857,7 @@
         window.showConfirm('重置演示数据', '将清空本模块的纳管 / 档案 / 分组数据并按初始规则重新播种。确定继续吗？', function () {
           D.reset();
           ST.page = { enroll: 1, archive: 1, group: 1 };
-          ST.filter = { enroll: { state: '', basis: '', kw: '' }, archive: { state: '', code: '', kw: '' }, group: { kind: '', state: '', kw: '' } };
+          ST.filter = { enroll: { state: '', basis: '', check: '', kw: '' }, archive: { state: '', code: '', kw: '' }, group: { kind: '', state: '', kw: '' } };
           ST.detail = { kind: '', id: '' };
           ST.tab = TABS[0];
           refresh(); U.toast('演示数据已重置');
@@ -940,7 +898,7 @@
         if (vv === 'pass') ST.filter.enroll.state = '已通过';
         if (vv === 'rectify') ST.filter.enroll.state = '需整改';
         if (vv === 'wait') ST.filter.enroll.state = '待质控';
-        if (vv === 'late') { ST.filter.enroll.state = ''; lateModal(); }
+        if (vv === 'late') { ST.filter.enroll.state = ''; ST.filter.enroll.check = '时限超时'; }
       } else if (kk === 'archive') {
         ST.tab = '患者标准化健康档案';
         if (vv === 'pass') ST.filter.archive.state = '已通过';
@@ -993,9 +951,6 @@
       U.toast(rr2.added ? '已从筛查系统加载 ' + rr2.added + ' 条新纳管记录' : '没有新的待纳管患者');
       refresh(); return;
     }
-    if (a === 'pg:enroll:basis') { doEnrollCheck('basis'); return; }
-    if (a === 'pg:enroll:time') { doEnrollCheck('time'); return; }
-    if (a === 'pg:enroll:late') { lateModal(); return; }
     if (a === 'pg:enroll:lateexport') { exportLate(); return; }
     if (a === 'pg:enroll:export') {
       var se = D.exportEnrollReport();

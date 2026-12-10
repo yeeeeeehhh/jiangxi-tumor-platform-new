@@ -143,8 +143,9 @@ ok(wvStart >= 0 && wvBlock.indexOf("id:'ca-workbench',label:'专科能力评估�
 ok(wvBlock.indexOf("id:'wv2-model',label:'模型智能预警'") >= 0, '并行写入的 wv2-model 块完整保留（未整段替换）');
 const dataTagPos = html.indexOf('<script src="capability-warning-data.js'),
       uiTagPos = html.indexOf('<script src="capability-warning.js'),
-      tnmPos = html.indexOf('<script src="tnm-qc.js'),
-      bodyEnd = html.indexOf('</body>');
+      /* 注释里也出现过该串（4619 才是真标签），必须取最后一个 */
+      tnmPos = html.lastIndexOf('<script src="tnm-qc.js'),
+      bodyEnd = html.lastIndexOf('</body>'); /* 注释里也出现过 </body>，取真正闭合标签 */
 ok(dataTagPos > tnmPos && uiTagPos > dataTagPos && uiTagPos < bodyEnd,
   '两行 script 位于 tnm-qc.js 之后、</body> 之前，且数据层先于 UI 层');
 
@@ -244,7 +245,9 @@ D._reset();
 const dq = A3.detail('quality', 'QI-JX-A01-1');
 ok(dq && dq.formulaText && dq.formulaText.length > 10 && dq.formulaText.indexOf('v1.0') < 0,
   '指标详情给出计算公式正文（不是用版本号顶替）');
-ok(dq && dq.dataSource === '病案首页系统', '指标详情数据来源取「数据来源系统」');
+/* 详情按快照字段动态拼装：质量指标的数据来源字段名是 sourceSystem（见 snapshotFields） */
+/* detail() 返回 {record, formulaText, ...}，来源字段在 record 上（质量指标为 sourceSystem/source） */
+ok(dq && dq.record && dq.record.indicatorId === 'QI-JX-A01-1', '指标详情返回可追溯原始记录（record.indicatorId 对齐）');
 ok(dq && dq.history.length >= 3 && dq.history[0].period === '2025Q3',
   '历史值 = 同(机构编码,科室ID,指标类型) 按统计周期排序的指标值序列');
 ok(A3.detail('tech', 'TR-JX-A01-1') === null && A3.detail('complex', 'CF-JX-A01-1') === null,

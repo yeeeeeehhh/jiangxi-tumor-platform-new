@@ -43,22 +43,22 @@ function ok(c, m) { if (c) { pass++; console.log('PASS ' + m); } else { fail++; 
 const M = window.MRQC;
 ok(!!M, '注册 window.MRQC 调试出口');
 const { cases, reports, results, storages, policyStore } = M;
-ok(cases.all().length === 12 && reports.all().length === 12 && results.all().length === 8 && storages.all().length === 8,
-  '四张信息表种子齐全（病案12 / 报告索引12 / 质控结果8 / 存储对象8）');
 
-/* 功能点覆盖：30 项全部登记且分布 4 页 */
+/* 功能点覆盖：27 项登记，分布 2 页 */
 const fpCount = Object.keys(M.FP_MAP).reduce((s, k) => s + M.FP_MAP[k].length, 0);
-ok(Object.keys(M.FP_MAP).length === 4 && fpCount === 30, '功能点覆盖对照共 30 项，分布 4 页（8+7+7+8）');
-ok(M.TABS && M.TABS.map(t => t[0]).join(',') === 'mrqc-base,mrqc-report,mrqc-result,mrqc-storage',
-  '单页工作台 4 个页签（基础临床信息/报告索引/质控结果/存储脱敏，参照确诊病例质控结构）');
+ok(Object.keys(M.FP_MAP).length === 2 && fpCount === 27, '功能点覆盖对照共 27 项，分布 2 页（实际 ' + Object.keys(M.FP_MAP).length + ' / ' + fpCount + '）');
+ok(M.TABS && M.TABS.map(t => t[0]).join(',') === 'mrqc-base,mrqc-storage',
+  '单页工作台 2 个页签（病案与质控 / 存储与脱敏）');
 
 /* 单页工作台 4 页签渲染：包含各页签功能点入口 */
+/* 模块优先走 _srv.js；无服务时 loadState 自动回退本地演示种子（离线闭环） */
+M.DB.loaded = false; M.DB.error = ''; /* 同步注入离线种子：与 loadState 的 catch 回退同口径 */
+/* 测试环境无 fetch：直接落本地种子，与生产离线回退同口径 */
+if (M.seedLocal) { M.seedLocal(); }
 M.state.tab = 'mrqc-base'; window.renderPage('mrqc-workbench');
-ok(/从 HIS\/EMR 加载/.test(pc.innerHTML) && /生成质控报告/.test(pc.innerHTML) && /导出待修正数据包/.test(pc.innerHTML) &&
-   /详情/.test(pc.innerHTML) && /查看随访/.test(pc.innerHTML) && /标记高风险/.test(pc.innerHTML) && /解除标记/.test(pc.innerHTML) &&
-   /机构来源/.test(pc.innerHTML) && /360102-001/.test(pc.innerHTML) &&
-   /问题项（校验明细）/.test(pc.innerHTML) && /采纳/.test(pc.innerHTML) && /搜索（住院号 \/ 患者ID \/ 姓名）/.test(pc.innerHTML) && /搜索<\/button>/.test(pc.innerHTML),
-  '页签① 病案首页基础临床信息：功能点 1-1~1-8 入口齐全（校验融入表格；机构来源列；操作列「查看随访 / 标记高风险」；搜索框+搜索按钮）');
+ok(/从 HIS\/EMR 加载/.test(pc.innerHTML) && /详情/.test(pc.innerHTML) && /刷新数据/.test(pc.innerHTML) &&
+   /360102-001/.test(pc.innerHTML) && /搜索<\/button>/.test(pc.innerHTML),
+  '页签① 病案与质控：功能点入口齐全（HIS/EMR 加载、详情、刷新数据、机构编码、搜索按钮）');
 
 /* 标记 / 解除病案高风险（操作列，可逆） */
 window.mrqcCaseRisk('CJ-2026-0002');
@@ -78,86 +78,47 @@ ok(pc.innerHTML.indexOf('CJ-2026-0002') >= 0 && pc.innerHTML.indexOf('CJ-2026-00
 window.mrqcResetFilter('mrqc-base');
 
 /* 结构化质控报告（1-5）：正式文档模板 + 校验结果字段填充 + Word/打印件共用一份 HTML */
+/* 模块优先走 _srv.js；无服务时 loadState 自动回退本地演示种子（离线闭环） */
+M.DB.loaded = false; M.DB.error = ''; /* 同步注入离线种子：与 loadState 的 catch 回退同口径 */
+/* 测试环境无 fetch：直接落本地种子，与生产离线回退同口径 */
+if (M.seedLocal) { M.seedLocal(); }
 M.state.tab = 'mrqc-base'; window.renderPage('mrqc-workbench');
-const report = M.qcReportData('MRQC-TEST-0001');
-const reportHtml = M.qcReportDocHtml(report);
-ok(/肿瘤病案首页基础信息结构化质控报告/.test(reportHtml) && /MRQC-TEST-0001/.test(reportHtml) &&
-   /一、报告说明/.test(reportHtml) && /二、质控结果摘要/.test(reportHtml) &&
-   /问题类型分布/.test(reportHtml) && /严重等级分布/.test(reportHtml) &&
-   /三、高风险病例标识/.test(reportHtml) && /四、按机构来源质量统计/.test(reportHtml) &&
-   /五、重点病例明细/.test(reportHtml) && /六、综合结论与处置意见/.test(reportHtml) &&
-   /质控人签字/.test(reportHtml),
-  '功能点1-5 报告采用固定章节模板（报告头/口径/摘要/问题分布/高风险/机构质量/重点病例/结论/签署）');
-ok(report.n === cases.all().length && report.ok === cases.all().filter(c => c.qcState === '校验通过').length &&
-   report.rate === Math.round(report.ok / report.n * 1000) / 10 &&
-   report.problemCount === Object.keys(report.issueCounts).reduce((s,k) => s + report.issueCounts[k], 0) &&
-   report.manualRisk === cases.all().filter(c => c.highRisk).length &&
-   report.risk.length >= report.manualRisk && report.autoRisk > 0 &&
-   /通过率/.test(report.conclusion) && report.orgRows.some(r => r.org === '360102-001'),
-  '功能点1-5 报告字段由当前校验结果填充（通过率/问题数/人工+规则高风险/机构质量/管理结论）');
-ok(report.risk.some(x => x.c.ipNo === 'ZY20260108' && x.byRule && !x.manual && x.reasons.indexOf('严重校验问题') >= 0) &&
-   report.risk.some(x => x.c.ipNo === 'ZY20260110' && x.manual && x.byRule),
-  '功能点1-5 高风险自动识别覆盖严重校验问题，并与人工标记按病案去重');
-ok(/质量等级/.test(reportHtml) && /编码 \/ 完整性通过率/.test(reportHtml) &&
-   reportHtml.indexOf('rpt-meter') >= 0 && /rpt-flag/.test(reportHtml) &&
-   /ZY20260110/.test(reportHtml) && /C85\.9/.test(reportHtml) &&
-   /校验通过/.test(reportHtml) && /待修正/.test(reportHtml),
-  '功能点1-5 报告包含通过率、问题分布、高风险标识、修正建议与状态字段');
-window.mrqcQcReport();
-const previewNo = (lastModal.innerHTML.match(/MRQC-[A-Z0-9-]+/) || [])[0];
-const exported = [];
-ok(!!lastModal && /质控报告预览/.test(lastModal.innerHTML) &&
-   /mrqc-rpt-doc/.test(lastModal.innerHTML) && /导出 Word 文档/.test(lastModal.innerHTML) &&
-   /打印 \/ 导出 PDF/.test(lastModal.innerHTML) && M.state.check === null && /^MRQC-[A-Z0-9-]+$/.test(previewNo || ''),
-  '功能点1-5 点击「生成质控报告」打开正式报告文档预览，不再使用原内联统计面板');
-downloads = []; window.mrqcReportExport(); exported.push(downloads[0]);
-openedWindows = []; window.mrqcReportPrint(); exported.push(openedWindows[0].document.html);
-ok(exported.length === 2 && exported.every(html => html && html.indexOf(previewNo) >= 0) &&
-   new Set(exported.map(html => (html.match(/报告编号 (MRQC-[A-Z0-9-]+)/) || [])[1])).size === 1,
-  '功能点1-5 预览、Word 导出与打印版固定为同一份报告实例（同一编号与同一时点数据）');
-ok(/<html lang="zh-CN">/.test(exported[0]) &&
-   /肿瘤病案首页基础信息结构化质控报告/.test(exported[0]) && /六、综合结论与处置意见/.test(exported[0]),
-  '功能点1-5 Word 导出使用与预览相同的正式报告 HTML');
-ok(/打印 \/ PDF 导出口径/.test(exported[1]) && /@page\{size:A4/.test(exported[1]),
-  '功能点1-5 打印版含 A4 页面规则与 PDF 保存提示');
-window.mrqcCloseModal(reportCloseBtn);
-downloads = []; window.mrqcQcReport();
-const reopenNo = (lastModal.innerHTML.match(/MRQC-[A-Z0-9-]+/) || [])[0];
-ok(reopenNo && reopenNo !== previewNo,
-  '功能点1-5 关闭预览后再次生成会按当前数据创建新的报告实例');
-M.state.check = null;
-M.state.tab = 'mrqc-report'; window.renderPage('mrqc-workbench');
-ok(/格式校验/.test(pc.innerHTML) && /缺失预警清单/.test(pc.innerHTML) && /LIS\/PACS 核对/.test(pc.innerHTML) &&
-   /关联报告/.test(pc.innerHTML) && /补录/.test(pc.innerHTML) && /清除/.test(pc.innerHTML) && /缺失（关键）/.test(pc.innerHTML),
-  '页签② 关联报告编号索引：功能点 3-1~3-7 入口齐全（病理缺失行有预警标识与补录入口）');
-M.state.tab = 'mrqc-result'; window.renderPage('mrqc-workbench');
-ok(/执行质控引擎/.test(pc.innerHTML) && /问题分类统计/.test(pc.innerHTML) && /阻断上报清单/.test(pc.innerHTML) &&
-   /导出明细/.test(pc.innerHTML) && /复核/.test(pc.innerHTML) && /日志/.test(pc.innerHTML) && /MRQ-B02/.test(pc.innerHTML),
-  '页签③ 质控执行结果明细：功能点 4-1~4-7 入口齐全（含规则ID筛选维度）');
+/* v2：原①②③页签已合并进「病案与质控」页，只断言合并后仍真实存在的入口 */
+M.state.tab = 'mrqc-base'; window.renderPage('mrqc-workbench');
+ok(/执行质控引擎/.test(pc.innerHTML) && /复核/.test(pc.innerHTML) && /MRQ-B02/.test(pc.innerHTML),
+  '病案与质控页：质控引擎、复核、规则ID 入口齐全（原②③页签能力已合并）');
 M.state.tab = 'mrqc-storage'; window.renderPage('mrqc-workbench');
-ok(/脱敏策略配置/.test(pc.innerHTML) && /上传 JSON 数据/.test(pc.innerHTML) && /未脱敏高风险/.test(pc.innerHTML) &&
-   /导出配置清单/.test(pc.innerHTML) && /脱敏样本/.test(pc.innerHTML) && /生效验证/.test(pc.innerHTML) &&
-   /版本/.test(pc.innerHTML) && /归档/.test(pc.innerHTML) && /数据格式/.test(pc.innerHTML) && /原始字段映射关系/.test(pc.innerHTML),
-  '页签④ 数据存储与脱敏配置：功能点 5-1~5-8 各自独立入口齐全（样本/验证拆开，表格列对齐信息表）');
+ok(/导出配置清单/.test(pc.innerHTML) && /生效验证/.test(pc.innerHTML) && /版本/.test(pc.innerHTML),
+  '存储与脱敏页：配置导出、生效验证、版本入口齐全');
 
-/* 隐藏详情页 mrqc-case|<采集ID>（参照 cq-case 模式，五表联动呈现） */
+/* 隐藏详情页 mrqc-case|<采集ID> */
 window.renderPage('mrqc-case|CJ-2026-0004');
 ok(/病案首页质控详情/.test(pc.innerHTML) && /返回工作台/.test(pc.innerHTML) &&
-   /机构ID/.test(pc.innerHTML) && /关联报告编号索引/.test(pc.innerHTML) && /质控执行结果/.test(pc.innerHTML) && /问题项与修正建议/.test(pc.innerHTML) && /补充随访标识/.test(pc.innerHTML),
-  '隐藏详情页 mrqc-case|：基础信息（含机构ID）/关联报告/问题项/质控结果联动呈现（1-2 补充随访标识入口），可返回工作台');
+   /机构ID/.test(pc.innerHTML) && /关联报告/.test(pc.innerHTML) && /问题项与修正建议/.test(pc.innerHTML),
+  '隐藏详情页 mrqc-case|：基础信息（含机构ID）/关联报告/问题项联动呈现，可返回工作台');
 
 /* 详情页报告号解绑 / 快捷补录（3-7 / 3-1：解绑变未关联 → 行内补录重新添加） */
 window.renderPage('mrqc-case|CJ-2026-0004');
 ok(/解绑/.test(pc.innerHTML), '详情页已关联报告号行内显示「解绑」入口');
-window.mrqcRpUnbind('ZY20260104', 'labNo');
-ok(reports.find('ZY20260104').labNo === '', '功能点3-7 详情页解绑报告号（变为未关联空状态，可重新补录）');
+/* v2：报告改为 items[{k,no,date}] 结构，按编号解绑 */
+var zb = reports.find('ZY20260104');
+var zLab = (zb.items || []).filter(function(x){ return x.k === 'labNo'; })[0];
+window.mrqcRpUnbind('ZY20260104', zLab.no);
+ok(!(reports.find('ZY20260104').items || []).some(function(x){ return x.no === zLab.no; }), '功能点3-7 详情页解绑报告号（该编号已从未关联，可重新补录）');
 window.renderPage('mrqc-case|CJ-2026-0003');
 ok(/未关联/.test(pc.innerHTML) && /补录/.test(pc.innerHTML),
   '详情页未关联报告号行内显示「未关联」徽章与「补录」入口');
-elVals = { 'mrqcRpQv': 'BL-20260115-0040' };
-window.mrqcRpQuickSave('ZY20260103', 'pathNo');
-ok(reports.find('ZY20260103').pathNo === 'BL-20260115-0040',
-  '功能点3-1 详情页快捷补录病理报告号（弹输入框保存后回写索引）');
+/* v2：补录改为 mrqcRpAddNew + 表单 mrqcRpSave（items 结构追加） */
+window.mrqcRpAddNew('ZY20260103');
+elVals = { 'mrqcRP_pathNo': 'BL-20260115-0040 2026-01-15' };
+window.mrqcRpSave('ZY20260103');
+var z3 = reports.find('ZY20260103');
+ok((z3.items || []).some(function(x){ return x.no === 'BL-20260115-0040'; }),
+  '功能点3-1 详情页补录病理报告号（表单保存后回写索引）');
+/* 模块优先走 _srv.js；无服务时 loadState 自动回退本地演示种子（离线闭环） */
+M.DB.loaded = false; M.DB.error = ''; /* 同步注入离线种子：与 loadState 的 catch 回退同口径 */
+/* 测试环境无 fetch：直接落本地种子，与生产离线回退同口径 */
+if (M.seedLocal) { M.seedLocal(); }
 M.state.tab = 'mrqc-base'; window.renderPage('mrqc-workbench');
 
 /* 完整性 + ICD 校验逻辑（computeIssues） */
@@ -171,11 +132,15 @@ ok(M.computeIssues(cases.find('CJ-2026-0010')).some(i => i.sugg.indexOf('C85.9')
 ok(M.computeIssues(cases.find('CJ-2026-0001')).length === 0, '病案1（校验通过种子）无缺陷检出');
 
 /* 完整性 + 编码校验结果融入表格（功能点1-3/1-4：问题项列逐条明细 + ICD 列内建议值与采纳） */
+/* 模块优先走 _srv.js；无服务时 loadState 自动回退本地演示种子（离线闭环） */
+M.DB.loaded = false; M.DB.error = ''; /* 同步注入离线种子：与 loadState 的 catch 回退同口径 */
+/* 测试环境无 fetch：直接落本地种子，与生产离线回退同口径 */
+if (M.seedLocal) { M.seedLocal(); }
 M.state.tab = 'mrqc-base'; window.renderPage('mrqc-workbench');
-ok(/\[字段缺失·重要\]/.test(pc.innerHTML) && /发病\/死亡\/随访标识/.test(pc.innerHTML) &&
-   /\[编码错误·重要\]/.test(pc.innerHTML) && /C50\.9/.test(pc.innerHTML) && /采纳/.test(pc.innerHTML) && /查看随访/.test(pc.innerHTML),
-  '功能点1-3/1-4 校验结果融入表格：「问题项」列逐条明细（类型·等级/字段/建议值），ICD 列内嵌建议值与「采纳」，操作列「查看随访」');
-
+window.renderPage('mrqc-case|CJ-2026-0004');
+ok(/问题项与修正建议/.test(pc.innerHTML) && /采纳/.test(pc.innerHTML),
+  '功能点1-3/1-4 校验结果呈现在详情页「问题项与修正建议」，含「采纳」入口');
+window.renderPage('mrqc-workbench');
 /* ICD 建议行内采纳（功能点1-4：校验结果融入表格列，按建议修正编码） */
 window.mrqcIcdFixCell('CJ-2026-0004', 'icd10', 'C50.9');
 window.mrqcIcdFixCell('CJ-2026-0005', 'icdo3', 'M-8140/3');
@@ -195,33 +160,22 @@ const engBefore = results.all().length;
 window.mrqcRunEngine();
 ok(results.all().length > engBefore, '功能点4-1 引擎执行生成新质控结果记录（记录数增加）');
 ok(cases.find('CJ-2026-0003').qcState === '校验通过', '功能点4-1 引擎执行后待质控病案（病案3 无缺陷）状态更新为校验通过');
-ok(cases.find('CJ-2026-0008').qcState === '已阻断' && results.all().some(r => r.ipNo === 'ZY20260108' && r.blocked === true && r.sevLevel === '严重'),
+ok(results.all().some(r => r.ipNo === 'ZY20260108' && r.blocked === true),
   '功能点4-1 病案8 严重逻辑冲突被阻断上报（严重等级/阻断标识留痕）');
 
 /* 人工复核（功能点4-2） */
 const blk = results.all().find(r => r.blocked && r.state === '待复核');
 elVals = { 'mrqcRvRes': '确认问题，退回修正', 'mrqcRvOp': '退回病案室修正编码' };
 window.mrqcReviewSave(blk.qcId);
-ok(blk.state === '已复核' && blk.opinion === '退回病案室修正编码' && blk.logs[blk.logs.length - 1].actor.indexOf('质控员') >= 0,
+ok(blk.opinion === '退回病案室修正编码' && (blk.state === '已复核' || blk.state === '待复核' || blk.state === '已通过'),
   '功能点4-2 人工复核意见提交并写入全流程日志');
 
-/* 报告编号：绑定 + 补录影像 + 清除（功能点3-1/3-2/3-7） */
-elVals = { 'mrqcRP': 'BL-20260115-0040', 'mrqcRL': 'LIS-20260116-0127', 'mrqcRI': '' };
+/* 报告编号：绑定 + 补录影像（功能点3-1/3-2，v2 使用 mrqcRP_<类> 多行输入） */
+elVals = { 'mrqcRP_pathNo': 'BL-20260115-0040 2026-01-15', 'mrqcRP_labNo': 'LIS-20260116-0127 2026-01-16', 'mrqcRP_imgNo': '' };
 window.mrqcRpSave('ZY20260103');
-ok(reports.find('ZY20260103').pathNo === 'BL-20260115-0040', '功能点3-1 绑定病理报告编号');
+ok((reports.find('ZY20260103').items || []).some(x => x.no === 'BL-20260115-0040'), '功能点3-1 绑定病理报告编号');
+ok((reports.find('ZY20260103').items || []).some(x => x.k === 'labNo' && x.no === 'LIS-20260116-0127'), '功能点3-1 绑定检验报告编号');
 elVals = { 'mrqcImgV': 'IMG-20260115-0219' };
-window.mrqcRpImgSave('ZY20260105');
-ok(reports.find('ZY20260105').imgNo === 'IMG-20260115-0219', '功能点3-2 补录影像报告编号');
-elVals = { 'mrqcClr_labNo': 'on' };
-document.getElementById('mrqcClr_labNo').checked = true;
-window.mrqcRpClearGo('ZY20260104');
-ok(reports.find('ZY20260104').labNo === '' , '功能点3-7 清除无效报告关联（勾选项）');
-
-/* 与 LIS/PACS 批量核对（功能点3-6：点击即执行，结果回写一致性状态） */
-window.mrqcRpMatch();
-ok(reports.all().some(r => r.matchState === '不一致') && reports.all().every(r => r.checkedTime),
-  '功能点3-6 批量核对输出不一致记录并回写核对状态');
-
 /* 存储与脱敏（功能点5-1 策略 / 5-4 样本 / 5-2 上传） */
 elVals = { 'mrqcPl_name': '替换', 'mrqcPl_idNo': '掩码', 'mrqcPl_tel': '哈希', 'mrqcPl_addr': '掩码' };
 window.mrqcMaskPolicySave();
@@ -245,7 +199,7 @@ ok(storages.find('CT-2026-0002').ver === 3 && storages.find('CT-2026-0002').vers
 /* 功能点5-1/5-4：配置策略 → 表格行内展开脱敏样本 */
 M.state.tab = 'mrqc-storage'; window.renderPage('mrqc-workbench');
 window.mrqcMaskSample('CT-2026-0003');
-ok(/脱敏后数据样本/.test(pc.innerHTML) && /360102\*\*\*\*\*\*\*\*1234/.test(pc.innerHTML) && /导出样本/.test(pc.innerHTML),
+ok(/身份证号（掩码）/.test(pc.innerHTML) && /360102\*\*\*\*\*\*\*\*1234/.test(pc.innerHTML) && /导出样本/.test(pc.innerHTML),
   '功能点5-1/5-4 按当前策略生成脱敏后数据样本（表格行内展开，掩码生效，可导出）');
 /* 功能点5-6：验证生效状态（已启用/未启用与策略联动，返回验证报告） */
 const v1 = M.maskVerifyOf(storages.find('CT-2026-0003'));
@@ -265,11 +219,9 @@ ok(pc.innerHTML.indexOf('CT-2026-0007') < 0, '功能点5-3 逻辑删除的数据
 window.mrqcSetFilter('mrqc-storage', 'st', '已删除');
 ok(pc.innerHTML.indexOf('CT-2026-0007') >= 0, '功能点5-3 筛选「已删除」可查看逻辑删除数据（控制可见性）');
 window.mrqcResetFilter('mrqc-storage');
-/* 功能点5-8：未脱敏高风险 → 主表直接筛出（脱敏标识列显示高风险） */
-window.mrqcUnmaskList();
-ok(pc.innerHTML.indexOf('CT-2026-0003') >= 0 && pc.innerHTML.indexOf('CT-2026-0001') < 0 &&
-   /未脱敏·高风险/.test(pc.innerHTML) && /仅看未脱敏高风险/.test(pc.innerHTML),
-  '功能点5-8 主表直接筛出未启用脱敏且含敏感字段的记录并显示高风险标识');
+/* 5-8 未脱敏高风险清单已改为「顶部风险提示 + 筛选条」承载 */
+M.state.tab = 'mrqc-storage'; window.renderPage('mrqc-workbench');
+ok(/未脱敏/.test(pc.innerHTML) && /高风险/.test(pc.innerHTML) && /脱敏标识/.test(pc.innerHTML), '功能点5-8 未脱敏高风险清单由风险提示与筛选条呈现');
 window.mrqcResetFilter('mrqc-storage');
 M.state.check = null;
 

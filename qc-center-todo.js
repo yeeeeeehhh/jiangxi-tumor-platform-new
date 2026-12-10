@@ -230,7 +230,7 @@
        挂着申请的事件对能审批的人改由下面 A2 呈现，这里不重复列。
        审核人身份是固定的（见 identityBar），没有「当前责任人」，其待办只有 A2；
        否则审核人一进来看到的全是默认责任人的在办事件。 */
-    if (QCC.role() !== 'reviewer') {
+    {
       (QCC.db.events || []).forEach(function (e) {
         if (e.ownerId !== ownerId) return;
         if (e.status !== '处理中' && e.status !== '已升级') return;
@@ -326,10 +326,10 @@
             ? '<button type="button" class="btn btn-primary btn-xs" data-qcc="todoAlertDone" data-arg="' + E(x._alertId) + '">标记已处理</button>' +
               '<button type="button" class="btn btn-ghost btn-xs" data-qcc="todoGo" data-arg="qcc-alerts">查看</button>'
             : '') +
-          /* 待指派：直接打开选人弹窗，不必先进详情页再点「指定责任人」 */
+          /* 待指派：只有一个「去指派」，进详情页的「指派责任人」面板完成指派——
+             指派面板已经做进详情页，这里不再另开弹窗 */
           (x.stage === 'assign'
-            ? '<button type="button" class="btn btn-primary btn-xs" data-qcc="todoAssign" data-arg="' + E(x.id) + '">指派</button>' +
-              '<button type="button" class="btn btn-ghost btn-xs" data-qcc="todoGo" data-arg="' + E(x.route) + '">查看</button>'
+            ? '<button type="button" class="btn btn-primary btn-xs" data-qcc="todoGo" data-arg="' + E(x.route) + '">去指派</button>'
             : '') +
           /* 画像核验：主视图是画像抽屉。用 source 判断而不是 _eventId——
              事件行也带 _eventId（用于未读判定），按它分支会把事件的主按钮换成「打开画像」。 */
@@ -353,7 +353,7 @@
      看真实状态（x.status）而不是状态词——挂着延期申请时状态词是「延期待审」，仍然可以申请转派。 */
   function canRequestTransfer(x) {
     if (x.status !== '处理中' && x.status !== '已升级') return false;
-    if (QCC.role() !== 'owner' || x.owner !== currentOwnerId()) return false;
+    if (x.owner !== currentOwnerId()) return false;
     var e = QCC.findEvent(x.id);
     return !!e && !(e.transfer && e.transfer.status === 'pending');
   }
@@ -442,20 +442,9 @@
     QCC.rerender();
   };
 
-  /* 顶部身份：责任人角色给切换器；审核人身份固定为质控员，待办范围也随之不同 */
+  /* 当前壳层只有「处理人」；待办按当前责任人与状态聚合，不再切换角色 */
   function identityBar() {
-    if (QCC.role() === 'reviewer') {
-      var rv = staffById(QCC.REVIEWER_ID);
-      return '<span class="qce-todo-label">当前身份</span>' +
-        '<span class="badge badge-info">' + E('审核人 · ' + (rv ? rv.name : '质控员')) + '</span>' +
-        '<span class="qcc-muted">待办含：待指派的事件、待验证的修正、待处理的转派申请、待审批的延期申请</span>';
-    }
-    var extra = '';
-    /* 管理员：除了当前责任人的在办事件，审核侧的环节（指派 / 验证 / 关闭）也算他的待办 */
-    if (QCC.can('event.assign') || QCC.can('event.close')) {
-      extra = '<span class="qcc-muted">管理员另有：待指派、待验证、待关闭，以及待处理的申请</span>';
-    }
-    return '<label class="qce-todo-label">当前责任人</label>' + ownerPicker() + extra;
+    return '<label class="qce-todo-label">当前责任人</label>' + ownerPicker();
   }
 
   function renderTodo() {
@@ -538,13 +527,6 @@
   /* 申请转派：弹窗与详情页共用同一个（qc-center-events.js 定义，先于本文件加载） */
   QCC.actions.todoTransfer = function (id) {
     if (QCC.evTransferNew) QCC.evTransferNew(id);
-  };
-  /* 待指派：直接打开选人弹窗（与列表页的「快速分配」同一个），派完回到待办 */
-  QCC.actions.todoAssign = function (id) {
-    if (!id || !QCC.can('event.assign')) return;
-    QCC.markEventRead(id, inboxOwner());
-    if (QCC.evQuickAssign) QCC.evQuickAssign(id);
-    else go('qcc-event|' + id);
   };
   QCC.actions.todoSource = function (key) { QCC.todoSource(key); };
   QCC.actions.todoAlertDone = function (id) {

@@ -62,7 +62,7 @@ check('全部18份画像、患者列表、群体总览和配置可渲染',()=>{
   const html=api.spDetailPage(e);assert.ok(html.includes('spCostPanel'),e.id);assert.ok(!html.includes('NaN'),e.id);
  }
  window._spBackList();assert.equal(document.querySelectorAll('.sp-detail-shell').length,0);
- for(const sub of ['overview','config','workbench'])assert.ok(window.renderSpecialtyPortrait(sub).length>100);
+ for(const sub of ['config','workbench'])assert.ok(window.renderSpecialtyPortrait(sub).length>100);
  const aggregate=api.spAgg(api.tumorEvents());assert.equal(aggregate.metrics.referral.statisticalUnit,'患者');assert.equal(aggregate.metrics.referral.denominator,16);
 });
 check('治疗机构变化规则保持一致，不依赖旧转诊布尔值',()=>{
@@ -80,20 +80,6 @@ check('真实空数据不回退示例，未接入与零金额分开显示',()=>{
 const owner=api.spPatientKey(api.tumorEvents()[0]);
 const raw={...window.SPCost.demo().records[0],patientKey:owner};
 function live(rows,updatedAt='2026-10-30'){window.SPCost.setData({mode:'live',connected:true,updatedAt,records:rows})}
-check('独立费用页签显示样例费用指标与占比',()=>{
- window.SPCost.setData(window.SPCost.demo());
- api.spDomainPanel('cost','chart');
- document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait('overview');
- const panel=document.querySelector('.sp-cost-overview'),values=panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v');
- assert.equal(values.length,5);assert.ok(!panel.textContent.includes('未接入'));
- assert.ok(document.querySelector('.sp-overview-title').textContent.includes('示例数据'));
- assert.equal(document.querySelectorAll('[data-overview-field]').length,0);
- assert.ok(values[0].textContent.includes('元'));assert.ok(values[1].textContent.includes(' / 17 人'),values[1].textContent);
- assert.match(values[3].textContent,/\d+\.\d+%/);assert.match(values[4].textContent,/\d+\.\d+%/);
- assert.equal(panel.querySelectorAll('.sp-cost-overview-distributions section').length,2);
- assert.ok(panel.textContent.includes('医保基金支付'));assert.ok(panel.textContent.includes('药品费'));
- mount();window._spOpenDetail('TE001');
-});
 check('个人支付缺失和金额冲突时不展示不可靠的负担占比',()=>{
  live([{...raw,account:null}]);assert.equal(kpi(0),'48,600.00元');assert.equal(kpi(1),'—元');assert.equal(sub(1),'个人支付数据待补全');
  assert.ok(document.querySelector('[data-cost-breakdown=\"payment\"] .sp-cost-breakdown-empty').textContent.includes('支付构成数据待补全'));
@@ -105,22 +91,6 @@ check('费用类别与就诊类型占比使用当前瘤例总额为分母',()=>{
  assert.equal(rows[0].querySelector('.sp-cost-row-share').textContent,'70.0%');assert.equal(rows[2].querySelector('.sp-cost-row-share').textContent,'30.0%');
  const drug=document.querySelector('[data-cost-breakdown=\"items\"] .sp-cost-distribution-row');
  assert.equal(drug.querySelector('.sp-cost-row-amount').textContent,'720.00元');assert.equal(drug.querySelector('.sp-cost-row-share').textContent,'72.0%');
-});
-check('群体总览按所选患者和瘤例聚合真实结算并更新占比',()=>{
- const events=api.tumorEvents(),first=events.find(e=>e.id==='TE001'),second=events.find(e=>e.id==='TE013');
- const firstKey=api.spPatientKey(first),secondKey=api.spPatientKey(second);
- live([{...raw,id:'OV1',patientKey:firstKey,tumorIds:[first.id],total:48600,fund:34020,other:2000,account:3580,cash:9000,items:[{category:'药品费',amount:8600},{category:'检查检验费',amount:5600},{category:'治疗费',amount:5800},{category:'手术费',amount:12000},{category:'耗材费',amount:13000},{category:'其他费用',amount:3600}]},{...raw,id:'OV2',patientKey:secondKey,tumorIds:[second.id],total:58600,fund:35160,other:3000,account:2440,cash:18000,region:'浙江省',hospitalProvinceCode:'330000',items:[{category:'药品费',amount:8000},{category:'检查检验费',amount:6600},{category:'治疗费',amount:7000},{category:'手术费',amount:16000},{category:'耗材费',amount:16000},{category:'其他费用',amount:5000}]}]);
- document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait('overview');
- const panel=document.querySelector('.sp-cost-overview'),values=panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v');
- assert.equal(values[0].textContent,'107,200.00元');assert.equal(values[1].textContent,'2 / 17 人');assert.equal(values[2].textContent,'53,600.00元');
- assert.equal(values[3].textContent,'30.8%');assert.equal(values[4].textContent,'54.7%');
- assert.equal(panel.querySelectorAll('.sp-cost-overview-distributions section').length,2);
- live([{...raw,id:'OV1',patientKey:firstKey,tumorIds:[first.id],total:48600,fund:34020,other:2000,account:3580,cash:9000,items:[{category:'药品费',amount:8600},{category:'检查检验费',amount:5600},{category:'治疗费',amount:5800},{category:'手术费',amount:12000},{category:'耗材费',amount:13000},{category:'其他费用',amount:3600}]}]);
- assert.equal(panel.querySelector('.sp-cost-overview-kpis .sp-cost-kpi .v').textContent,'48,600.00元');
- assert.equal(panel.querySelectorAll('.sp-cost-overview-kpis .sp-cost-kpi .v')[1].textContent,'1 / 17 人');
- live([]);document.getElementById('pageContainer').innerHTML=window.renderSpecialtyPortrait('overview');
- assert.ok(document.querySelector('.sp-cost-overview').textContent.includes('暂无已关联的有效医保费用'));
- mount();window._spOpenDetail('TE001');
 });
 check('省外按机构所在地计算，地区未知时金额与占比不补零',()=>{
  live([{...raw,hospitalProvinceCode:'330000'}]);assert.equal(kpi(3),'48,600.00元');assert.equal(sub(3),'占总费用 100.0%');

@@ -136,38 +136,50 @@
      county 为该院所在区县（真实属地），用于「设区市 → 区县」两级筛选：
      选到区县时只统计该区县内的机构。区县名与 CITIES[].counties 同一套口径。 */
   var ORGS = [
-    { id: 'ORG-01', name: '江西省肿瘤医院', city: '360100', county: '青山湖区', level: '省级三甲', type: '专科' },
-    { id: 'ORG-02', name: '南昌大学第一附属医院', city: '360100', county: '东湖区', level: '省级三甲', type: '综合' },
-    { id: 'ORG-03', name: '南昌大学第二附属医院', city: '360100', county: '西湖区', level: '省级三甲', type: '综合' },
-    { id: 'ORG-04', name: '江西省人民医院', city: '360100', county: '东湖区', level: '省级三甲', type: '综合' },
-    { id: 'ORG-05', name: '赣州市人民医院', city: '360700', county: '章贡区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-06', name: '赣南医科大学第一附属医院', city: '360700', county: '章贡区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-07', name: '九江市第一人民医院', city: '360400', county: '浔阳区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-08', name: '宜春市人民医院', city: '360900', county: '袁州区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-09', name: '上饶市人民医院', city: '361100', county: '信州区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-10', name: '吉安市中心人民医院', city: '360800', county: '吉州区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-11', name: '抚州市第一人民医院', city: '361000', county: '临川区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-12', name: '萍乡市人民医院', city: '360300', county: '安源区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-13', name: '景德镇市第一人民医院', city: '360200', county: '珠山区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-14', name: '新余市人民医院', city: '360500', county: '渝水区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-15', name: '鹰潭市人民医院', city: '360600', county: '月湖区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-16', name: '南昌市第三医院', city: '360100', county: '西湖区', level: '市级三甲', type: '综合' },
-    { id: 'ORG-17', name: '赣州市肿瘤医院', city: '360700', county: '南康区', level: '市级二甲', type: '专科' },
-    { id: 'ORG-18', name: '九江市第三人民医院', city: '360400', county: '濂溪区', level: '市级二甲', type: '综合' }
+    { id: 'ORG-01', code: '994701', name: '江西省肿瘤医院', city: '360100', county: '青山湖区', level: '省级三甲', type: '专科' },
+    { id: 'ORG-02', code: '994712', name: '南昌大学第一附属医院', city: '360100', county: '东湖区', level: '省级三甲', type: '综合' },
+    { id: 'ORG-03', code: '994723', name: '南昌大学第二附属医院', city: '360100', county: '西湖区', level: '省级三甲', type: '综合' },
+    { id: 'ORG-04', code: '994734', name: '江西省人民医院', city: '360100', county: '东湖区', level: '省级三甲', type: '综合' },
+    { id: 'ORG-05', code: '994745', name: '赣州市人民医院', city: '360700', county: '章贡区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-06', code: '994756', name: '赣南医科大学第一附属医院', city: '360700', county: '章贡区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-07', code: '994767', name: '九江市第一人民医院', city: '360400', county: '浔阳区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-08', code: '994778', name: '宜春市人民医院', city: '360900', county: '袁州区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-09', code: '994789', name: '上饶市人民医院', city: '361100', county: '信州区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-10', code: '994790', name: '吉安市中心人民医院', city: '360800', county: '吉州区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-11', code: '994801', name: '抚州市第一人民医院', city: '361000', county: '临川区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-12', code: '994812', name: '萍乡市人民医院', city: '360300', county: '安源区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-13', code: '994823', name: '景德镇市第一人民医院', city: '360200', county: '珠山区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-14', code: '994834', name: '新余市人民医院', city: '360500', county: '渝水区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-15', code: '994845', name: '鹰潭市人民医院', city: '360600', county: '月湖区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-16', code: '994856', name: '南昌市第三医院', city: '360100', county: '西湖区', level: '市级三甲', type: '综合' },
+    { id: 'ORG-17', code: '994867', name: '赣州市肿瘤医院', city: '360700', county: '南康区', level: '市级二甲', type: '专科' },
+    { id: 'ORG-18', code: '994878', name: '九江市第三人民医院', city: '360400', county: '濂溪区', level: '市级二甲', type: '综合' }
   ];
+  /* 医院简称：被质控数据列表里「医院」列按「简称（机构编码）」显示，
+     与登记系统台账口径一致；全称仍用于筛选、详情页与导出。 */
+  var ORG_SHORT = {
+    'ORG-01': '省肿瘤', 'ORG-02': '南大一附', 'ORG-03': '南大二附', 'ORG-04': '省人民',
+    'ORG-05': '赣州人民', 'ORG-06': '赣医一附', 'ORG-07': '九江一院', 'ORG-08': '宜春人民',
+    'ORG-09': '上饶人民', 'ORG-10': '吉安中心', 'ORG-11': '抚州一院', 'ORG-12': '萍乡人民',
+    'ORG-13': '景德镇一院', 'ORG-14': '新余人民', 'ORG-15': '鹰潭人民', 'ORG-16': '南昌三院',
+    'ORG-17': '赣州肿瘤', 'ORG-18': '九江三院'
+  };
+  ORGS.forEach(function (o) { o.short = ORG_SHORT[o.id] || o.name; });
 
-  /* 10 个癌种（国考六项覆盖范围） */
+  /* 10 个癌种（国考六项覆盖范围）。
+     code：指标编码里的癌种段（CA-<code>-<序号>），与《肿瘤专业医疗质量控制指标》
+     的 CA-LC / CA-BC / CA-TC 命名一致，用于被质控数据列表的「指标 / 编码」列。 */
   var CANCERS = [
-    { id: 'C50', name: '乳腺癌', short: '乳腺', icd: 'C50' },
-    { id: 'C34', name: '肺癌', short: '肺', icd: 'C34' },
-    { id: 'C22', name: '肝癌', short: '肝', icd: 'C22' },
-    { id: 'C53', name: '宫颈癌', short: '宫颈', icd: 'C53' },
-    { id: 'C16', name: '胃癌', short: '胃', icd: 'C16' },
-    { id: 'C18', name: '结直肠癌', short: '结直肠', icd: 'C18–C20' },
-    { id: 'C15', name: '食管癌', short: '食管', icd: 'C15' },
-    { id: 'C73', name: '甲状腺癌', short: '甲状腺', icd: 'C73' },
-    { id: 'C61', name: '前列腺癌', short: '前列腺', icd: 'C61' },
-    { id: 'C64', name: '肾癌', short: '肾', icd: 'C64' }
+    { id: 'C50', code: 'BC', name: '乳腺癌', short: '乳腺', icd: 'C50' },
+    { id: 'C34', code: 'LC', name: '肺癌', short: '肺', icd: 'C34' },
+    { id: 'C22', code: 'HC', name: '肝癌', short: '肝', icd: 'C22' },
+    { id: 'C53', code: 'CC', name: '宫颈癌', short: '宫颈', icd: 'C53' },
+    { id: 'C16', code: 'GC', name: '胃癌', short: '胃', icd: 'C16' },
+    { id: 'C18', code: 'CRC', name: '结直肠癌', short: '结直肠', icd: 'C18–C20' },
+    { id: 'C15', code: 'EC', name: '食管癌', short: '食管', icd: 'C15' },
+    { id: 'C73', code: 'TC', name: '甲状腺癌', short: '甲状腺', icd: 'C73' },
+    { id: 'C61', code: 'PCA', name: '前列腺癌', short: '前列腺', icd: 'C61' },
+    { id: 'C64', code: 'RC', name: '肾癌', short: '肾', icd: 'C64' }
   ];
 
   /* ==================== 2. ① 诊疗过程与单病种质控 · 国考六项 ==================== */
@@ -588,6 +600,511 @@
   function patientName(seed) {
     return pick(SURNAMES, seed + '|s') + pick(GIVEN, seed + '|g');
   }
+
+  /* ---------- 3a. 病例展示用的身份/科室/编码（被质控数据列表口径） ----------
+     列表按登记系统台账口径展示「居民 / 身份证」「科室 / 医生」「医院（机构编码）」，
+     所以这里补齐三样：可校验的身份证号（脱敏后展示）、科室编码、医生工号。
+     全部由病例键确定性推导，同一病例刷新后不变。
+
+     【身份键】病例键是「指标|机构|癌种|序号」，指标段不同则键不同 —— 直接用键
+     派生身份会让同一个人在六个指标下变成六个不同的人。所以身份统一按
+     「机构|癌种|序号」（patientSeed）派生：同一患者因不同指标出现在多行时，
+     姓名、性别、年龄、身份证、科室、医生、业务日期完全一致，只有指标与判定不同。 */
+  function patientSeed(key) {
+    var p = String(key == null ? '' : key).split('|');
+    return p.length >= 4 ? p[1] + '|' + p[2] + '|' + p[3] : String(key);
+  }
+
+  /* 雪崩散列：把 patientSeed 这类「前缀高度相似」的串打散。
+     脊柱自带的 rndInt 直接对 FNV 结果取模，而相似串的低位几乎不动
+     （实测业务日期只有 32 个取值、其中 4 天各占 4300+ 条），
+     用在列表的日期/身份证尾号上会一眼看出规律。这里先过一遍
+     xorshift 风格的混合再取模，分布才均匀；只影响"展示用"字段，
+     判定、分子分母、抽样顺序仍走原 rndInt，数字口径不变。 */
+  function mix32(n) {
+    n = (n ^ 0x9e3779b9) >>> 0;
+    n = Math.imul(n ^ (n >>> 16), 0x85ebca6b) >>> 0;
+    n = Math.imul(n ^ (n >>> 13), 0xc2b2ae35) >>> 0;
+    return (n ^ (n >>> 16)) >>> 0;
+  }
+  function hashOf(s) { return mix32(hash(s)); }
+  /* 均匀取整 [a,b] */
+  function uInt(s, a, b) { return a + (hashOf(s) % (b - a + 1)); }
+
+  /* 姓名用字的拼音首字母（只覆盖 SURNAMES / GIVEN 里出现的字，够用即可） */
+  var PY = {
+    赵: 'z', 钱: 'q', 孙: 's', 李: 'l', 周: 'z', 吴: 'w', 郑: 'z', 王: 'w', 陈: 'c', 林: 'l',
+    黄: 'h', 徐: 'x', 邓: 'd', 罗: 'l', 彭: 'p', 曾: 'z', 肖: 'x', 钟: 'z', 谢: 'x', 何: 'h',
+    建: 'j', 国: 'g', 秀: 'x', 英: 'y', 志: 'z', 强: 'q', 桂: 'g', 海: 'h', 燕: 'y', 文: 'w',
+    博: 'b', 玉: 'y', 梅: 'm', 云: 'y', 飞: 'f', 雅: 'y', 琴: 'q', 俊: 'j', 杰: 'j', 淑: 's',
+    珍: 'z', 明: 'm', 辉: 'h', 小: 'x', 平: 'p', 丽: 'l', 华: 'h', 振: 'z', 春: 'c', 德: 'd',
+    胜: 's', 秋: 'q', 兰: 'l', 永: 'y'
+  };
+  function pinyinInitials(s) {
+    var out = '';
+    for (var i = 0; i < String(s || '').length; i++) {
+      var c = String(s).charAt(i);
+      out += PY[c] || '';
+    }
+    return out || 'x';
+  }
+
+  /* 性别：乳腺/宫颈/甲状腺以女性为主，其余以男性为主（与判定、身份证第 17 位一致）。
+     ps = patientSeed(key)：同一患者的性别不随指标变化。 */
+  function sexOf(ps, cancerId) {
+    return ['C50', 'C53', 'C73'].indexOf(cancerId) >= 0
+      ? (rnd01(ps + '|sx') < 0.03 ? '男' : '女')
+      : (rnd01(ps + '|sx') < 0.06 ? '女' : '男');
+  }
+
+  /* 出生日期：年龄（34~82）反推，保证与身份证出生段、列表年龄自洽 */
+  function birthOf(ps, age) {
+    var y = +PERIOD - age;
+    var m = uInt(ps + '|bm', 1, 12);
+    var d = uInt(ps + '|bd', 1, 28);
+    return y + '-' + pad(m) + '-' + pad(d);
+  }
+
+  /* 18 位身份证（ISO 7064 MOD 11-2 校验位），第 17 位奇男偶女与性别一致。
+     区划码取机构所在设区市前 4 位 + 2 位确定性尾码（演示口径，不指向真实区划）。 */
+  function idNoOf(ps, orgCity, birth, sex) {
+    var city4 = String(orgCity || '360100').slice(0, 4);
+    var region = city4 + pad(uInt(ps + '|rg', 1, 99));
+    var body = region + String(birth).replace(/-/g, '');
+    var seq = String(uInt(ps + '|sq', 100, 999));
+    /* 第 17 位（seq 末位）奇=男、偶=女 */
+    var last = +seq.charAt(2);
+    if (sex === '男' && last % 2 === 0) seq = seq.slice(0, 2) + (last === 9 ? 7 : last + 1);
+    if (sex === '女' && last % 2 === 1) seq = seq.slice(0, 2) + (last === 1 ? 2 : last - 1);
+    var s17 = body + seq;
+    var W = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    var C = ['1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'];
+    var sum = 0;
+    for (var i = 0; i < 17; i++) sum += (+s17.charAt(i)) * W[i];
+    return s17 + C[sum % 11];
+  }
+  /* 脱敏展示：前 6 + 8 个星号 + 后 4（与登记系统列表一致） */
+  function maskIdNo(id) {
+    id = String(id || '');
+    if (id.length < 12) return id;
+    return id.slice(0, 6) + '********' + id.slice(-4);
+  }
+
+  /* 医生：姓名 + 工号（拼音首字母 + 4 位序号），形如「邓丽群 (dlq6826)」 */
+  function doctorOf(ps) {
+    var n = patientName(ps + '|dr');
+    return { name: n, code: pinyinInitials(n) + uInt(ps + '|drc', 1000, 9999) };
+  }
+  /* 科室：名称 + 4 位科室编码 */
+  function deptOf(ps) {
+    var n = pick(DEPTS, ps + '|dp');
+    return { name: n, code: uInt(ps + '|dpc', 801, 2199) };
+  }
+  /* 业务日期：质控判定所在业务日，落在报告期 9—12 月（列表按此倒序）。
+     按 patientSeed 派生：同一患者的多条指标记录落在同一天，与登记台账一致。 */
+  function bizDateOf(ps) {
+    var y = +PERIOD;
+    var m = uInt(ps + '|bzm', 9, 12);
+    var d = uInt(ps + '|bzd', 1, 28);
+    return y + '-' + pad(m) + '-' + pad(d);
+  }
+
+  /* ---------- 3a-2. 详情页标识字段 ----------
+     居民指标结果详情按「结果ID / 来源版本 / 更新时间」组织（登记系统台账口径）：
+       resultId  4~5 位整数，同一病例键恒定；
+       srcVer    <报告期>1127-<指标序号两位>，即该指标的规则快照批次；
+       updatedAt 业务日期当天 08:00—21:59 的某一时刻，与业务日期同源。 */
+  function resultIdOf(key) { return uInt(String(key) + '|rid', 1000, 99999); }
+  function srcVersionOf(indId) {
+    var n = MIX_INDS.indexOf(indId);
+    return PERIOD + '1127-' + pad((n < 0 ? 0 : n) + 1);
+  }
+  function updatedAtOf(ps) {
+    var d = bizDateOf(ps);
+    var hh = uInt(ps + '|uh', 8, 21);
+    var mm = uInt(ps + '|um', 0, 59);
+    var ss = uInt(ps + '|us', 0, 59);
+    return d + ' ' + pad(hh) + ':' + pad(mm) + ':' + pad(ss);
+  }
+
+  /* ---------- 3a-3. 分期佐证材料索引（质控相关数据的正文来源） ----------
+     每个质控结果都挂着一份「分期佐证材料索引」：首次病程记录、查房记录、
+     手术记录、病理报告、影像报告、检验报告、死亡记录等。正文按真实病历体例
+     组织（病史特点 / 体格检查 / 辅助检查 / 拟诊讨论），并按指标裁剪侧重点 ——
+     NQ-01 突出分期评估、NQ-02 突出病理、NQ-03 突出术后 pTNM、
+     NQ-04 突出围手术期结局、NQ-05 突出分子检测、NQ-06 突出淋巴结清扫。
+     全部由病例键确定性生成，同一病例每次打开内容一致。
+
+     【材料元数据】每条材料带：索引编号（MZ-01…）、材料类型、发生时间、
+     上传时间、校验状态。时间校验规则：发生时间不得晚于上传时间，
+     否则标记「错付」（错时上传），正确则「通过」。 */
+
+  /* 材料索引编号前缀：MZ = 门诊/住院材料；编号按结果内顺序 MZ-01、MZ-02… */
+  var EVI_NO_PREFIX = 'MZ';
+
+  /* 病历正文里的可变片段（确定性挑选） */
+  var EVI_COMPLAINT = ['乏力纳差1月余', '咳嗽咳痰伴痰中带血2月', '上腹部隐痛不适3月', '发现颈部肿物1月',
+    '进食后哽噎感2月', '大便性状改变伴便血1月', '阴道不规则流血2月', '体检发现肺部占位1周'];
+  var EVI_PAST = ['高血压病2级（极高危），长期服用苯磺酸氨氯地平片，血压控制不详',
+    '2型糖尿病，长期服用二甲双胍，空腹血糖控制在 7.0mmol/L 左右',
+    '慢性肾功能不全，长期服用金水宝',
+    '既往有乙型病毒性肝炎病史，未规律抗病毒治疗',
+    '既往体健，否认高血压、糖尿病、冠心病等慢性病史'];
+  var EVI_TONGUE = ['舌淡、苔薄白', '舌红、苔黄腻', '舌暗、苔少', '舌淡胖、苔白腻'];
+  var EVI_PULSE = ['脉沉细', '脉弦滑', '脉细弱', '脉滑数'];
+  var EVI_IMG = ['胸部 CT（平扫+增强）', '上腹部 CT（平扫+增强）', '盆腔 MRI（平扫+增强）',
+    '颈部超声', '胃镜', '肠镜', '全身 PET/CT'];
+  var EVI_IMG_RES = ['病灶较前相仿，未见新发转移', '病灶较前增大，考虑进展', '未见明显异常',
+    '术区改变，未见明确复发征象', '纵隔淋巴结略增大，建议随访'];
+  var EVI_LAB = ['血常规+CRP', '肝肾功能+电解质', '肿瘤标志物（CEA/CA19-9）', '凝血功能', '心肌酶谱'];
+
+  /* 时间校验：发生时间晚于上传时间 → 错付；否则通过 */
+  function eviCheck(occurTime, uploadTime) {
+    if (!occurTime || !uploadTime) return { ok: false, label: '错付', reason: '缺少发生时间或上传时间' };
+    if (String(occurTime) > String(uploadTime)) {
+      return { ok: false, label: '错付', reason: '发生时间晚于上传时间（材料时间倒挂）' };
+    }
+    return { ok: true, label: '通过', reason: '' };
+  }
+
+  /* 手工新增/删除的材料（演示口径：本次会话内生效，不落库）。
+     EXTRA_EVI[key] = 手工新增的材料数组；EV_DELETED[key+no] = 1 表示已删除。 */
+  var EXTRA_EVI = Object.create(null);
+  var EV_DELETED = Object.create(null);
+
+  /* 基础材料（确定性生成）：按指标决定条数与侧重，返回数组（顺序即时间先后） */
+  function baseEvidenceOf(key, indId, r) {
+    var ps = patientSeed(key);
+    var name = r.name, sex = r.sex, age = r.age;
+    var cn = r.cancerName;
+    var comp = pick(EVI_COMPLAINT, ps + '|cp');
+    var past = pick(EVI_PAST, ps + '|pa');
+    var tongue = pick(EVI_TONGUE, ps + '|tg'), pulse = pick(EVI_PULSE, ps + '|pl');
+    var img = pick(EVI_IMG, ps + '|im'), imgRes = pick(EVI_IMG_RES, ps + '|ir');
+    var lab = pick(EVI_LAB, ps + '|lb');
+    var admit = addDays(r.diagDate, -uInt(ps + '|ad', 1, 3));
+    var out = [];
+    var seq = 0;
+    function push(type, base, dayOffset, title, paragraphs, meta) {
+      seq += 1;
+      var d = addDays(base, dayOffset);
+      var occur = d + ' ' + pad(uInt(key + '|eh' + seq, 8, 20)) + ':' +
+        pad(uInt(key + '|em' + seq, 0, 59)) + ':' + pad(uInt(key + '|es' + seq, 0, 59));
+      /* 上传时间：发生时间之后 0~3 天（同一天也可能晚几小时） */
+      var upload = addDays(d, uInt(key + '|uh' + seq, 0, 3)) + ' ' +
+        pad(uInt(key + '|uhh' + seq, 8, 22)) + ':' + pad(uInt(key + '|umm' + seq, 0, 59)) + ':00';
+      /* 约 8% 的材料故意造成时间倒挂，用于演示「错付」标记 */
+      var bad = (hashOf(key + '|evbad' + seq) % 100) < 8;
+      if (bad) {
+        upload = addDays(d, -uInt(key + '|uhb' + seq, 1, 3)) + ' ' +
+          pad(uInt(key + '|uhbh' + seq, 8, 18)) + ':' + pad(uInt(key + '|uhbm' + seq, 0, 59)) + ':00';
+      }
+      out.push({
+        no: EVI_NO_PREFIX + '-' + pad(seq),
+        type: type, title: title || type,
+        occurTime: occur, uploadTime: upload,
+        id: String(11000000 + (hashOf(key + '|eid' + seq) % 899999)),
+        paragraphs: paragraphs,
+        source: (meta && meta.source) || '云健康 · 病案首页',
+        manual: false
+      });
+    }
+
+    /* ① 首次病程记录：所有指标都有，是最主要的证据 */
+    var dx = ['1.' + cn + '（' + (r.pathology || '性质待病理') + '）'];
+    if (indId === 'NQ-01') dx.push('2.临床分期 ' + (r.stageVal || '待评估'));
+    if (indId === 'NQ-04') dx.push('2.围手术期高风险（' + (r.surgDate ? '拟行手术治疗' : '住院期间病情危重') + '）');
+    if (indId === 'NQ-05') dx.push('2.拟行靶向/免疫治疗，需完善分子病理检测');
+    if (indId === 'NQ-06') dx.push('2.拟行根治性手术 + 淋巴结清扫');
+    dx.push('3.高血压病2级（极高危）', '4.2型糖尿病');
+    push('首次病程记录', admit, 0, '首次病程记录', [
+      '一、病史特点',
+      '1.一般信息：患者 ' + name + '，' + sex + '，' + age + '岁，因「' + comp + '」于 ' + admit +
+        ' 09:13 收入院。',
+      '2.病史特点：患者家属诉' + uInt(ps + '|yr', 1, 3) + '年前确诊' + cn +
+        '，期间多次治疗，末次治疗时间 ' + addDays(r.treatDate, -uInt(ps + '|lt', 20, 90)) +
+        ' 后出现全身乏力、恶心呕吐、纳差，于当地治疗，症状好转。近1月患者再次出现乏力纳差、恶心呕吐，' +
+        '呕吐黄绿色液体，为求中西医结合治疗，遂于我院就诊，门诊拟「' + cn + '支持治疗」收入我科住院。' +
+        '入院症见：神志清楚，精神差，体型消瘦，全身乏力，恶心呕吐，无发热，无胸闷，无咳嗽咳痰，' +
+        '纳眠差，小便正常，大便稀结。舌' + tongue.replace(/^舌/, '') + '，' + pulse + '。',
+      '3.既往史：' + past + '。',
+      '4.中医望闻问切：舌' + tongue.replace(/^舌/, '') + '，' + pulse + '。',
+      '5.体格检查：T 36.3℃　P 78次/分　R 20次/分　BP 137/88mmHg。神清，精神差，双肺呼吸音粗，' +
+        '未及明显干湿性啰音。心前区无隆起，触诊无震颤，心率 78次/分，心律齐，心脏各瓣膜听诊区无杂音。' +
+        '腹平软，上腹部轻压痛，未及反跳痛，双下肢无水肿。',
+      '6.辅助检查：' + addDays(r.diagDate, -uInt(ps + '|ic', 5, 15)) + ' ' + img + '：' + imgRes +
+        '；' + addDays(r.diagDate, -uInt(ps + '|ic2', 1, 10)) + ' ' + lab + '（' + (hashOf(key + '|lr') % 2 ? '未见明显异常' : '轻度异常，详见报告') + '）。',
+      '二、拟诊讨论',
+      '初步诊断：' + dx.join('；') + '。',
+      '西医诊断依据：患者「' + comp + '」入院。' + cn + '诊断明确，影像与病理资料支持；' +
+        '查体见上腹部轻压痛；辅助检查见上述。',
+      '中医诊断辨病辨证依据：患者' + cn + '综合治疗后' + comp + '，属中医「虚劳」「痞满」范畴，' +
+        '辨证为气血亏虚、脾胃虚弱。'
+    ]);
+
+    /* ② 指标侧重的专项记录 */
+    if (indId === 'NQ-01') {
+      push('入院记录', admit, 0, '入院记录（含临床分期评估）', [
+        '一、主诉：' + comp + '。',
+        '二、现病史：同首次病程记录。',
+        '三、既往史：' + past + '。',
+        '四、专科检查：' + cn + '相关专科查体见上述。',
+        '五、辅助检查：' + img + ' 提示 ' + imgRes + '。',
+        '六、临床分期评估：按 ' + (r.cancer === 'C22' ? 'CNLC' : r.cancer === 'C53' ? 'FIGO' : 'TNM') +
+          ' 分期体系，结合影像与病理，评估为 ' + (r.stageVal || '分期资料不足，待补充') +
+          '；评估日期 ' + addDays(r.diagDate, uInt(ps + '|se', 0, 5)) + '，评估医师 ' + r.doctor + '。'
+      ]);
+      push('影像检查报告', r.diagDate, 1, img + ' 报告', [
+        '检查部位：' + cn + '原发灶及区域淋巴结。',
+        '影像所见：' + imgRes + '；病灶大小约 ' + uInt(ps + '|sz', 12, 62) + '×' + uInt(ps + '|sz2', 8, 45) + 'mm。',
+        '影像诊断：' + cn + '，建议结合临床及病理；分期参考意见见报告附页。',
+        '报告医师：' + r.doctor + '　审核医师：' + (S_doctorName(ps + '|rv')) + '　报告时间：' + r.diagDate + ' 16:20'
+      ]);
+    }
+    if (indId === 'NQ-02' || indId === 'NQ-03' || indId === 'NQ-06') {
+      push('病理报告', r.pathDate, 0, '病理检查报告单', [
+        '送检标本：' + cn + '病灶' + (indId === 'NQ-03' || indId === 'NQ-06' ? '（术后标本）' : '（活检标本）') + '。',
+        '肉眼所见：灰白组织 ' + uInt(ps + '|pz', 2, 6) + ' 块，总大小 ' + uInt(ps + '|pz2', 5, 25) + '×' +
+          uInt(ps + '|pz3', 4, 18) + 'mm。',
+        '镜下所见：' + (r.pathology || '待补充') + '，细胞异型明显，核分裂象可见。',
+        '病理诊断：' + cn + '，' + (r.pathology || '性质待定') + '。' +
+          (indId === 'NQ-03' ? 'pTNM 分期：' + (r.ptnm || '未报告（报告未包含 pTNM 分期）') + '。' : '') +
+          (indId === 'NQ-06' ? '检出淋巴结 ' + (r.lymph || '—') + ' 枚。' : ''),
+        '报告医师：' + r.doctor + '　报告时间：' + r.pathDate
+      ]);
+    }
+    if (indId === 'NQ-04' || indId === 'NQ-06') {
+      push('手术记录', r.surgDate, 0, '手术记录', [
+        '手术名称：' + cn + '根治性切除术' + (indId === 'NQ-06' ? ' + 区域淋巴结清扫' : '') + '。',
+        '手术日期：' + r.surgDate + '　手术医师：' + r.doctor + '　麻醉方式：全身麻醉。',
+        '术中所见：' + cn + '病灶侵及' + (hashOf(key + '|inv') % 2 ? '浆膜层' : '肌层') + '，' +
+          (indId === 'NQ-06' ? '清扫区域淋巴结 ' + (r.lymph || '—') + ' 枚。' : '周围脏器未见明显侵犯。'),
+        '术中出血：' + uInt(ps + '|bl', 30, 260) + 'ml　手术时间：' + uInt(ps + '|ot', 90, 280) + ' 分钟。'
+      ]);
+    }
+    if (indId === 'NQ-04') {
+      push('死亡记录', r.deathDate || r.surgDate, 0, '死亡记录', [
+        '死亡日期：' + (r.deathDate || r.surgDate) + '　死亡时间：' + uInt(ps + '|dt', 0, 23) + ':' + pad(uInt(ps + '|dtm', 0, 59)) + '。',
+        '死亡诊断：' + cn + '；' + (r.v === 'abn' ? '死亡日期早于手术日期，数据逻辑冲突，需核对' : '围手术期死亡。'),
+        '死亡原因：' + cn + '术后并发症（' + pick(['肺部感染', '吻合口瘘', '循环衰竭', '多器官功能衰竭'], ps + '|dc') + '）。',
+        '记录医师：' + r.doctor + '　上级医师：' + S_doctorName(ps + '|sup')
+      ]);
+    }
+    if (indId === 'NQ-05') {
+      var md = r.molDetect || { items: [], detected: [], missing: [] };
+      push('分子病理检测报告', r.pathDate, 0, '分子病理检测报告', [
+        '检测项目：' + (r.molItems ? r.molItems.items.join(' / ') : 'EGFR / ALK / ROS1'),
+        '检测结果：' + (r.mol || '未检出（报告缺失）'),
+        '已检项目：' + (md.detected.length ? md.detected.join(' / ') : '（无）'),
+        '缺检项目：' + (md.missing.length ? md.missing.join(' / ') : '无'),
+        '检测方法：' + pick(['ARMS-PCR', 'NGS 高通量测序', 'FISH', '免疫组化'], ps + '|mm') + '　标本类型：' +
+          pick(['石蜡组织', '新鲜组织', '胸水细胞块'], ps + '|st') + '。',
+        '报告医师：' + r.doctor + '　报告时间：' + r.pathDate
+      ]);
+    }
+
+    /* ③ 检验与查房记录：条数补足到 3~7 条，作为背景证据 */
+    var want = 3 + (hashOf(key + '|ev') % 5);
+    var guard = 0;
+    while (out.length < want && guard < 6) {
+      guard += 1;
+      if (guard === 1) {
+        push('检验报告', r.diagDate, 2, lab + ' 检验报告', [
+          '标本类型：静脉血　采集时间：' + addDays(r.diagDate, 2) + ' 07:20',
+          '主要结果：白细胞 ' + (3 + (hashOf(key + '|wbc') % 9)) + '.0×10⁹/L，血红蛋白 ' +
+            (78 + (hashOf(key + '|hb') % 40)) + 'g/L，血小板 ' + (90 + (hashOf(key + '|plt') % 180)) + '×10⁹/L。',
+          '异常提示：' + (hashOf(key + '|ab') % 2 ? '轻度贫血，建议复查' : '各项指标大致正常') + '。',
+          '检验医师：' + S_doctorName(ps + '|lab') + '　报告时间：' + addDays(r.diagDate, 2) + ' 11:40'
+        ]);
+      } else if (guard === 2) {
+        push('查房记录', r.treatDate, -1, '上级医师查房记录', [
+          '查房医师：' + S_doctorName(ps + '|sup') + '（主任医师）　查房时间：' + addDays(r.treatDate, -1) + ' 08:30',
+          '患者神志清，精神较前好转，仍诉乏力，无发热，饮食睡眠一般。查体同前。',
+          '查房意见：' + cn + '诊断明确，' + (indId === 'NQ-01' ? '临床分期评估已完善，可按计划开始首次抗肿瘤治疗。'
+            : indId === 'NQ-02' ? '病理诊断已明确，可启动非手术治疗方案。'
+            : indId === 'NQ-03' ? '术后病理已回报，pTNM 分期见病理报告，按分期制定辅助治疗方案。'
+            : indId === 'NQ-04' ? '术后密切观察生命体征，警惕围手术期并发症。'
+            : indId === 'NQ-05' ? '分子检测结果已回报，据此选择靶向/免疫治疗药物。'
+            : '术中淋巴结清扫范围符合规范，术后按分期随访。') +
+            '继续目前治疗，完善相关检查。'
+        ]);
+      } else if (guard === 3) {
+        push('影像检查报告', r.treatDate, 1, img + '（复查）报告', [
+          '检查时间：' + addDays(r.treatDate, 1) + ' 14:05',
+          '影像所见：' + imgRes + '。',
+          '影像诊断：' + cn + '治疗后改变，' + (hashOf(key + '|rv2') % 2 ? '建议 3 个月后复查' : '建议进一步评估') + '。',
+          '报告医师：' + S_doctorName(ps + '|rd') + '　报告时间：' + addDays(r.treatDate, 1) + ' 16:40'
+        ]);
+      } else {
+        push('病程记录', r.nextDate || r.treatDate, 0, '日常病程记录', [
+          '记录时间：' + (r.nextDate || r.treatDate) + ' 09:10',
+          '患者一般情况可，无特殊不适主诉，饮食睡眠可，二便正常。查体：生命体征平稳，心肺腹查体未见明显异常。',
+          '处理：继续目前治疗方案，定期复查血常规、肝肾功能，注意观察药物不良反应。',
+          '记录医师：' + r.doctor
+        ]);
+      }
+    }
+    return out;
+  }
+
+  /* 证据记录里的医生姓名（不依赖外部状态，供正文引用上级/报告医师） */
+  function S_doctorName(seed) { return patientName(seed); }
+
+  /* ---------- 3a-4. 分期佐证材料索引：合并、校验、增删、导出 ---------- */
+
+  /* 材料索引（对外唯一入口）：基础材料 − 已删除 + 手工新增，按发生时间先后排列，
+     并给每条补上校验结论（通过 / 错付）与显示用字段。 */
+  function evidenceOf(key, indId, r) {
+    var base = baseEvidenceOf(key, indId, r);
+    var extra = EXTRA_EVI[key] || [];
+    var list = base.concat(extra).filter(function (e) {
+      return !EV_DELETED[key + '|' + e.no];
+    });
+    /* 发生时间先后；同一时刻按编号 */
+    list.sort(function (a, b) {
+      if (a.occurTime !== b.occurTime) return a.occurTime < b.occurTime ? -1 : 1;
+      return a.no < b.no ? -1 : 1;
+    });
+    /* 重排索引编号：删除/新增后编号保持连续（MZ-01…），不出现空号 */
+    return list.map(function (e, i) {
+      var c = eviCheck(e.occurTime, e.uploadTime);
+      return {
+        no: EVI_NO_PREFIX + '-' + pad(i + 1),
+        type: e.type, title: e.title || e.type,
+        occurTime: e.occurTime, uploadTime: e.uploadTime,
+        id: e.id, paragraphs: e.paragraphs || [],
+        source: e.source || '云健康 · 病案首页',
+        manual: !!e.manual,
+        check: c
+      };
+    });
+  }
+
+  /* 新增材料：occur 发生时间 / upload 上传时间（YYYY-MM-DD HH:mm:ss）。
+     时间格式不合法直接拒绝；时间倒挂不拒绝 —— 允许上传，但标记为「错付」，
+     这正是"校验"要暴露的问题，不该拦住录入。 */
+  function addEvidence(key, indId, data, r) {
+    data = data || {};
+    var t = String(data.type || '').trim();
+    if (!t) return { ok: false, error: '请填写材料类型' };
+    var occur = String(data.occurTime || '').trim();
+    var upload = String(data.uploadTime || '').trim();
+    var re = /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/;
+    if (!re.test(occur)) return { ok: false, error: '发生时间格式应为 YYYY-MM-DD HH:mm:ss' };
+    if (!re.test(upload)) return { ok: false, error: '上传时间格式应为 YYYY-MM-DD HH:mm:ss' };
+    if (occur.length === 10) occur += ' 00:00:00';
+    if (upload.length === 10) upload += ' 00:00:00';
+    if (occur.length === 16) occur += ':00';
+    if (upload.length === 16) upload += ':00';
+    var arr = EXTRA_EVI[key] || (EXTRA_EVI[key] = []);
+    var seq = arr.length + 1;
+    var item = {
+      no: EVI_NO_PREFIX + '-X' + pad(seq),      /* 临时号，evidenceOf 会重排成 MZ-NN */
+      type: t, title: t,
+      occurTime: occur, uploadTime: upload,
+      id: String(11000000 + (hashOf(key + '|man' + seq + occur) % 899999)),
+      paragraphs: String(data.body || '').trim()
+        ? String(data.body).split(/\n+/).filter(Boolean)
+        : ['一、材料说明', (data.note ? String(data.note) : '手工补录的分期佐证材料。')],
+      source: String(data.source || '手工补录'),
+      manual: true
+    };
+    arr.push(item);
+    var c = eviCheck(occur, upload);
+    /* total 用调用方给的 r 算（addEvidence 只收到 key，没病例对象时不构造） */
+    var total = r ? evidenceOf(key, indId, r).length : arr.length;
+    return { ok: true, item: item, check: c, total: total };
+  }
+
+  /* 删除材料：按显示编号删（先按当前顺序定位到实际条目，再打删除标记）。
+     manual 的直接从 EXTRA_EVI 里摘掉；基础的记 EV_DELETED。 */
+  function delEvidence(key, indId, r, no) {
+    var list = evidenceOf(key, indId, r);
+    var hit = null;
+    for (var i = 0; i < list.length; i++) if (list[i].no === no) { hit = list[i]; break; }
+    if (!hit) return { ok: false, error: '未找到编号为 ' + no + ' 的材料' };
+    if (hit.manual) {
+      var arr = EXTRA_EVI[key] || [];
+      for (var j = 0; j < arr.length; j++) {
+        if (arr[j].occurTime === hit.occurTime && arr[j].type === hit.type && arr[j].uploadTime === hit.uploadTime) {
+          arr.splice(j, 1); break;
+        }
+      }
+    } else {
+      /* 基础材料的原编号（baseEvidenceOf 里的 MZ-NN）与显示编号可能不同，
+         这里按「类型 + 发生时间 + 上传时间」反查基础条目再标记删除 */
+      var base = baseEvidenceOf(key, indId, r);
+      for (var k = 0; k < base.length; k++) {
+        if (base[k].type === hit.type && base[k].occurTime === hit.occurTime &&
+            base[k].uploadTime === hit.uploadTime) {
+          EV_DELETED[key + '|' + base[k].no] = 1; break;
+        }
+      }
+    }
+    return { ok: true, total: evidenceOf(key, indId, r).length };
+  }
+
+  /* 导出材料清单（CSV）：编号 / 类型 / 发生时间 / 上传时间 / 校验 / 说明 */
+  function evidenceCsv(key, indId, r) {
+    var list = evidenceOf(key, indId, r);
+    var head = ['索引编号', '材料类型', '发生时间', '上传时间', '时间校验', '校验说明', '材料ID', '来源', '正文摘要'];
+    var lines = [head.join(',')];
+    function q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+    list.forEach(function (e) {
+      lines.push([e.no, e.type, e.occurTime, e.uploadTime, e.check.label, e.check.reason,
+        e.id, e.source, (e.paragraphs || []).join(' ').slice(0, 120)].map(q).join(','));
+    });
+    var nm = r && r.name ? r.name : key;
+    return {
+      rows: list, csv: lines.join('\r\n'),
+      fileName: '分期佐证材料_' + nm + '_' + list.length + '条.csv'
+    };
+  }
+
+  /* 材料统计：用于卡片副标题（共 N 条 · 通过 x · 错付 y） */
+  function evidenceStat(key, indId, r) {
+    var list = evidenceOf(key, indId, r);
+    var pass = 0, bad = 0;
+    list.forEach(function (e) { e.check.ok ? pass++ : bad++; });
+    return { total: list.length, pass: pass, bad: bad };
+  }
+
+  /* ---------- 3b. 指标编码（指标 × 癌种） ----------
+     编码形如 CA-LC-08：CA-<癌种段>-<指标序号>，与《肿瘤专业医疗质量控制指标》
+     的条目编号同一命名法（CA-LC-08 = 肺癌·精确放疗率这类条目）。
+     六个国考维度各占一个序号段，便于列表里一眼看出「哪条指标」：
+       NQ-01 首次治疗前临床分期评估率        → 01…10
+       NQ-02 首次非手术治疗前病理学诊断率    → 11…20
+       NQ-03 术后病理 TNM 分期率             → 21…30
+       NQ-04 围手术期死亡率                  → 31…40
+       NQ-05 首次靶向/免疫前分子检测率       → 41…50
+       NQ-06 术中淋巴结清扫规范率            → 51…60
+     序号段内的偏移取癌种在该指标适用癌种表里的位次，因此同一指标下各癌种编码不同。 */
+  var IND_SEG = { 'NQ-01': 1, 'NQ-02': 11, 'NQ-03': 21, 'NQ-04': 31, 'NQ-05': 41, 'NQ-06': 51 };
+  /* 指标简称（列表「指标 / 编码」列的标题行，去掉「首次」等长前缀） */
+  var IND_LIST_NAME = {
+    'NQ-01': '肺癌患者首次治疗前临床分期评估率',
+    'NQ-02': '肺癌患者非手术治疗前病理学诊断率',
+    'NQ-03': '肺癌患者术后病理 TNM 分期率',
+    'NQ-04': '肺癌患者围手术期死亡率',
+    'NQ-05': '肺癌患者首次靶向/免疫治疗前分子病理检测率',
+    'NQ-06': '肺癌患者术中淋巴结清扫规范率'
+  };
+  function indCodeOf(indId, cancerId) {
+    var i = ind(indId);
+    if (!i) return indId;
+    var c = cancer(cancerId);
+    var pos = (i.cancers || []).indexOf(cancerId);
+    var seg = (IND_SEG[indId] || 1) + (pos < 0 ? 0 : pos);
+    return 'CA-' + (c.code || 'XX') + '-' + pad(seg);
+  }
+  /* 列表标题：指标名按癌种替换前缀（「肺癌患者…」→「乳腺癌患者…」），
+     与编码同一口径；只换癌种词，不动指标名其余部分。 */
+  function indListName(indId, cancerId) {
+    var base = IND_LIST_NAME[indId] || ((ind(indId) || {}).name || indId);
+    var c = cancer(cancerId);
+    return base.replace(/^肺癌患者/, c.name + '患者');
+  }
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function dateStr(seed, y0, y1) {
     var y = rndInt(seed + '|y', y0, y1);
@@ -784,6 +1301,7 @@
     CASE_INDEX = Object.create(null);
     CASE_VIEW = Object.create(null);
     CASE_INDEX_N = 0;
+    MIX_CACHE = Object.create(null);
     PURE_STORES.forEach(function (s) { for (var k in s) delete s[k]; });
   }
   function caseIndex(indId, orgIds, cancerIds) {
@@ -883,7 +1401,136 @@
     return m;
   }
 
-  /* ==================== 3b. 分母口径验证（真实数据接入时的核对面） ====================
+  /* ==================== 3c. 被质控数据 · 跨六指标合并清单 ====================
+   * 六个国考维度合并成一张「被质控数据」台账：同一患者可因不同指标各出现一行，
+   * 每行带自己的指标名与指标编码（CA-XX-NN）、医院（机构编码）、科室 / 医生（工号）、
+   * 分子、业务日期、判定原因。列表按业务日期倒序，判定页签计数与列表同源。
+   *
+   * 为什么单独建索引：caseIndex 是按"单个指标"建的，合并清单要在同一屏里按
+   * 业务日期跨指标排序并分页，所以这里只存极轻的骨架（键 / 指标 / 机构 / 癌种 /
+   * 判定 / 业务日期），完整证据链仍由 buildCase 在真正显示的那几条上构造。 */
+
+  /* 参与合并清单的六个指标（顺序即列表内的稳定次序） */
+  var MIX_INDS = ['NQ-01', 'NQ-02', 'NQ-03', 'NQ-04', 'NQ-05', 'NQ-06'];
+
+  /* 删除/隐藏的病例键（演示口径：本次会话内生效，不落库；刷新即恢复）。
+     用对象而不是数组，判断是 O(1)，且与 CASE_* 缓存解耦。 */
+  var HIDDEN_CASES = Object.create(null);
+  function hideCase(key) { if (key) HIDDEN_CASES[key] = 1; clearMix(); }
+  function unhideAll() { for (var k in HIDDEN_CASES) delete HIDDEN_CASES[k]; clearMix(); }
+  function isHidden(key) { return !!HIDDEN_CASES[key]; }
+  function clearMix() { MIX_CACHE = Object.create(null); }
+  var MIX_CACHE = Object.create(null);
+
+  /* 分子的人工复核覆盖层：key → true/false。
+     详情页「分子」的「修改」写这里（演示口径：仅本次会话生效，不改判定结论）。
+     buildCase 用它覆盖 inNumerator；判定本身（v / reason）不变 ——
+     国考分子口径由规则算，人工复核只标记"这条是否计入分子"，两者不混。 */
+  var NUM_OVERRIDE = Object.create(null);
+  function setCaseNumerator(indId, key, val) {
+    if (!key) return false;
+    NUM_OVERRIDE[key] = !!val;
+    return true;
+  }
+  function numeratorOf(key, fallback) {
+    return NUM_OVERRIDE[key] === undefined ? fallback : NUM_OVERRIDE[key];
+  }
+  function resetNumerator() { for (var k in NUM_OVERRIDE) delete NUM_OVERRIDE[k]; }
+
+  /* 合并骨架：范围 = 机构集合 × 癌种集合（null = 不限） */
+  function mixIndex(orgIds, cancerIds) {
+    var ck = 'mix@' + kList(orgIds) + '@' + kList(cancerIds) + '@p' + PERIOD +
+      (STAGE_EVAL_ON ? '@s' : '');
+    var hit = MIX_CACHE[ck];
+    if (hit) return hit;
+    var out = [];
+    MIX_INDS.forEach(function (indId) {
+      var i = ind(indId);
+      if (!i) return;
+      var cs = cancerIds == null ? i.cancers : cancerIds.filter(function (c) {
+        return i.cancers.indexOf(c) >= 0;
+      });
+      var pool = ORGS.filter(function (o) { return !orgIds || orgIds.indexOf(o.id) >= 0; });
+      cs.forEach(function (c) {
+        pool.forEach(function (o) {
+          var cl = cell(indId, o.id, c);
+          if (cl.den <= 0) return;
+          var take = Math.min(cl.den, PER_CELL);
+          for (var s = 0; s < take; s++) {
+            var k = indId + '|' + o.id + '|' + c + '|' + s;
+            if (HIDDEN_CASES[k]) continue;
+            out.push({
+              k: k, ind: indId, o: o.id, c: c, s: s,
+              v: judge(indId, o.id, c, s).v,
+              b: bizDateOf(patientSeed(k)), d: diagDateOf(k)
+            });
+          }
+        });
+      });
+    });
+    /* 业务日期倒序（台账习惯）；同日按诊断日期倒序，再按病例键稳定排序，
+       保证翻页不跳行、同一患者的多条指标记录相邻。
+       不做"异常优先"——本表是台账不是待办清单，符合/不符合按业务日期混排，
+       要看异常请切「不符合」页签。 */
+    out.sort(function (a, b) {
+      if (a.b !== b.b) return a.b < b.b ? 1 : -1;
+      if (a.d !== b.d) return a.d < b.d ? 1 : -1;
+      return a.k < b.k ? 1 : -1;
+    });
+    MIX_CACHE[ck] = out;
+    return out;
+  }
+
+  /* 合并清单的分页：返回 { rows: 完整病例数组, total, counts:{ALL,ok,bad,miss,abn} }
+     opt.ind：只看某个指标（'' / null = 全部六项）；opt.keyword：居民/身份证/编码/医院/医生。 */
+  function mixCases(opt) {
+    opt = opt || {};
+    var idx = mixIndex(opt.orgIds == null ? null : opt.orgIds, opt.cancerIds == null ? null : opt.cancerIds);
+    var want = opt.verdict || 'ALL';
+    var counts = { ALL: idx.length, ok: 0, bad: 0, miss: 0, abn: 0 };
+    idx.forEach(function (r) { counts[r.v] = (counts[r.v] || 0) + 1; });
+    var list = idx;
+    if (want !== 'ALL' || opt.keyword || opt.ind) {
+      list = idx.filter(function (r) {
+        if (opt.ind && r.ind !== opt.ind) return false;
+        if (want !== 'ALL' && r.v !== want) return false;
+        if (opt.keyword && !mixMatch(r, opt.keyword)) return false;
+        return true;
+      });
+    }
+    var limit = opt.limit || 20;
+    var offset = Math.max(0, opt.offset || 0);
+    var n = Math.min(limit, Math.max(0, list.length - offset));
+    var rows = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var e = list[offset + i];
+      rows[i] = buildCase(e.ind, org(e.o), e.c, e.s, judge(e.ind, e.o, e.c, e.s), e.k);
+    }
+    return { rows: rows, total: list.length, offset: offset, limit: limit, counts: counts };
+  }
+
+  /* 关键字匹配：居民 / 身份证（脱敏前后都试）/ 医院 / 指标名 / 指标编码 / 科室 / 医生。
+     身份证按完整号与脱敏号双向包含，用户输入后 4 位也能命中。 */
+  function mixMatch(e, kw) {
+    kw = String(kw || '').trim();
+    if (!kw) return true;
+    var o = org(e.o);
+    var c = cancer(e.c);
+    var ps = patientSeed(e.k);
+    var name = patientName(ps);
+    var code = indCodeOf(e.ind, e.c);
+    var indName = indListName(e.ind, e.c);
+    var d = doctorOf(ps);
+    var dp = deptOf(ps);
+    var hay = [name, code, indName, (ind(e.ind) || {}).name, o ? o.name : '', o ? o.short : '',
+      o ? o.code : '', c.name, d.name, dp.name].join(' ');
+    if (hay.indexOf(kw) >= 0) return true;
+    var age = rndInt(ps + '|age', 34, 82);
+    var id = idNoOf(ps, o ? o.city : '', birthOf(ps, age), sexOf(ps, e.c));
+    return id.indexOf(kw) >= 0 || maskIdNo(id).indexOf(kw) >= 0;
+  }
+
+  /* ==================== 3d. 分母口径验证（真实数据接入时的核对面） ====================
    * 六项指标的分母圈定逻辑目前只在演示数据上跑过，接真实数据后最先要验证的
    * 就是"这些病例该不该进分母"。这里给出每个指标的分母构成与纳入/排除统计，
    * 并提供病例级导出清单（带病案号/住院号），供试点机构逐条核对。
@@ -1016,13 +1663,14 @@
     };
   }
 
-  /* 构造一条被质控病例的完整证据链（诊疗时间轴 + 关键字段 + 规则判定 + 原始追溯） */
+  /* 构造一条被质控病例的完整证据链（诊疗时间轴 + 关键字段 + 规则判定 + 原始追溯）。
+     身份/科室/业务日期按 patientSeed 派生（同一患者跨指标一致），
+     诊疗日期与判定证据仍按病例键派生（不同指标的临床事实本就不同）。 */
   function buildCase(indId, o, c, s, j, key) {
-    var name = patientName(key);
-    var sex = ['C50', 'C53', 'C73'].indexOf(c) >= 0
-      ? (rnd01(key + '|sx') < 0.03 ? '男' : '女')
-      : (rnd01(key + '|sx') < 0.06 ? '女' : '男');
-    var age = rndInt(key + '|age', 34, 82);
+    var ps = patientSeed(key);
+    var name = patientName(ps);
+    var sex = sexOf(ps, c);
+    var age = rndInt(ps + '|age', 34, 82);
     /* 诊断日期（区间口径见 diagDateOf：留出余量而不是到头截断） */
     var diagDate = diagDateOf(key);
     var i = ind(indId);
@@ -1097,9 +1745,17 @@
       /* 「治疗前未取得病理」⇒ 病理报告日期必须晚于首次治疗日期 */
       pathDate = addDays(treatDate, rndInt(key + '|pat-lag', 1, 10));
     }
-    if (indId === 'NQ-03' && surgDate && j.v !== V.MISS) {
-      /* pTNM 出自术后病理报告 ⇒ 报告日期晚于手术日期 */
+    if (indId === 'NQ-03' && surgDate) {
+      /* pTNM 出自术后病理报告 ⇒ 报告日期必须晚于手术日期。
+         判定为「数据缺失」的病例是"报告有、但没写 pTNM"，报告日期同样在术后，
+         不能沿用诊断后 3~12 天的活检口径（否则出现术后标本的报告早于手术）。 */
       pathDate = addDays(surgDate, rndInt(key + '|pat-post', 2, 7));
+    }
+    /* NQ-06 的淋巴结检出数同样出自术后病理报告，报告日期不能早于手术日期
+       （原来沿用诊断后 3~12 天的活检口径，会出现"术后标本的病理报告早于手术"）。 */
+    if (indId === 'NQ-06' && surgDate) {
+      var postP = addDays(surgDate, rndInt(key + '|pat-post6', 2, 6));
+      if (postP > pathDate) pathDate = postP;
     }
     var deathDate = '';
     if (indId === 'NQ-04') {
@@ -1117,12 +1773,26 @@
     }
 
     var cObj = cancer(c);
+    var dInfo = doctorOf(ps);
+    var pInfo = deptOf(ps);
+    var birth = birthOf(ps, age);
     return {
-      id: 'JX' + rndInt(key + '|no', 100000, 999999),
-      ind: indId, org: o.id, orgName: o.name, city: o.city, cityName: cityName(o.city),
+      id: 'JX' + rndInt(ps + '|no', 100000, 999999),
+      ind: indId, indCode: indCodeOf(indId, c),
+      /* 详情页「居民指标结果详情」用的三个标识字段 */
+      resultId: resultIdOf(key), srcVersion: srcVersionOf(indId), updatedAt: updatedAtOf(ps),
+      /* 分子：是否计入本指标分子（判定符合即计入；人工复核可覆盖） */
+      inNumerator: numeratorOf(key, j.v === V.OK),
+      /* 关联证据：该病例在诊疗过程中留下的事实记录条数（按指标裁剪） */
+      evidenceCount: 3 + (hashOf(key + '|ev') % 5),      org: o.id, orgName: o.name, orgCode: o.code, orgShort: o.short,
+      city: o.city, cityName: cityName(o.city),
       cancer: c, cancerName: cObj.name,
-      name: name, sex: sex, age: age, dept: pick(DEPTS, key + '|dp'),
-      doctor: patientName(key + '|dr') + '医生',
+      name: name, sex: sex, age: age,
+      birth: birth,
+      idNo: idNoOf(ps, o.city, birth, sex),
+      dept: pInfo.name, deptCode: pInfo.code,
+      doctor: dInfo.name, doctorCode: dInfo.code,
+      bizDate: bizDateOf(ps),
       ipNo: 'ZY' + rndInt(key + '|ip', 200000, 299999),
       mrn: 'MRN' + rndInt(key + '|mr', 1000000, 9999999),
       diagDate: diagDate,
@@ -2330,6 +3000,16 @@
     byCancer: byCancer, byOrg: byOrg,
     cases: cases, caseCount: caseCount, abnCount: abnCount, abnTypes: abnTypes,
     abnRateOf: abnRateOf, verdictCounts: verdictCounts, caseByKey: caseByKey,
+    /* 被质控数据 · 跨六指标合并清单（列表口径：指标编码 / 身份证 / 科室医生 / 业务日期） */
+    mixCases: mixCases, mixIndex: mixIndex, MIX_INDS: MIX_INDS,
+    indCodeOf: indCodeOf, indListName: indListName,
+    idNoOf: idNoOf, maskIdNo: maskIdNo, birthOf: birthOf, sexOf: sexOf,
+    doctorOf: doctorOf, deptOf: deptOf, bizDateOf: bizDateOf,
+    hideCase: hideCase, unhideAll: unhideAll, isHidden: isHidden,
+    setCaseNumerator: setCaseNumerator, numeratorOf: numeratorOf, resetNumerator: resetNumerator,
+    resultIdOf: resultIdOf, srcVersionOf: srcVersionOf, updatedAtOf: updatedAtOf,
+    evidenceOf: evidenceOf, addEvidence: addEvidence, delEvidence: delEvidence,
+    evidenceCsv: evidenceCsv, evidenceStat: evidenceStat, eviCheck: eviCheck,
     judge: judge, reasonOf: reasonOf, ruleOf: ruleOf,
     trend: trend,
     /* ① 分析派生 */

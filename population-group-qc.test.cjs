@@ -171,7 +171,11 @@ Q.state.tab = '高危人群纳管主记录';
 const hEnroll = Q.renderPageId(HOME);
 noUndef(hEnroll, '页签①纳管工作台渲染无 undefined/NaN');
 ok(hEnroll.indexOf('纳管记录总数') >= 0 && hEnroll.indexOf('质控通过率') >= 0 && hEnroll.indexOf('纳管超时率') >= 0, '页签①KPI 含 记录总数 / 通过率 / 超时率');
-ok(hEnroll.indexOf('校验纳管依据') >= 0 && hEnroll.indexOf('校验纳管时限') >= 0 && hEnroll.indexOf('超时预警清单') >= 0, '页签①工具条含依据校验 / 时限校验 / 超时清单');
+/* v5：依据/时限校验结果直接落在表格「依据合规」「时限(h)」列，不再有手动校验按钮 */
+ok(hEnroll.indexOf('data-qc="pg:enroll:basis"') < 0 && hEnroll.indexOf('data-qc="pg:enroll:time"') < 0 && hEnroll.indexOf('data-qc="pg:enroll:late"') < 0,
+  '页签①不再有「校验纳管依据/校验纳管时限/超时预警清单」三个手动按钮');
+ok(hEnroll.indexOf('依据合规') >= 0 && hEnroll.indexOf('时限') >= 0 && hEnroll.indexOf('校验结论') >= 0,
+  '页签①校验结果落在「依据合规/时限」列，并可由筛选条「校验结论」筛选');
 ok(hEnroll.indexOf('pg:detail:enroll:') >= 0 && hEnroll.indexOf('pg:op:enroll:') >= 0 && hEnroll.indexOf('pg:rect:') >= 0,
   '页签①行操作含 查询 / 质控意见 / 标记整改（功能点1-5/1-6/1-8 入口）');
 ok(hEnroll.indexOf('导出报表') >= 0 && hEnroll.indexOf('pg:enroll:export') >= 0, '页签①含导出报表入口（功能点1-7）');

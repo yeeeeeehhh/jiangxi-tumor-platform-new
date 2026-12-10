@@ -36,7 +36,9 @@
 
 <div class="card">
   <h2>清理操作</h2>
-  <div class="muted">「安全清理」只处理可判定为垃圾的数据（重复/孤儿的审核记录、已结单的旧工单）；「重置业务库」会清掉审核记录与对账日志（都是模拟数据，会重新生成）。</div>
+  <div class="muted">「一键清理垃圾」删的是<b>代码里已无任何引用的孤儿键</b>（旧版本残留）＋ 可重算的缓存；「安全清理」只处理可判定为垃圾的数据（重复/孤儿的审核记录、已结单的旧工单）；「重置业务库」会清掉审核记录与对账日志（都是模拟数据，会重新生成）。</div>
+  <button class="primary" id="btn-garbage">一键清理垃圾（孤儿键 + 缓存）</button>
+  <button class="primary" id="btn-slim-dm">瘦身死亡监测库（7.7MB → 1.6MB）</button>
   <button class="primary" id="btn-safe">安全清理（重复/孤儿记录）</button>
   <button id="btn-reset-audit">重置审核记录库</button>
   <button id="btn-reset-recon">重置对账日志库</button>
@@ -47,9 +49,14 @@
 <div class="card">
   <h2>为什么清空了数据还是写不进去</h2>
   <div class="muted">
-    Chromium 判定 localStorage 是否超额，用的是<b>该 origin 的历史累计写入量</b>，不是当前活跃数据量。
-    页面里这些键都是 <code>jx_*.v1</code> 形式的<b>模拟数据</b>，删掉后下次进入对应模块会重新生成种子数据；
-    唯一会丢的是「本原型里手工改过的字典/权限/工单记录」，重新进入页面后同样能重建。
+    <b>2026-12-08 更正：</b>此前的说明（「Chromium 按 origin 历史累计写入量判定配额」）<b>是错的</b>，
+    实测已证伪。配额判定用的就是<b>当前活跃数据量</b>：把超大的键删掉或改小，写入立刻恢复，不需要关闭浏览器、
+    也不需要删 Local Storage 目录。<br><br>
+    当时的真凶是 <code>death-monitor-db-v1</code> 单键 <b>7.7 MB</b>（2.8 万条种子死亡卡被整份塞进 localStorage），
+    叠加同源其它模块约 2.5 MB，合计破 10 MB 上限，于是全站 <code>setItem</code> 一起抛
+    <code>QuotaExceededError</code>，筛查中心就报「本地存储写入失败（可能超出配额）」。<br>
+    该键已改为 v2 结构：种子死亡卡不落盘（加载时按固定种子重算），只存用户产生的接入批次与入库卡，
+    体积降到 1.6 MB 左右。<b>打开一次死亡监测工作台即自动迁移</b>。
   </div>
 </div>
 
@@ -78,6 +85,9 @@ function items() {
   return out.sort(function (a, b) { return b.bytes - a.bytes; });
 }
 var DESC = {
+  'death-monitor-db-v1': '死亡监测工作台 · 接入批次与入库死亡卡（v2：种子卡不落盘，加载时重算）',
+  'jx.analysis.quick.cache.v1': '快速分析 · 查询结果缓存（只保留最近 40 条，删掉即重建）',
+  'jx.death-incidence-check.v1': '死亡—发病一致性核验 · 日志',
   'rqc-db-v6': '登记质控 · 审核记录库（审核流水 / 字典 / 权限）',
   'card-audit-ticket-v1': '整改工单库（派单与整改流水）',
   'card-audit-ticket-seq-v1': '工单号自增序列',
@@ -90,8 +100,8 @@ function render() {
   document.getElementById('summary').innerHTML =
     '当前活跃数据 <b>' + kb(total) + '</b>　键数 ' + list.length + '　配额上限约 5 MB（5120 KB）' +
     (total > 5120 * 1024 ? '　<span class="big">已超配额，写入会被拒绝</span>' : '　<span class="ok">活跃数据未超配额</span>') +
-    '<div class="muted" style="margin:8px 0 0">注意：Chromium 的配额判定用的是该 origin 在 LevelDB 里的<b>历史累计量</b>（含已删除但未压缩的记录），' +
-    '不是当前活跃数据量。所以即使活跃数据只有几百 KB，只要历史上写爆过，<b>后续写入仍会被拒绝</b>，必须把键逐个删掉让 Chromium 重新记账。</div>';
+    '<div class="muted" style="margin:8px 0 0">配额判定用的是<b>当前活跃数据量</b>（实测：把超大键改小后写入立即恢复）。' +
+    '下方「占用」列按 UTF-16 字节计，与浏览器内部计数口径一致；总量逼近 10 MB 就该清大键了。</div>';
   var tb = document.querySelector('#tbl tbody');
   tb.innerHTML = list.map(function (i) {
     var pct = total ? Math.round(i.bytes / total * 100) : 0;
@@ -149,6 +159,135 @@ function reset(key, label) {
   log('已重置：' + label + '（' + key + '）', 'ok');
   render();
 }
+/* 瘦身 death-monitor-db-v1：v1 结构（种子卡整份落盘）→ v2（种子卡不落盘）
+   种子卡由固定伪随机种子确定性生成，删掉不影响演示数据，加载时会重算。 */
+function slimDeathMonitor() {
+  var K = 'death-monitor-db-v1';
+  var raw = localStorage.getItem(K);
+  if (!raw) { log('未找到 ' + K + '，无需瘦身。', 'ok'); return; }
+  var before = (raw.length * 2 / 1024).toFixed(0);
+  var db;
+  try { db = JSON.parse(raw); } catch (e) { log('该键内容不是合法 JSON，建议直接重置：' + e.message, 'warn'); return; }
+  if (db && db.schema === 2) { log('已是 v2 结构（' + before + ' KB），无需瘦身。', 'ok'); return; }
+  var facts = Array.isArray(db.facts) ? db.facts : [];
+  var ingest = facts.filter(function (f) { return f && f.source === 'ingest'; });
+  var tasks = (db.ingestTasks || []).map(function (t) {
+    var logs = Array.isArray(t.logs) ? t.logs : [];
+    return logs.length > 12 ? Object.assign({}, t, { logs: logs.slice(-12) }) : t;
+  });
+  var slim = {
+    schema: 2, ingestFacts: ingest, ingestTasks: tasks,
+    cubes: db.cubes || [], views: db.views || [], dataChangedAt: db.dataChangedAt || null
+  };
+  if (!put(K, slim)) {
+    /* 配额已满时可能连小结构都写不进：先删再写 */
+    try { localStorage.removeItem(K); localStorage.setItem(K, JSON.stringify(slim)); }
+    catch (e) { log('瘦身失败，请先点「重置全部业务库」再试：' + e.message, 'warn'); return; }
+  }
+  var after = (JSON.stringify(slim).length * 2 / 1024).toFixed(0);
+  log('死亡监测库：' + before + ' KB → ' + after + ' KB（种子卡 ' + (facts.length - ingest.length) + ' 条改为加载时重算，接入卡 ' + ingest.length + ' 条保留）', 'ok');
+  render();
+  try { localStorage.setItem('__t__', 'x'.repeat(1000)); localStorage.removeItem('__t__'); log('写入测试通过。', 'ok'); }
+  catch (e) { log('写入仍失败：' + e.message, 'warn'); }
+}
+document.getElementById('btn-slim-dm').onclick = slimDeathMonitor;
+
+/* ============ 一键清理垃圾 ============
+   两类：
+   1) 孤儿键 —— 全量代码扫描（426 个 js/html，排除备份与 node_modules）后确认
+      「没有任何文件包含该键名」的残留。保守起见只删显式清单里的，不做前缀猜测。
+   2) 可重算缓存 —— 缓存/快照/导出记录，删掉后下次进入模块自动重建。
+   业务数据（审核记录、工单、报告卡、随访、字典、权限、对账日志）一律不在名单内。 */
+var GARBAGE_KEYS = [
+  /* —— 孤儿键（2026-12-08 扫描确认代码中零引用）—— */
+  'rqc-db-v2',                       /* 登记质控旧版库，现行 rqc-db-v6 */
+  'jx.link-analysis-v2.v1',          /* 对照分析旧版本（现行 .v5） */
+  'jx.link-analysis-v2.v3',
+  'jx.link-analysis-v2.v4',
+  'jx.link-analysis.v2',             /* 对照分析更早的三代结构 */
+  'jx.link-analysis.v3',
+  'jx.link-analysis.v4',
+  'jx.link-analysis.min.v1',
+  'jx.analysis.viewCenter.v1',       /* 视图中心旧结构，已并入 viewCenter.migrated 标记 */
+  'jx.analysis.viewCenter.migrated.v1',
+  'jx.cap.complex.v1',               /* 疑难病例特征库旧结构 */
+  'jx.cap.quality.v1',               /* 能力指标旧版（现行 .v2） */
+  'jx.death-analysis.v1',            /* 死亡分析旧结构 */
+  'jx.tumor-config.workspace.v1',    /* 监测配置旧工作区 */
+  'jx.sp.ingest.v1',                 /* 专科画像接入旧结构 */
+  'jx.sp.ingestrun.v1',
+  'jx.sp.nlpres.v1',
+  'jx.sp.nlprule.v1',
+  'dl_option',
+  'i18nextLng',
+  'undefined',                       /* 早期 bug 用 undefined 当键名写进去的 */
+  /* —— 可重算缓存（删后进入对应模块自动重建，不丢业务数据）—— */
+  'jx.analysis.quick.cache.v1',      /* 快速分析查询缓存，只留 40 条，删后重查即重建 */
+  'jx.analysis.snapshots.v1',        /* 分析快照，可由当前数据重算 */
+  'jx.analysis.indicator.snapshot.v1',
+  'jx.death-stats.snapshots.v1'      /* 死亡统计快照，可由当前数据重算 */
+];
+/* 前缀命中（缓存类键名带日期/序号后缀时用） */
+var GARBAGE_PREFIXES = [
+  'jx.qcc.perf.eventsPreset.',       /* 下钻预设筛选，一次性 */
+  'jx.qcc.retro.feedback.'           /* 规则库回填预设，一次性 */
+];
+/* 绝不动手：业务数据前缀兜底 */
+var KEEP_PREFIXES = ['card-audit-ticket', 'rqc-db-v6', 'registration-qc', 'msrl-db', 'dcl-db',
+  'fa-store', 'jx.sp.', 'jx.death-stats.records', 'jx.death-stats.reports', 'jx.mrqc', 'jx.sh.',
+  'jx.perm.', 'jx.pgc.', 'jx.tq.', 'jx.cq.', 'jx.pq.', 'jx.dcq.', 'jx.mw.', 'jx_ar_'];
+
+function isKeep(k) {
+  for (var i = 0; i < KEEP_PREFIXES.length; i++) if (k.indexOf(KEEP_PREFIXES[i]) === 0) return true;
+  return false;
+}
+
+function cleanGarbage() {
+  var removed = [], freed = 0, kept = 0;
+  var before = 0;
+  for (var i = 0; i < localStorage.length; i++) {
+    var kk = localStorage.key(i); var vv = localStorage.getItem(kk) || '';
+    before += (kk.length + vv.length) * 2;
+  }
+  var seen = {};
+  /* 显式清单里的键名已逐个扫描确认零引用，直接删（不受 KEEP_PREFIXES 拦截）；
+     KEEP_PREFIXES 只用于拦截「前缀命中」带来的意外扩大。 */
+  GARBAGE_KEYS.forEach(function (k) {
+    if (!k || seen[k]) return;
+    seen[k] = 1;
+    var v = localStorage.getItem(k);
+    if (v === null) return;
+    var b = (k.length + v.length) * 2;
+    try { localStorage.removeItem(k); removed.push(k); freed += b; } catch (e) {}
+  });
+  /* 前缀命中：走业务保护 */
+  for (var i = 0; i < localStorage.length; i++) {
+    var k = localStorage.key(i);
+    if (!k || seen[k]) continue;
+    var hitPrefix = false;
+    for (var j = 0; j < GARBAGE_PREFIXES.length; j++) {
+      if (k.indexOf(GARBAGE_PREFIXES[j]) === 0) { hitPrefix = true; break; }
+    }
+    if (!hitPrefix) continue;
+    seen[k] = 1;
+    if (isKeep(k)) { kept++; continue; }
+    var v = localStorage.getItem(k) || '';
+    var b2 = (k.length + v.length) * 2;
+    try { localStorage.removeItem(k); removed.push(k); freed += b2; } catch (e) {}
+  }
+  var after = 0;
+  for (var i = 0; i < localStorage.length; i++) {
+    var k2 = localStorage.key(i); var v2 = localStorage.getItem(k2) || '';
+    after += (k2.length + v2.length) * 2;
+  }
+  log('垃圾清理：删除 ' + removed.length + ' 个键，释放 ' + kb(freed) +
+      '；总量 ' + kb(before) + ' → ' + kb(after) + (kept ? '（保护 ' + kept + ' 个业务键未删）' : ''), 'ok');
+  if (removed.length) log('已删：' + removed.join(', '), 'ok');
+  render();
+  try { localStorage.setItem('__t__', 'x'.repeat(2000)); localStorage.removeItem('__t__'); log('写入测试通过。', 'ok'); }
+  catch (e) { log('写入仍失败：' + e.message, 'warn'); }
+}
+document.getElementById('btn-garbage').onclick = cleanGarbage;
 document.getElementById('btn-safe').onclick = safeClean;
 document.getElementById('btn-reset-audit').onclick = function () { reset('rqc-db-v6', '登记质控 · 审核记录库'); };
 document.getElementById('btn-reset-recon').onclick = function () { reset('mrl-db-v3', '多源对账 · 对账日志库'); };
@@ -157,8 +296,9 @@ document.getElementById('btn-reset-all').onclick = function () {
   log('已重置全部业务库（模拟数据会在下次进入页面时重新生成）', 'ok');
   render();
 };
-/* 彻底清空：逐个 removeItem 全部键，强制 Chromium 重新记账。
-   不能用 localStorage.clear()——它在部分版本里会整表重写，反而保留旧配额占用。 */
+/* 彻底清空：逐个 removeItem 全部键。
+   早期版本曾以为 localStorage.clear() 会保留旧配额占用，实测不成立（配额按活跃量算），
+   但逐个删能逐个报告失败原因，仍保留。 */
 document.getElementById('btn-wipe').onclick = function () {
   var keys = [];
   for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
@@ -174,24 +314,30 @@ document.getElementById('btn-wipe').onclick = function () {
     localStorage.removeItem('__write_test__');
     log('写入测试通过，localStorage 已恢复可用。', 'ok');
   } catch (e) {
-    log('写入仍然失败：' + e.message + '　需要关闭 Edge 后删除 Local Storage 目录才能彻底释放配额。', 'warn');
+    log('写入仍然失败：' + e.message + '　若有其它标签页仍持有大键，关掉该标签页后重试。', 'warn');
   }
 };
-/* 支持 ?auto=wipe / ?auto=safe 打开即执行，避免需要在页面上手动点（自动化操作时页面常被切走） */
+/* 支持 ?auto=garbage / slimdm / safe / wipe 打开即执行，避免需要在页面上手动点
+   （自动化操作时页面常被切走）。
+   auto=all：先瘦身死亡监测库，再清垃圾，一次到位。 */
 (function () {
   var q = (location.search || '') + (location.hash || '');
-  if (q.indexOf('auto=wipe') >= 0) {
+  function click(id, label) {
     setTimeout(function () {
-      try { document.getElementById('btn-wipe').click(); } catch (e) { log('自动清空失败：' + e.message, 'warn'); }
-    }, 500);
-  } else if (q.indexOf('auto=safe') >= 0) {
-    setTimeout(function () {
-      try { document.getElementById('btn-safe').click(); } catch (e) { log('自动清理失败：' + e.message, 'warn'); }
-    }, 500);
+      try { document.getElementById(id).click(); } catch (e) { log(label + '失败：' + e.message, 'warn'); }
+    }, 400);
   }
+  if (q.indexOf('auto=wipe') >= 0) click('btn-wipe', '自动清空');
+  else if (q.indexOf('auto=all') >= 0) {
+    setTimeout(function () { try { document.getElementById('btn-slim-dm').click(); } catch (e) {} }, 400);
+    setTimeout(function () { try { document.getElementById('btn-garbage').click(); } catch (e) {} }, 1400);
+  }
+  else if (q.indexOf('auto=garbage') >= 0) click('btn-garbage', '自动清理');
+  else if (q.indexOf('auto=slimdm') >= 0) click('btn-slim-dm', '自动瘦身');
+  else if (q.indexOf('auto=safe') >= 0) click('btn-safe', '自动清理');
 })();
 render();
-log('诊断就绪。点「安全清理」先做无损清理；仍有占用大户时，用下面的重置按钮。');
+log('诊断就绪。先点「一键清理垃圾」；若配额仍紧，点「瘦身死亡监测库」。');
 </script>
 </body>
 </html>

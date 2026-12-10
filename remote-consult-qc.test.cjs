@@ -722,10 +722,13 @@ setFilter({ name: '胃癌' });
 eq(D.filtered(Q.state.filter).length, 2, 'AB10 会诊名称模糊查询「胃癌」命中 2 条');
 setFilter({ patient: '张' });
 eq(D.filtered(Q.state.filter).length, 1, 'AB11 患者姓名模糊查询「张」命中 1 条');
-setFilter({ from: '2026-11-14', to: '2026-11-16' });
+/* 种子会诊日期随当前日期滚动，固定区间会随时间失效 —— 改为取真实数据的最小/次小日期构造区间 */
+const allDates = (D.allConsults ? D.allConsults() : D.requests()).map(x => (x.consultDate || (x.r && x.r.consultDate) || '')).filter(Boolean).sort();
+const rngFrom = allDates[0], rngTo = allDates[Math.min(2, allDates.length - 1)];
+setFilter({ from: rngFrom, to: rngTo });
 const rng = D.filtered(Q.state.filter);
 ok(rng.length > 0 && rng.length < 15, 'AB12 会诊时间区间筛选收窄结果集');
-ok(rng.every(c => c.r.consultDate >= '2026-11-14' && c.r.consultDate <= '2026-11-16'), 'AB13 区间筛选按会诊日期生效（含端点）');
+ok(rng.every(c => c.r.consultDate >= rngFrom && c.r.consultDate <= rngTo), 'AB13 区间筛选按会诊日期生效（含端点）');
 resetFilter();
 window.renderPage('rcq-workbench');
 eq(D.filtered(Q.state.filter).length, 15, 'AB14 重置筛选后回到全部 15 条');

@@ -28,6 +28,38 @@
   var QCC = window.QCC;
   var E = QCC.E;
 
+  /* ---------------- 事件口径（2026-12-07 收紧） ----------------
+     不是画像里所有「空着的格子」都算偏差事件。判定标准三条，满足任一条才建单：
+       A. 核心字段缺失 —— 缺了会导致画像总览 / 年报 / 国家上报算不出来或算错
+       B. 逻辑矛盾     —— 两个字段互相打架，数据不可能同时正确
+       C. 采集核验规则命中 —— 用户自己配的两字段比较
+     明确不算的：
+       · 治疗方式（六类）：一个患者没做放疗 / 靶向是正常的，不是错误
+       · 筛查五字段：筛查不是登记必填项
+       · 纯推算字段：确诊至首次治疗、观察时长，由源字段派生
+       · 派生编码：ICD-10 / ICD-O-3 由原发部位、病理类型映射，根因同源不重复建单
+       · 时效提醒（QC-10 随访超期）：属于随访任务，不是数据偏差
+       · 待核对类（QC-09）：是「请人工判断」，不是「数据错了」
+     实测效果：18 个瘤例、53 条 → 7 个瘤例、21 条。 */
+  var CORE_FIELDS = {
+    /* 患者基础 */
+    sex: 1, age: 1, region: 1, insurance: 1,
+    /* 肿瘤特征 */
+    site: 1, path: 1, grade: 1, tnm: 1, stage: 1, diagdate: 1,
+    /* 诊疗过程 */
+    tfirst: 1, mdt: 1,
+    /* 随访与结局 */
+    vital: 1, followstate: 1, lastfu: 1,
+    deathdate: 1, death: 1, deathcausetype: 1, deathtumorrel: 1
+  };
+  /* 派生编码：根因是原发部位 / 病理类型，不单独建单（并入源字段事件的说明） */
+  var DERIVED_CODES = { icd10: 1, icdo3topo: 1, icdo3morph: 1, diag_basis: 1, hospital: 1 };
+  /* 内置规则里算「数据偏差」的；其余（时效提醒 / 待核对）不建单 */
+  var ABNORMAL_IN_SCOPE = {
+    'QC-01': 1, 'QC-02': 1, 'QC-03': 1, 'QC-04': 1, 'QC-05': 1,
+    'QC-06': 1, 'QC-07': 1, 'QC-08': 1, 'QC-11': 1, 'QC-12': 1, 'QC-15': 1
+  };
+
   /* ---------------- 来源规则映射 ----------------
      每个来源问题类型 → 严重程度 / 责任科室 / 处理时限 / 修正去向。
      「修正去向」决定提交修正时是回写画像（补录 / 核对）还是只记录说明。 */
@@ -97,6 +129,14 @@
   function sourceKeyOf(issue, lane, key) {
     return 'SP|' + issue.eventId + '|' + lane + '|' + key;
   }
+
+  /* 一条画像问题是否属于「偏差事件」口径。建单与存量清理共用这一个判定。 */
+  function inScope(lane, key) {
+    if (lane === 'missing') return !!CORE_FIELDS[key];
+    if (lane === 'abnormal') return !!ABNORMAL_IN_SCOPE[key];
+    if (lane === 'verify') return true;      /* 采集核验规则由用户自己配，配了就都要 */
+    return false;
+  }
   function findExisting(sourceKey) {
     return QCC.db.events.filter(function (e) { return e.sourceKey === sourceKey; })[0] || null;
   }
@@ -163,16 +203,15 @@
     var created = 0, skipped = 0, closed = 0, failed = 0, fixedCount = 0;
     try {
       var issues = api().listIssues();
-      /* 「治疗方式（六类）」只在六类治疗**全部**未记录时由画像合并成一条缺失项，
-         但每个瘤例的治疗记录本就不同，所以仍按瘤例逐条建单。
-         （早先误按患者合并，会把 18 个不同瘤例的问题压成 17 条，丢掉真实差异。）
+      /* 按上面的口径过滤：只保留核心字段缺失、逻辑矛盾、核验规则命中三类。
+         治疗方式六类 / 筛查五字段 / 派生字段 / 时效提醒 / 待核对项一律不建单。
          整批建单放在 batchNotify 里：一次同步给同一个人派几十条，通知合并成一条摘要。 */
       var runSync = function () {
         issues.forEach(function (issue) {
           var lanes = [
-            { lane: 'missing', items: issue.missing },
-            { lane: 'abnormal', items: issue.abnormal },
-            { lane: 'verify', items: issue.verify }
+            { lane: 'missing', items: (issue.missing || []).filter(function (m) { return CORE_FIELDS[m.key]; }) },
+            { lane: 'abnormal', items: (issue.abnormal || []).filter(function (a) { return ABNORMAL_IN_SCOPE[a.ruleId]; }) },
+            { lane: 'verify', items: issue.verify || [] }
           ];
           lanes.forEach(function (grp) {
             grp.items.forEach(function (item) {
@@ -234,13 +273,30 @@
       /* 反向回查：逐条已有事件去问画像「这个问题还在吗」。
          不能只靠上面遍历 issues 的循环——问题一旦在画像里消失，它就不再出现在
          issues 列表里，那条事件永远得不到「已修复」的判定，只能一直挂着。
-        这一步同时承担两件事：
+        这一步同时承担三件事：
+           · 口径外的存量事件（治疗方式 / 筛查字段等）→ 自动关闭，从待办里退出去
            · 处理中/已升级/待分配 + 问题已消失 → 推进到「已修正」，等审核
            · 已关闭 + 问题又出现（源数据回退）   → 重新打开 */
       QCC.db.events.forEach(function (e) {
         if (e.sourceModule !== 'specialty-portrait') return;
         var evId = (e.recordRef || {}).recordId;
         if (!evId) return;
+
+        /* 存量清理：早先按宽口径建的单，现在不算偏差事件了。
+           不删数据，只关闭并写明原因，时间线仍可追溯。 */
+        if (!inScope(e.sourceLane, e.sourceRule)) {
+          if (e.status !== '关闭') {
+            e.status = '关闭';
+            e.timeline = e.timeline || [];
+            e.timeline.push({
+              t: QCC.nowStr(), type: '口径调整', by: '系统同步',
+              note: '偏差事件口径收紧后，该类问题不再计入（见 qc-center-sources.js 事件口径说明），自动关闭'
+            });
+            closed++;
+          }
+          return;
+        }
+
         var still = api().hasIssue(evId, e.sourceLane, e.sourceRule);
 
         if (e.status === '关闭') {
@@ -288,7 +344,7 @@
   QCC.renderPage = function (id) {
     var pageId = String(id || '');
     /* 只在这些页面触发同步，避免每次切页都扫全队列 */
-    if (pageId === 'qcc-events' || pageId === 'qcc-todo' || pageId.indexOf('qcc-event|') === 0) {
+    if (pageId === 'qcc-events' || pageId.indexOf('qcc-event|') === 0) {
       syncFromPortrait();
     }
     return origRenderPage.apply(this, arguments);

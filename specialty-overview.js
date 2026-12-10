@@ -56,10 +56,13 @@ function shareBar(items,unit,fmt,showCount){
   });
   return h+'</ul></div>'
 }
-/* 独立成块的构成条：说明的是全体而不是某个指标时用，自带名称 */
-function shareBlock(name,items,unit,fmt,showCount){
+/* 独立成块的构成条：说明的是全体而不是某个指标时用，自带名称。
+   oneCol 为真时每项占一行：类别多、名称长时并排会把图例挤成两三行，反而难读 */
+function shareBlock(name,items,unit,fmt,showCount,oneCol){
   var body=shareBar(items,unit,fmt,showCount);
-  return body?'<div class="sov-block"><div class="sov-k">'+esc(name)+'</div>'+body+'</div>':''
+  if(!body)return '';
+  if(oneCol)body=body.replace('class="sov-share-legend"','class="sov-share-legend sov-share-legend-1col"');
+  return '<div class="sov-block"><div class="sov-k">'+esc(name)+'</div>'+body+'</div>'
 }
 /* 类别列宽度按本列表最长类别名估算：中文与全角符号按 14px，其余按 8px，另留 4px；下限 60px。
    宽度写在 .sov-bars 上（CSS 变量），行内样式只允许这一处 */
@@ -69,10 +72,32 @@ function labelWidth(rows){
     var w=0;String(r.label).split('').forEach(function(ch){w+=/[\u2e80-\u9fff\uff00-\uffef]/.test(ch)?14:8});
     if(w>max)max=w
   });
-  return Math.max(60,Math.ceil(max)+4)
+  return Math.max(60,Math.ceil(max)+12)
 }
 /* 轨道至少 80px：两列排布时列宽有限，类别名一长条就只剩 30 多像素，看不出长短差别 */
 var TRACK_MIN=80;
+/* 紧凑金额列表：类别 + 右对齐金额 + 占比，无条形轨道。
+   金额本身已可比大小，轨道在两列布局里只会把数值挤到重叠；
+   cols=2 时拆成两列（每列行数对半），列内三段对齐 */
+function plainList(name,rows,unit,den,note,fmt,cols){
+  if(!rows.length)return '';
+  var show=fmt||int;
+  function body(list){
+    var h='<div class="sov-plain">';
+    list.forEach(function(r){
+      h+='<div class="sov-plain-row'+(r.rest?' sov-rest':'')+'"><span class="sov-label" title="'+esc(r.label)+'">'+esc(r.label)+'</span>'+
+        '<span class="sov-val">'+show(r.value)+'<small>'+esc(unit)+'</small></span>'+
+        '<span class="sov-pct">'+pct(r.value,den)+'</span></div>'
+    });
+    return h+'</div>'
+  }
+  var h='<div class="sov-block"><div class="sov-k">'+esc(name)+(note?'<span class="sov-k-note">'+esc(note)+'</span>':'')+'</div>';
+  if(cols===2&&rows.length>3){
+    var half=Math.ceil(rows.length/2);
+    h+='<div class="sov-cols">'+body(rows.slice(0,half))+body(rows.slice(half))+'</div>'
+  }else h+=body(rows);
+  return h+'</div>'
+}
 /* 条形列表：行 = 类别 + 条 + 数值 + 占比。条长按列表合计的比例；rows = [{label,value,color,rest,noPct}]。
    fmt 缺省按整数计数；金额传 yuan（value 的单位是分）。
    compact 为真时把六类固定枚举折成两列（每列 3 行），行高不变、标题只出现一次 */
@@ -135,16 +160,18 @@ function head(){
       (sub?'<div class="sov-kpi-s">'+esc(sub)+'</div>':'')+'</div>'
   }
   var complete=m.complete;
-  return '<header class="sov-head"><div class="sov-title-row"><h1 class="sov-title">画像总览</h1>'+
-    '<span class="sov-tag">示例数据</span>'+
-    '<div class="sov-scale"><span class="sov-scale-k">规模与数据质量</span>'+
+  /* 顶栏三段：标题区（标题 + 示例标注 + 装饰电平条）｜规模读数带｜范围与筛选。
+     规模读数沿用 .sov-kpi 结构，测试与口径提示都不受影响；电平条是纯 CSS 装饰。 */
+  var hero='<div class="sov-head-top"><div class="sov-title-row"><h1 class="sov-title">画像总览</h1>'+
+    '<span class="sov-tag">示例数据</span></div>'+
+    '<div class="sov-scope">'+esc(scopeText.join('　'))+'</div></div>';
+  var scale='<div class="sov-scale" aria-label="规模与数据质量"><span class="sov-scale-k">规模与数据质量</span>'+
     item('纳入患者数',int(model.agg.total),'人','',m.patients.definition)+
     item('纳入瘤例数',int(model.agg.tumorTotal),'例','',m.tumors.definition)+
     item('覆盖地市',int(model.cityCount),'个','','瘤例户籍地市去重计数，未记录不计')+
-    item('关键字段完整患者比例',complete.value===null?'—':oneDec(complete.value),complete.value===null?'':'%',
-      complete.value===null?complete.status:complete.numerator+' / '+complete.denominator+' 人',complete.definition)+
-    '</div></div>'+
-    '<div class="sov-scope">'+esc(scopeText.join('　'))+'</div>'+filter()+'</header>'
+    item('关键字段完整患者比例',complete.value===null?'—':oneDec(complete.value),complete.value===null?'':'%','',complete.definition)+
+    '</div>';
+  return '<header class="sov-head">'+hero+scale+filter()+'</header>'
 }
 
 /* ---- 筛选：全页唯一的交互 ---- */
@@ -165,11 +192,38 @@ function filter(){
 }
 
 /* ---- 分区骨架 ---- */
-function section(id,title,body,meta){
-  return '<section class="panel sov-sec" aria-labelledby="'+id+'"><div class="sov-sec-head"><h2 id="'+id+'">'+esc(title)+'</h2>'+
-    (meta?'<span class="sov-sec-meta">'+esc(meta)+'</span>':'')+'</div><div class="sov-sec-body">'+body+'</div></section>'
+/* 卡头图标：与首页工作台同一套 18px 线性图标语言（stroke 1.7、圆头），按分区各配一个 */
+var SEC_ICON={
+  cost:'<path d="M3 7h14M3 12h14M6 3h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M9 12h2"/>',
+  out:'<path d="M4 16V8m5 8V5m5 11V9m5 7V6"/><path d="M2 19h18"/>',
+  burden:'<circle cx="10" cy="7" r="3"/><path d="M4 17c0-3 2.7-5 6-5s6 2 6 5"/>',
+  tumor:'<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3"/><path d="M10 3v2M10 15v2M3 10h2M15 10h2"/>',
+  treat:'<path d="M2 10h4l2-4 3 8 2-4h5"/>',
+  outcome:'<rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2v4M13 2v4"/><path d="M6.5 12l2 2 4-4"/>'
+};
+/* 分区：卡片 = 顶部色条 + 图标卡头 + 内容。cls 指定强调色；meta 是卡头右侧的文字或徽章 */
+function section(id,title,body,meta,key){
+  return '<section class="panel sov-sec" data-sec="'+(key||'')+'" aria-labelledby="'+id+'">'+
+    '<div class="sov-sec-head"><h2 id="'+id+'"><svg class="sov-ico" viewBox="0 0 20 20" aria-hidden="true">'+(SEC_ICON[key]||SEC_ICON.burden)+'</svg>'+esc(title)+'</h2>'+
+    (meta?'<span class="sov-sec-meta">'+meta+'</span>':'')+'</div><div class="sov-sec-body">'+body+'</div></section>'
 }
-function group(title,body,cls){return '<h2 class="sov-group-title">'+esc(title)+'</h2><div class="sov-grid'+(cls?' '+cls:'')+'">'+body+'</div>'}
+/* 卡头徽章：状态用徽章表达，文字说明留在悬停提示 */
+function badge(text,tone){return '<span class="sov-badge sov-badge--'+tone+'">'+esc(text)+'</span>'}
+function group(title,body,cls,wrap){
+  return '<h2 class="sov-group-title">'+esc(title)+'</h2>'+(wrap?'<div class="panel sov-dims-wrap">':'')+
+    '<div class="sov-grid'+(cls?' '+cls:'')+'">'+body+'</div>'+(wrap?'</div>':'')
+}
+/* 重点关注：两块不再等分。费用占 7 列并把「医疗总费用」提成主视觉，
+   转出治疗占 5 列并把「转出治疗患者占比」提成主视觉；其余指标降为次级读数。 */
+function priorityGroup(){
+  return '<h2 class="sov-group-title">重点关注</h2>'+
+    '<div class="sov-grid sov-priority">'+costSection()+outSection()+'</div>'
+}
+/* 画像维度：四块错落排布（5 / 7 / 7 / 5 列），各自自然高度，不再装进同一张等分大板 */
+function dimsGroup(){
+  return '<h2 class="sov-group-title">画像维度</h2>'+
+    '<div class="sov-grid sov-dims">'+burdenSection()+tumorSection()+treatSection()+outcomeSection()+'</div>'
+}
 
 /* ---- 医保费用 ---- */
 function costSection(){
@@ -179,8 +233,9 @@ function costSection(){
   else{
     var a=m.stats,pay=a.paymentComplete&&!nil(a.personal)&&!nil(a.total),hasItems=a.itemsComplete&&Object.keys(a.items).length>0;
     meta=(m.demo?'演示结算数据，':'')+'费用数据截至 '+m.asOf;
-    body='<div class="sov-kpis sov-kpis-2">'+
+    body='<div class="sov-kpis sov-kpis-hero">'+
       kpi('医疗总费用',yuan(a.total),'元','',  '当前范围内已关联到单一瘤例的结算净额，退款已冲减')+
+      '<div class="sov-kpis sov-kpis-3">'+
       kpi('人均医疗费用',m.patients?yuan(Math.round(a.total/m.patients)):'—',m.patients?'元':'','有结算患者 '+m.patients+' / '+m.cohort+' 人','医疗总费用 ÷ 有结算患者数')+
       kpi('个人支付占比',pay?oneDec(a.personal/a.total*100):'—',pay?'%':'',pay?'':'支付拆分待补全或核对',
         '个人支付 ÷ 医疗总费用；构成条为支付构成',
@@ -189,11 +244,11 @@ function costSection(){
         nil(a.outOfProvince)?'结算记录的医疗机构所在地缺失':'',
         '医疗机构所在地在江西省外的结算金额；构成条为省内 / 省外',
         nil(a.outOfProvince)?'':shareBar([{label:'省内',value:a.inProvince,color:C.p600},{label:'省外',value:a.outOfProvince,color:C.out}],'元',yuan,false))+
-      '</div>'+
-      /* 费用类别内部单位是分，列表统一按元显示；六类分两列排（每列 3 行），避免首屏被这一块撑高 */
-      (hasItems?bars('费用类别构成',Object.keys(a.items).map(function(k){return {label:k,value:a.items[k]}}).sort(function(x,y){return y.value-x.value}),'元',a.total,'',yuan,true):'')
+      '</div></div>'+
+      /* 费用类别：金额本身可比，不带条形轨道；六类分两列（各 3 行），金额与占比对齐 */
+      (hasItems?plainList('费用类别构成',Object.keys(a.items).map(function(k){return {label:k,value:a.items[k]}}).sort(function(x,y){return y.value-x.value}),'元',a.total,'',yuan,2):'')
   }
-  return section('sovCostTitle','医保费用',body,meta)
+  return section('sovCostTitle','医保费用',body,meta,'cost')
 }
 
 /* ---- 转出治疗 ---- */
@@ -205,21 +260,23 @@ function outSection(){
   if(o.none)notes.push('无治疗记录 '+o.none+' 人');
   if(o.unmapped)notes.push('地区不详 '+o.unmapped+' 人');
   if(o.nohome)notes.push('户籍地市未记录 '+o.nohome+' 人');
-  var sub=function(id){var m=mt[id];return m.value===null?m.status:pct(m.numerator,m.denominator)+'（'+m.numerator+' / '+m.denominator+' 人）'};
-  var body='<div class="sov-kpis sov-kpis-3">'+
+  /* 次行只写分母：占比已在指标值里，再写一遍是重复 */
+  var sub=function(id){var m=mt[id];return m.value===null?m.status:m.numerator+' / '+m.denominator+' 人'};
+  var body='<div class="sov-kpis sov-kpis-hero">'+
     kpi('转出治疗患者占比',mt.treatOut.value===null?'—':oneDec(mt.treatOut.value),mt.treatOut.value===null?'':'%',sub('treatOut'),mt.treatOut.definition)+
+    '<div class="sov-kpis sov-kpis-2">'+
     kpi('跨市治疗患者占比',mt.treatCrossCity.value===null?'—':oneDec(mt.treatCrossCity.value),mt.treatCrossCity.value===null?'':'%',sub('treatCrossCity'),mt.treatCrossCity.definition)+
     kpi('跨省治疗患者占比',mt.treatCrossProvince.value===null?'—':oneDec(mt.treatCrossProvince.value),mt.treatCrossProvince.value===null?'':'%',sub('treatCrossProvince'),mt.treatCrossProvince.definition)+
-    '</div>'+
+    '</div></div>'+
     shareBlock('治疗去向',[
       {label:'市内治疗',value:o.local,color:C.p600},
       {label:'转出治疗',value:o.out,color:C.out}
-    ].concat(notes.map(function(t){return {label:t.replace(/ \d+ 人$/,''),value:Number(/(\d+) 人/.exec(t)[1]),color:C.none}})),'人')+
+    ].concat(notes.map(function(t){return {label:t.replace(/ \d+ 人$/,''),value:Number(/(\d+) 人/.exec(t)[1]),color:C.none}})),'人',null,true,true)+
     '<div class="sov-cols">'+
     bars('转出去向',Object.keys(o.dest).map(function(k){return {label:k,value:o.dest[k],color:o.destProvince[k]?C.out:null}}),'人',o.out)+
     bars('转出患者户籍地',openRows(Object.keys(o.home).map(function(k){return [k,o.home[k]]}),'市'),'人',o.out)+
     '</div>'
-  return section('sovOutTitle','转出治疗',body,notes.length?'去向可判定 '+judged+' 人，另有 '+notes.join('、'):'去向可判定 '+judged+' 人')
+  return section('sovOutTitle','转出治疗',body,(o.crossProvince?badge('跨省 '+o.crossProvince+' 人','warn'):'')+(notes.length?'去向可判定 '+judged+' 人，另有 '+notes.join('、'):'去向可判定 '+judged+' 人'),'out')
 }
 
 /* ---- 画像维度四张卡 ---- */
@@ -235,11 +292,8 @@ function burdenSection(){
       mt.screen.value===null?mt.screen.status:mt.screen.numerator+' / '+mt.screen.denominator+' 人',mt.screen.definition)+
     '</div>'+
     '<div class="sov-cols">'+shareBlock('性别',sexItems,'人')+shareBlock('医保类型',insItems,'人')+'</div>'+
-    '<div class="sov-cols">'+
-    bars('确诊时年龄',fixedRows(age,data().bands('age')),'例',validOf(age))+
-    bars('户籍地市',openRows(model.cityRows.map(function(r){return [r.city,r.n]}),'市'),'人',model.agg.total)+
-    '</div>'
-  return section('sovBurdenTitle','患者基础',body)
+    bars('确诊时年龄',fixedRows(age,data().bands('age')),'例',validOf(age))
+  return section('sovBurdenTitle','患者基础',body,null,'burden')
 }
 function tumorSection(){
   if(model.empty)return section('sovTumorTitle','肿瘤特征',empty('当前范围无患者'));
@@ -256,7 +310,7 @@ function tumorSection(){
     bars('原发部位',siteRows,'例',siteTotal)+
     bars('分期期别',fixedRows(stage,STAGE_ORDER,function(l){return STAGE_COLOR[l]}).map(function(r){r.label=STAGE_TEXT[r.label]||r.label;return r}),'例',validOf(stage))+
     '</div>'
-  return section('sovTumorTitle','肿瘤特征',body)
+  return section('sovTumorTitle','肿瘤特征',body,null,'tumor')
 }
 function treatSection(){
   if(model.empty)return section('sovTreatTitle','诊疗过程',empty('当前范围无患者'));
@@ -273,7 +327,7 @@ function treatSection(){
     bars('治疗方式',modeRows,'例',0,'每例可计入多种，共 '+model.modes[0].total+' 例')+
     bars('确诊至首次治疗',fixedRows(dtt,data().bands('diag_to_treat')),'例',validOf(dtt))+
     '</div>'
-  return section('sovTreatTitle','诊疗过程',body)
+  return section('sovTreatTitle','诊疗过程',body,null,'treat')
 }
 function outcomeSection(){
   if(model.empty)return section('sovOutcomeTitle','随访与结局',empty('当前范围无患者'));
@@ -293,7 +347,7 @@ function outcomeSection(){
     bars('生存状态',fixedRows(vital,null,function(l){return VITAL_COLOR[l]}),'例',validOf(vital))+
     bars('观察时长（推算）',fixedRows(surv,data().bands('survival')),'例',validOf(surv))+
     '</div>'
-  return section('sovOutcomeTitle','随访与结局',body)
+  return section('sovOutcomeTitle','随访与结局',body,null,'outcome')
 }
 
 /* ---- 页面骨架 ---- */
@@ -306,8 +360,7 @@ function render(){
   if(!scope)scope=d.defaults();
   model=d.model(scope);
   return '<div class="sov" data-sov-page="1">'+head()+(model.empty?emptyNotice():'')+
-    group('重点关注',costSection()+outSection())+
-    group('画像维度',burdenSection()+tumorSection()+treatSection()+outcomeSection(),'sov-dims')+'</div>'
+    priorityGroup()+dimsGroup()+'</div>'
 }
 
 /* ---- 筛选交互：变更即时生效；非法区间不生效，保留上一次生效的范围 ---- */

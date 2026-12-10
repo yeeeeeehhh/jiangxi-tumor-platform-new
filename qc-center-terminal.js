@@ -555,6 +555,19 @@
     if (RND_F.rndfRisk) list = list.filter(function (r) { return r.risk === RND_F.rndfRisk; });
     if (RND_F.rndfStatus) list = list.filter(function (r) { return r.status === RND_F.rndfStatus; });
     if (RND_F.rndfDept) list = list.filter(function (r) { return r.dept === RND_F.rndfDept; });
+    if (RND_F.rndfKw) {
+      var kw = String(RND_F.rndfKw).toLowerCase();
+      list = list.filter(function (r) {
+        return [r.id, r.patient, r.patientIdNo, r.tumorId, r.note].join(' ').toLowerCase().indexOf(kw) >= 0;
+      });
+    }
+    if (RND_F.rndfFrom) list = list.filter(function (r) { return String(r.createdAt || '').slice(0, 10) >= RND_F.rndfFrom; });
+    if (RND_F.rndfTo) list = list.filter(function (r) { return String(r.createdAt || '').slice(0, 10) <= RND_F.rndfTo; });
+    if (RND_F.rndfAlert) list = list.filter(function (r) {
+      return (QCC.db.alerts || []).some(function (a) {
+        return (a.taskId === r.id || (r.eventId && a.eventId === r.eventId)) && a.status === RND_F.rndfAlert;
+      });
+    });
 
     /* 默认风险降序（高 → 中 → 低），同级按创建时间倒序 */
     list.sort(function (a, b) {
@@ -567,10 +580,14 @@
 
   function roundsFilters() {
     return QCC.filterBar([
+      { id: 'rndfKw', label: '患者 / 编号', value: RND_F.rndfKw, onchange: 'QCC.rndFilter(this)' },
       { id: 'rndfRound', label: '轮次', type: 'select', options: roundOptions(), value: RND_F.rndfRound, onchange: 'QCC.rndFilter(this)' },
       { id: 'rndfRisk', label: '风险等级', type: 'select', options: ['高', '中', '低'], value: RND_F.rndfRisk, onchange: 'QCC.rndFilter(this)' },
       { id: 'rndfStatus', label: '状态', type: 'select', options: QCC.STATUSES, value: RND_F.rndfStatus, onchange: 'QCC.rndFilter(this)' },
-      { id: 'rndfDept', label: '科室', type: 'select', options: QCC.DEPTS, value: RND_F.rndfDept, onchange: 'QCC.rndFilter(this)' }
+      { id: 'rndfFrom', label: '创建起始日', type: 'date', value: RND_F.rndfFrom, onchange: 'QCC.rndFilter(this)', hidden: true },
+      { id: 'rndfTo', label: '创建截止日', type: 'date', value: RND_F.rndfTo, onchange: 'QCC.rndFilter(this)', hidden: true },
+      { id: 'rndfDept', label: '科室', type: 'select', options: QCC.DEPTS, value: RND_F.rndfDept, onchange: 'QCC.rndFilter(this)', hidden: true },
+      { id: 'rndfAlert', label: '关联预警', type: 'select', options: ['待处理', '已处理'], value: RND_F.rndfAlert, onchange: 'QCC.rndFilter(this)', hidden: true }
     ], {
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="rndFilterReset">重置筛选</button>'
     });
@@ -593,6 +610,22 @@
       '</tr>';
   }
 
+  /* 最终准确性证据：沿用 QCC 指标卡与页面外壳，不新增视觉体系 */
+  function evidenceBar() {
+    var openTasks = (QCC.db.rounds || []).filter(function (r) {
+      return r.status !== '已验证' && r.status !== '关闭';
+    }).length;
+    var openAlerts = QCC.openAlertCount ? QCC.openAlertCount() :
+      (QCC.db.alerts || []).filter(function (a) { return a.status === '待处理'; }).length;
+    return '<div class="qcc-kpis">' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">未闭环任务</div><div class="qcc-kpi-value">' + openTasks + '</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">待处理预警</div><div class="qcc-kpi-value">' + openAlerts + '</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">最终准确性</div><div class="qcc-kpi-value">' +
+        (openTasks || openAlerts ? '仍有待处理' : '证据齐备') + '</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">数据范围</div><div class="qcc-kpi-value">样例数据</div></div>' +
+      '</div>';
+  }
+
   function renderRounds() {
     var list = filteredRounds();
     var high = QCC.db.rounds.filter(function (r) { return r.risk === '高'; }).length;
@@ -611,7 +644,9 @@
       id: 'qcc-rounds',
       title: '多轮质控任务',
       sub: '同一患者可按轮次反复质控；已关闭 / 已验证的任务可发起下一轮，自动创建 round_no + 1 的新任务并关联同一患者。',
-      body: body
+      actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="rndGoRetro">回溯验证</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-qcc="rndGoArchive">归档交付</button>',
+      body: evidenceBar() + body
     });
   }
 
@@ -647,7 +682,7 @@
       btns.push(opBtn('关闭任务', 'rndClose', t.id, 'btn-primary'));
     }
     if (!btns.length) {
-      return '<span class="qcc-muted">当前角色（' + E((QCC.ROLES[QCC.role()] || {}).short || '') + '）无可执行操作</span>';
+      return '<span class="qcc-muted">当前状态无可执行操作</span>';
     }
     return btns.join(' ');
   }
@@ -712,6 +747,20 @@
     RND_F[node.id] = node.value;
     QCC.rerender();
   };
+  QCC.rndGoRetro = function () {
+    QCC.store.set('jx.qcc.retro.preset.v1', JSON.stringify({
+      from: QCC.fmtDate(new Date(Date.now() - 30 * 86400000)), to: QCC.today(),
+      sourcePage: 'qcc-rounds', taskId: '', returnPage: 'qcc-rounds'
+    }));
+    go('qcc-retro');
+  };
+  QCC.rndGoArchive = function () {
+    QCC.store.set('jx.qcc.archive.preset.v1', JSON.stringify({
+      sourcePage: 'qcc-rounds', returnPage: 'qcc-rounds'
+    }));
+    go('qcc-archives');
+  };
+
   QCC.rndFilterReset = function () {
     RND_F = {};
     QCC.rerender();
@@ -895,6 +944,12 @@
     if (ALR_F.alrfStatus) list = list.filter(function (a) { return a.status === ALR_F.alrfStatus; });
     if (ALR_F.alrfFrom) list = list.filter(function (a) { return String(a.createdAt || '').slice(0, 10) >= ALR_F.alrfFrom; });
     if (ALR_F.alrfTo) list = list.filter(function (a) { return String(a.createdAt || '').slice(0, 10) <= ALR_F.alrfTo; });
+    if (ALR_F.alrfKw) {
+      var kw = String(ALR_F.alrfKw).toLowerCase();
+      list = list.filter(function (a) {
+        return [a.patient, a.taskId, a.eventId, a.content, a.rule].join(' ').toLowerCase().indexOf(kw) >= 0;
+      });
+    }
     /* 待处理优先，其次按触发时间倒序 */
     list.sort(function (a, b) {
       var oa = a.status === '待处理' ? 0 : 1, ob = b.status === '待处理' ? 0 : 1;
@@ -906,6 +961,7 @@
 
   function alertFilters() {
     return QCC.filterBar([
+      { id: 'alrfKw', label: '患者 / 任务', value: ALR_F.alrfKw, onchange: 'QCC.alrFilter(this)' },
       { id: 'alrfRule', label: '预警规则类型', type: 'select', options: alertRuleOptions(), value: ALR_F.alrfRule, onchange: 'QCC.alrFilter(this)' },
       { id: 'alrfStatus', label: '处理状态', type: 'select', options: ['待处理', '已处理'], value: ALR_F.alrfStatus, onchange: 'QCC.alrFilter(this)' },
       { id: 'alrfFrom', label: '触发起始日', type: 'date', value: ALR_F.alrfFrom, onchange: 'QCC.alrFilter(this)' },
@@ -1021,6 +1077,7 @@
     'termPickPatient', 'termVitalChange', 'termEcogChange', 'termCauseSearch', 'termCausePick',
     'termAddFollow', 'termDelFollow', 'termSave',
     'rndFilter', 'rndFilterReset', 'rndOpen', 'rndBack', 'rndHandle', 'rndNext', 'rndEventGo',
+    'rndGoRetro', 'rndGoArchive',
     'rndBegin', 'rndFix', 'rndEscalate', 'rndVerifyPass', 'rndVerifyFail', 'rndVerifyFailOk', 'rndClose',
     'alrFilter', 'alrFilterReset', 'alrGo', 'alrMark'
   ];

@@ -555,9 +555,9 @@
     var totalChg = 0;
     groups.forEach(function (g) { g.rows.forEach(function (r) { if (r.changed) totalChg++; }); });
 
-    /* 头部动作：管理员 + 历史版本才给「回溯恢复」；所有人可返回时间线 */
+    /* 头部动作：历史版本给「回溯恢复」；最新版本没有可恢复的内容 */
     var actions = '';
-    if (QCC.role() === 'admin' && !isLatest) {
+    if (!isLatest) {
       actions += '<button type="button" class="btn btn-ghost" data-qcc="verRestore" data-arg="' + E(cur.id) + '">回溯恢复</button>';
     }
     actions += '<button type="button" class="btn btn-ghost" data-qcc="verBack">返回时间线</button>';
@@ -637,11 +637,7 @@
   }
 
   function renderAuditPanel(cur, key) {
-    var canReview = QCC.can('version.review');
-    if (!canReview) {
-      return QCC.panel('审核', QCC.empty('当前角色（' + (QCC.ROLES[QCC.role()] || {}).label +
-        '）无版本审核权限，仅可查看'));
-    }
+    /* 单一身份：版本审核对所有版本开放（最新版本只展示记录，不改动） */
     var head = '<div class="qcc-ver-audit-note">审核通过后该版本标记为「通过」；审核不通过须填写驳回意见，' +
       '驳回的版本仍保留在时间线上。审核记录：' +
       (cur.auditor ? E(cur.auditor) + ' · ' + E(cur.auditedAt || '') : '暂未审核') + '</div>';
@@ -747,7 +743,6 @@
   QCC.actions.verRestore = function (id) {
     var found = findVersion(id);
     if (!found) { QCC.toast('版本不存在', 'error'); return; }
-    if (QCC.role() !== 'admin') { QCC.toast('仅管理员可执行回溯恢复', 'error'); return; }
     var key = found.key;
     var v = found.version;
     var latest = latestOf(key);

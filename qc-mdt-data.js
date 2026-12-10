@@ -97,10 +97,11 @@
     }
   ];
 
-  /* 对外指标 = 质控点的子集，页面一指标一页只认这两项 */
+  /* 对外指标：只保留「MDT 讨论率」一个（2026-12-08 按需求删除结论执行率）。
+     P2/P3 的判定仍在 judgeRecord 里保留 —— 病例详情页要展示讨论质量，
+     但不再作为对外指标出现在统计页与明细清单里。 */
   var IND = [
-    { id: 'MDT-01', point: 'P1', name: 'MDT 讨论率', short: '讨论率', dir: 'up', ref: 80 },
-    { id: 'MDT-02', point: 'P3', name: 'MDT 结论执行率', short: '结论执行率', dir: 'up', ref: 85 }
+    { id: 'MDT-01', point: 'P1', name: 'MDT 讨论率', short: '讨论率', dir: 'up', ref: 80 }
   ];
   /* 按指标 id 或质控点 id 查（渲染层两种都会传：P.ind 是指标 id，
      详情页按质控点查）。传入 'P1'/'P3' 时按 point 匹配，'MDT-0x' 时按 id 匹配。 */
@@ -117,6 +118,60 @@
   /* ==================== 3. 判定四态（沿用全站口径，不新增第五态） ==================== */
   var V = { OK: 'ok', BAD: 'bad', MISS: 'miss', ABN: 'abn' };
   var V_LABEL = { ok: '符合', bad: '不符合', miss: '数据缺失', abn: '数据异常' };
+
+  /* 缺陷归属：申请质控 / 结论质控。报表分开统计时只认这张表，
+     不按字段猜（新增缺陷码必须在这里归类，否则默认计入申请侧）。 */
+  var DEFECT_SCOPE = {
+    QUESTION: 'application', URGENCY: 'application', DEPT: 'application',
+    TIMEOUT: 'application', TIMEOUT_PENDING: 'application',
+    PLACE: 'application', BASIS: 'application', CONTENT: 'application',
+    POINTS: 'conclusion', FOLLOWUP: 'conclusion', GUIDELINE: 'conclusion', RESULT: 'conclusion',
+    RECOMMEND: 'conclusion'
+  };
+  function defectScope(code) { return DEFECT_SCOPE[code] || 'application'; }
+
+  /* ==================== 3b. 必填项清单（详情页标注缺失的唯一依据） ====================
+   * 2026-12-09 明确「MDT 病例质控详情」哪些字段必填：
+   *   申请时（6 项）：临床问题摘要、紧急程度、申请科室（白名单）、诊断依据、会议地点、会诊内容
+   *   会诊后（5 项）：讨论要点、会诊结论、推荐方案、指南依据、随访计划
+   * 「申请科室」不是空值判断，而是白名单校验（不在白名单 = 不合格）；
+   * 「会诊时限」是规则校验（超 48 小时），不属必填项，单列为问题。
+   * 详情页按这张表给字段打「缺失」标记，缺陷清单也由它生成，两处口径一致。 */
+  var REQUIRED = {
+    application: [
+      { code: 'QUESTION', key: 'applyReason', label: '临床问题摘要' },
+      { code: 'URGENCY', key: 'urgency', label: '紧急程度' },
+      { code: 'DEPT', key: 'applyDept', label: '申请科室（须在白名单内）', type: 'whitelist' },
+      { code: 'BASIS', key: 'diagBasis', label: '诊断依据' },
+      { code: 'PLACE', key: 'place', label: '会议地点' },
+      { code: 'CONTENT', key: 'content', label: '会诊内容' }
+    ],
+    conclusion: [
+      { code: 'POINTS', key: 'discussionPoints', label: '讨论要点' },
+      { code: 'RESULT', key: 'conclusion', label: '会诊结论' },
+      { code: 'RECOMMEND', key: 'recommendation', label: '推荐方案' },
+      { code: 'GUIDELINE', key: 'guideline', label: '指南依据' },
+      { code: 'FOLLOWUP', key: 'followUpPlan', label: '随访计划' }
+    ]
+  };
+  /* 某字段是否算「缺失」——详情页标注与缺陷清单共用 */
+  function requiredMissing(r, item) {
+    if (item.type === 'whitelist') return !r.applyDeptAuthorized;
+    if (item.code === 'GUIDELINE') return !(r.guideline && r.guideline.name);
+    if (item.code === 'BASIS') return !(r.mdtInfo && r.mdtInfo.diagBasis);
+    if (item.code === 'PLACE') return !(r.mdtInfo && r.mdtInfo.place);
+    if (item.code === 'CONTENT') return !(r.mdtInfo && r.mdtInfo.content);
+    if (item.code === 'RECOMMEND') return !r.conclusion;
+    var v = r[item.key];
+    return v == null || String(v).trim() === '';
+  }
+  /* 该病例缺哪些必填项（按 申请时 → 会诊后 顺序） */
+  function requiredList(r) {
+    var out = [];
+    REQUIRED.application.forEach(function (it) { if (requiredMissing(r, it)) out.push({ code: it.code, field: it.label, side: 'application' }); });
+    REQUIRED.conclusion.forEach(function (it) { if (requiredMissing(r, it)) out.push({ code: it.code, field: it.label, side: 'conclusion' }); });
+    return out;
+  }
 
   /* ==================== 4. 确定性生成工具 ==================== */
   function hash(s) {
@@ -167,6 +222,15 @@
     C22: ['肝胆外科', '肿瘤内科', '介入科', '影像科', '病理科'],
     C15: ['胸外科', '肿瘤内科', '放疗科', '影像科', '病理科']
   };
+  /* 申请理由按癌种取，避免「肺癌病例写乳腺癌新辅助」这类自相矛盾的证据链 */
+  var REASON_OF_CANCER = {
+    C34: ['明确 III 期肺癌新辅助方案选择', '肺癌寡转移局部治疗与系统治疗顺序', '明确不可手术肺癌的放疗与靶向衔接'],
+    C50: ['乳腺癌新辅助方案与手术时机', 'HER2 阳性乳腺癌靶向方案选择', '三阴性乳腺癌术后辅助方案'],
+    C18: ['直肠癌局部进展期是否需要术前放化疗', '结直肠癌肝转移可切除性判断', '结直肠癌术后辅助化疗方案'],
+    C16: ['胃癌腹膜转移综合治疗策略', '胃癌新辅助化疗方案与手术范围', '晚期胃癌免疫治疗指征'],
+    C22: ['肝癌不可切除需在 TACE 与靶向间决策', '肝癌转化治疗与手术时机', '肝癌消融与手术切除的取舍'],
+    C15: ['食管癌新辅助与手术范围', '颈段食管癌根治性放化疗方案', '食管癌术后吻合口并发症处理策略']
+  };
   /* 治疗方式字典（结论必须落到这里面的某一项） */
   var TREAT_MODES = ['手术切除', '新辅助化疗', '辅助化疗', '同步放化疗', '根治性放疗', '靶向治疗', '免疫治疗', '内分泌治疗', 'TACE', '消融治疗', '最佳支持治疗'];
   /* 空泛结论文本（用于生成不合格记录，判为「不符合」） */
@@ -176,6 +240,33 @@
     '完善相关检查后进一步诊治',
     '同意各科意见，继续目前治疗'
   ];
+  /* 随访计划字典：结论必须带随访安排（功能点⑩「必要要素」之一） */
+  var FOLLOWUP_PLANS = ['3 个月复查胸腹 CT，6 个月评估疗效', '每 3 个月随访 1 次，共 2 年', '术后 1 个月门诊复查，之后每 3 个月随访', '治疗后 4 周评估疗效，此后每 2 个月随访'];
+  /* 会议地点字典（MDT 信息表单的「会议地点」） */
+  var MEETING_PLACES = ['门诊楼 5 层 MDT 会诊中心', '住院部 12 层多学科讨论室', '远程会诊中心 A 室', '肿瘤中心会议室'];
+  /* 会诊内容字典（MDT 信息表单的「会诊内容」：本次讨论覆盖的具体议题） */
+  var CONSULT_CONTENTS = [
+    '审阅影像与病理资料，评估病灶范围、可切除性及手术风险；讨论是否需要新辅助治疗及周期数。',
+    '结合分期、驱动基因与 PD-L1 结果，讨论一线系统治疗方案及局部治疗介入时机。',
+    '评估转移灶分布与数量，讨论系统治疗与局部治疗（手术/放疗/消融）的先后顺序。',
+    '讨论术后辅助治疗方案、放疗靶区与剂量，以及随访复查项目。'
+  ];
+  /* 诊断依据字典（MDT 信息表单的「诊断依据」） */
+  var DIAG_BASIS = [
+    '影像（增强 CT/PET-CT）示占位性病变，病理活检证实恶性肿瘤，免疫组化符合原发灶来源。',
+    '术后病理证实，pTNM 分期明确；影像未见远处转移。',
+    '影像提示多发转移灶，结合肿瘤标志物升高与病理结果支持诊断。',
+    '内镜活检病理确诊，影像评估局部浸润范围与区域淋巴结状态。'
+  ];
+  /* 推荐方案的指南依据：癌种 → 指南名与条款（功能点⑪的「指南依据」要素） */
+  var GUIDELINE_OF_CANCER = {
+    C34: { name: '《原发性肺癌诊疗指南（2022 年版）》', ver: '2022', ref: 'IV 期驱动基因阳性者一线优先靶向治疗；III 期可切除者推荐新辅助+手术' },
+    C50: { name: '《CSCO 乳腺癌诊疗指南》', ver: '2024', ref: 'HER2 阳性者推荐抗 HER2 靶向治疗；三阴性推荐含蒽环/紫杉方案' },
+    C18: { name: '《CSCO 结直肠癌诊疗指南》', ver: '2024', ref: '局部进展期直肠癌推荐术前放化疗；肝转移可切除者推荐同期或分期切除' },
+    C16: { name: '《CSCO 胃癌诊疗指南》', ver: '2024', ref: '局部进展期推荐新辅助化疗；腹膜转移者以系统治疗为主' },
+    C22: { name: '《原发性肝癌诊疗指南（2022 年版）》', ver: '2022', ref: '不可切除者推荐 TACE 联合靶向/免疫；转化成功后评估手术' },
+    C15: { name: '《CSCO 食管癌诊疗指南》', ver: '2024', ref: '可切除者推荐新辅助放化疗；颈段者首选根治性放化疗' }
+  };
 
   function dateStr(seed, y0, y1) {
     var y = rndInt(seed + '|y', y0, y1);
@@ -260,6 +351,128 @@
     return out;
   }
 
+  /* ==================== 5b. MDT 科室白名单（可配置） ====================
+   * 功能点③「验证申请科室权限」的唯一配置源，按「医院 × 科室」两级维护：
+   * 同一科室在不同医院可以有不同的授权状态，不能拿一张全局科室表顶替。
+   * 存储：localStorage(jx.mdt.whitelist.v1)，{ version, updatedAt, orgs: { 机构ID: [科室] } }。
+   * 未配置的医院取 DEFAULT_WL_DEPTS（与原全局白名单同一口径，历史口径不变）。
+   * 改配置后必须作废病例池：授权判定与 DEPT 缺陷都在 buildPool 里算。 */
+  var WL_KEY = 'jx.mdt.whitelist.v1';
+  /* 允许发起 MDT 的科室候选（配置页勾选用；不在候选里也可手工新增） */
+  var WL_DEPT_CANDIDATES = ['肿瘤内科', '肿瘤外科', '胸外科', '放疗科', '呼吸内科', '乳腺外科', '胃肠外科', '肝胆外科', '介入科', '妇科', '泌尿外科', '神经外科', '头颈外科', '血液内科', '消化内科', '内分泌科', '疼痛科', '康复科', '营养科', '心理科', '影像科', '病理科'];
+  var DEFAULT_WL_DEPTS = ['肿瘤内科', '肿瘤外科', '胸外科', '放疗科', '呼吸内科', '乳腺外科', '胃肠外科', '肝胆外科', '介入科'];
+  var WL = null, WL_ERR = '';
+
+  function whitelistStore() {
+    if (WL) return WL;
+    var out = { version: 1, updatedAt: '', orgs: {} };
+    try {
+      var raw = window.localStorage.getItem(WL_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object' && o.orgs && typeof o.orgs === 'object') {
+          Object.keys(o.orgs).forEach(function (k) {
+            if (!Array.isArray(o.orgs[k])) return;
+            out.orgs[k] = o.orgs[k].map(function (x) { return String(x == null ? '' : x).trim(); })
+              .filter(function (x, i, xs) { return x && xs.indexOf(x) === i; });
+          });
+          out.updatedAt = String(o.updatedAt || '');
+        }
+      }
+      WL_ERR = '';
+    } catch (e) {
+      WL_ERR = '读取白名单配置失败：' + e.message;
+      out.orgs = {};
+    }
+    WL = out;
+    return WL;
+  }
+  function whitelistSave() {
+    var s = whitelistStore();
+    s.updatedAt = nowText();
+    try { window.localStorage.setItem(WL_KEY, JSON.stringify(s)); return { ok: true, updatedAt: s.updatedAt }; }
+    catch (e) { return { ok: false, error: '保存白名单失败：' + e.message }; }
+  }
+  /* 该医院当前授权科室；没配置过就回默认口径 */
+  function deptsOfOrg(orgId) {
+    var s = whitelistStore();
+    if (Object.prototype.hasOwnProperty.call(s.orgs, orgId)) return s.orgs[orgId].slice();
+    return DEFAULT_WL_DEPTS.slice();
+  }
+  function isOrgConfigured(orgId) {
+    return Object.prototype.hasOwnProperty.call(whitelistStore().orgs, orgId);
+  }
+  function deptAuthorizedOf(orgId, dept) {
+    var d = String(dept == null ? '' : dept).trim();
+    if (!d) return false;
+    return deptsOfOrg(orgId).indexOf(d) >= 0;
+  }
+  /* 保存某医院的授权科室（全量覆盖）。空数组 = 该院暂不允许任何科室发起。 */
+  function saveWhitelist(orgId, depts) {
+    var org = (window.qcSpine && window.qcSpine.org) ? window.qcSpine.org(orgId) : null;
+    if (!org) return { ok: false, error: '未找到该医院，请刷新后重试' };
+    var list = (Array.isArray(depts) ? depts : []).map(function (x) { return String(x == null ? '' : x).trim(); })
+      .filter(function (x, i, xs) { return x && xs.indexOf(x) === i; });
+    if (list.length > 60) return { ok: false, error: '单个医院的授权科室不能超过 60 个' };
+    if (list.some(function (x) { return x.length > 40; })) return { ok: false, error: '科室名称不能超过 40 个字符' };
+    var s = whitelistStore();
+    s.orgs[orgId] = list;
+    var sv = whitelistSave();
+    if (!sv.ok) { delete s.orgs[orgId]; return sv; }
+    POOL = null; POOL_KEY = '';
+    return { ok: true, orgId: orgId, count: list.length, updatedAt: sv.updatedAt };
+  }
+  /* 恢复默认：传机构ID只清该院，不传清全部（回到 DEFAULT_WL_DEPTS） */
+  function resetWhitelist(orgId) {
+    var s = whitelistStore();
+    if (orgId) delete s.orgs[orgId]; else s.orgs = {};
+    var sv = whitelistSave();
+    if (!sv.ok) return sv;
+    POOL = null; POOL_KEY = '';
+    return { ok: true, orgId: orgId || '' };
+  }
+  /* 白名单总览：医院维度 + 该院申请数 / 未授权申请数（口径与病例池一致） */
+  function whitelistRows() {
+    var orgs = (window.qcSpine && window.qcSpine.ORGS) || [];
+    var app = Object.create(null);
+    pool().forEach(function (r) {
+      if (!r.hasRecord) return;
+      var k = r.org;
+      if (!app[k]) app[k] = { total: 0, unauthorized: 0, depts: Object.create(null) };
+      app[k].total += 1;
+      if (!r.applyDeptAuthorized) app[k].unauthorized += 1;
+      if (r.applyDept) app[k].depts[r.applyDept] = (app[k].depts[r.applyDept] || 0) + 1;
+    });
+    return orgs.map(function (o) {
+      var a = app[o.id] || { total: 0, unauthorized: 0, depts: {} };
+      var city = (window.qcSpine && window.qcSpine.cityName) ? window.qcSpine.cityName(o.city) : o.city;
+      return {
+        orgId: o.id, code: o.code, name: o.name, short: o.short, level: o.level, type: o.type,
+        city: o.city, cityName: city, county: o.county,
+        depts: deptsOfOrg(o.id), configured: isOrgConfigured(o.id),
+        appCount: a.total, unauthorized: a.unauthorized,
+        applyDepts: Object.keys(a.depts).sort(function (x, y) { return a.depts[y] - a.depts[x]; })
+      };
+    });
+  }
+  function whitelistStats() {
+    var rows = whitelistRows();
+    var configured = 0, entries = 0, unauthorized = 0, appCount = 0, uncovered = [];
+    rows.forEach(function (r) {
+      if (r.configured) configured += 1;
+      entries += r.depts.length;
+      unauthorized += r.unauthorized;
+      appCount += r.appCount;
+      if (!r.depts.length) uncovered.push(r.name);
+    });
+    return {
+      orgs: rows.length, configured: configured, defaulted: rows.length - configured,
+      entries: entries, appCount: appCount, unauthorized: unauthorized,
+      unauthorizedRate: appCount ? Math.round(unauthorized / appCount * 1000) / 10 : null,
+      uncovered: uncovered, updatedAt: whitelistStore().updatedAt, error: WL_ERR
+    };
+  }
+
   /* ==================== 6. 病例池构造 ==================== */
   /* 每个「机构 × 癌种 × 序号」是一条候选病例；
      命中入组规则的进入分母，其中一部分真的开了 MDT。
@@ -288,23 +501,145 @@
 
           var diagDate = dateStr(sk('dg', key), +PERIOD, +PERIOD);
           var applyDate = addDays(diagDate, rndInt(sk('ap', key), 2, 9));
-          var sessionDate = addDays(applyDate, rndInt(sk('ss', key), 0, 9));
+          /* 会诊时长：约 85% 在 48 小时时限内（0—2 天），其余 15% 超时（3—9 天）。
+             超时比例过高会让「超时预警」失去诊断价值，故按院内实际达标率分布。 */
+          var lateSession = rnd01(sk('late', key)) < 0.15;
+          var sessionGap = lateSession ? rndInt(sk('ss', key), 3, 9) : rndInt(sk('ss', key), 0, 2);
+          var sessionDate = addDays(applyDate, sessionGap);
           var treatDate = addDays(sessionDate, rndInt(sk('td', key), 3, 20));
 
-          /* 记录是否真有 —— 各质控点的不合格比例 */
-          var hasSummary = hasRecord ? rnd01(sk('sum', key)) >= 0.10 : false;
-          var vague = hasRecord ? rnd01(sk('vg', key)) < 0.17 : false;
+          /* ---- 会诊是否完成（功能点④ 时限口径的前置状态）----
+             约 6% 的申请按「待会诊」生成：用于演示「超过 48 小时仍未完成会诊」的
+             在途超时预警；其余为「已完成」，只有耗时超时限才算超时完成。 */
+          var TIMEOUT_H = 48;
+          var pendingConsult = hasRecord && rnd01(sk('pend', key)) < 0.06;
+
+          /* 记录是否真有 —— 各质控点的不合格比例。
+             待会诊（pendingConsult）的记录还没开会诊：不算完成有效讨论，
+             结论、随访、专家确认等一概为空，否则详情页会自相矛盾。 */
+          var hasSummary = hasRecord && !pendingConsult ? rnd01(sk('sum', key)) >= 0.10 : false;
+          var vague = hasRecord && !pendingConsult ? rnd01(sk('vg', key)) < 0.17 : false;
           var conclIdx = rndInt(sk('ci', key), 0, TREAT_MODES.length - 1);
-          var conclusion = hasRecord
+          var conclusion = hasRecord && !pendingConsult
             ? (vague ? pick(VAGUE_CONCLUSIONS, sk('vg', key)) : TREAT_MODES[conclIdx])
             : '';
           /* 已到治疗阶段的比例（约 78%），决定 P3 是否进分母 */
-          var treated = hasRecord && rnd01(sk('tr', key)) < 0.78;
+          var treated = hasRecord && !pendingConsult && rnd01(sk('tr', key)) < 0.78;
           var execMismatch = treated && rnd01(sk('em', key)) < 0.14;
           var hasChangeNote = execMismatch && rnd01(sk('cn', key)) < 0.40;
 
+          /* ---- 申请要素（功能点①）：临床问题摘要 / 紧急程度 / 科室授权 ----
+             这些是「申请记录本身的完整性」，独立于讨论率口径：
+             缺失只作为详情页的核查项与整改依据，不改变讨论率分子分母。 */
           var depts = DEPT_OF_CANCER[c.id] || ['肿瘤内科', '影像科', '病理科'];
           var attendN = rndInt(sk('an', key), 3, depts.length);
+          /* 申请科室只能是临床科室：影像科/病理科属参与科室，不发起 MDT */
+          var applyDepts = depts.filter(function (d) { return d !== '影像科' && d !== '病理科'; });
+          if (!applyDepts.length) applyDepts = ['肿瘤内科'];
+          var applyDeptVal = pick(applyDepts, sk('ad', key));
+          /* 少量非授权科室发起（约 5%）：功能点③的校验路径要有可核对的样本，
+             不能只写规则却永远命中 100% 白名单。 */
+          if (hasRecord && rnd01(sk('deptbad', key)) < 0.05) applyDeptVal = '健康管理中心';
+
+          var questionMissing = hasRecord && rnd01(sk('qmiss', key)) < 0.07;
+          var urgencyMissing = hasRecord && rnd01(sk('umiss', key)) < 0.09;
+          var urgency = urgencyMissing ? '' : (rnd01(sk('urg', key)) < 0.22 ? '紧急' : '普通');
+          var applyReason = hasRecord && !questionMissing
+            ? pick(REASON_OF_CANCER[c.id] || ['明确治疗方案与手术时机'], sk('ar', key))
+            : '';
+          /* 科室白名单：按「医院 × 科室」取配置（配置页可维护，未配置的医院回默认口径） */
+          var deptAuthorized = deptAuthorizedOf(o.id, applyDeptVal);
+
+          /* ---- 结论要素（功能点⑩⑪）：讨论要点 / 推荐方案 / 随访计划 / 指南依据 ----
+             待会诊的记录还没有会诊结论，这些要素一律为空（由必填项检查判为缺失）。 */
+          var pointsMissing = hasRecord && !pendingConsult && !vague && rnd01(sk('pmiss', key)) < 0.06;
+          var followupMissing = hasRecord && !pendingConsult && !vague && rnd01(sk('fmiss', key)) < 0.10;
+          var guidelineMissing = hasRecord && !pendingConsult && !vague && rnd01(sk('gmiss', key)) < 0.08;
+          var guide = GUIDELINE_OF_CANCER[c.id] || { name: '《肿瘤诊疗规范》', ver: '2024', ref: '按分期与体能状态选择治疗方式' };
+          var discussionPoints = hasRecord && !pendingConsult && !pointsMissing
+            ? pick([
+              '结合影像与病理，病灶可切除性、切缘与淋巴结清扫范围已达成一致',
+              '围绕分期依据、驱动基因状态与体能评分讨论一线治疗选择',
+              '就新辅助方案周期数、手术时机与术后辅助策略达成一致',
+              '讨论转移灶处理顺序：先系统治疗再评估局部治疗'
+            ], sk('dp', key))
+            : '';
+          var followUpPlan = hasRecord && !pendingConsult && !followupMissing ? pick(FOLLOWUP_PLANS, sk('fp', key)) : '';
+          var followUpAt = followUpPlan ? addDays(sessionDate, 90) : '';
+          var followUpOwner = followUpPlan ? (pick(EXPERTS, sk('fo', key)) + '（随访责任人）') : '';
+          var guideline = {
+            name: hasRecord && !pendingConsult && !guidelineMissing ? guide.name : '',
+            ver: hasRecord && !pendingConsult && !guidelineMissing ? guide.ver : '',
+            ref: hasRecord && !pendingConsult && !guidelineMissing ? guide.ref : '',
+            /* 方案适用性：结论落到具体治疗方式即为「符合指南方向」，空泛结论不判合规 */
+            applicable: hasRecord && !pendingConsult && !vague && !guidelineMissing
+          };
+
+          /* ---- 时限（功能点④）：申请 → 会诊完成的小时数，超 48h 即超时。
+             2026-12-09 区分两种超时，详情页分别提示：
+               超时未完成（overduePending）：还没完成会诊且已超时限 → 需要干预；
+               超时完成（overdueDone）      ：已完成但耗时超时限 → 纳入考核。 */
+          var elapsedHours = hasRecord && !pendingConsult ? dayDiff(applyDate, sessionDate) * 24 : null;
+          /* 待会诊：申请至报告期末的小时数（用于判断是否已超时限） */
+          var pendingHours = pendingConsult ? dayDiff(applyDate, PERIOD + '-12-31') * 24 : null;
+          var overdueDone = hasRecord && !pendingConsult && elapsedHours != null && elapsedHours > TIMEOUT_H;
+          var overduePending = pendingConsult && pendingHours != null && pendingHours > TIMEOUT_H;
+          var overdue = overdueDone || overduePending;
+          var consultStatus = !hasRecord ? '' : (pendingConsult ? '待会诊' : '已完成');
+          var consultElapsed = pendingConsult ? pendingHours : elapsedHours;
+
+          /* 列表口径（2026-12-08 与「六大绩效质控 · 被质控数据」完全对齐）：
+             身份证、科室/医生、业务日期都按病例位确定性派生，刷新不变。
+             身份种子带 MDT 前缀，避免与六大绩效的同键患者混成同一人。 */
+          var ageVal = rndInt(sk('age', key), 36, 80);
+          var sexVal = ['C50', 'C53'].indexOf(c.id) >= 0 ? '女' : '男';
+          var ps = 'MDT|' + o.id + '|' + c.id + '|' + s;
+          var birth = S.birthOf(ps, ageVal);
+          var dInfo = S.doctorOf(ps);
+
+          /* ---- MDT 信息表单（2026-12-08 按登记系统 MDT 信息表补全）----
+             字段：发起时间 / 主管医生 / 发起科室 / 参会科室 / 参会医生 / 会议地点 /
+                   初步诊断 / 诊断依据 / 会诊目的 / 会诊内容 / 会诊结果。
+             与上面的质控要素一一对应，详情页按表单顺序展示，便于和 HIS 表单核对。 */
+          var meetMissing = hasRecord && rnd01(sk('mmiss', key)) < 0.08;
+          var contentMissing = hasRecord && rnd01(sk('cmiss', key)) < 0.07;
+          var basisMissing = hasRecord && rnd01(sk('bmiss', key)) < 0.09;
+          var resultMissing = hasRecord && !vague && rnd01(sk('rmiss', key)) < 0.06;
+          /* 参会医生：每个科室一位专家，同一人只出现一次（专家池只有 8 人） */
+          var usedDoc = {};
+          var attendDoctors = hasRecord ? depts.slice(0, attendN).map(function (d, di) {
+            var nm = pick(EXPERTS, sk('adoc', key, di));
+            if (usedDoc[nm]) {
+              var alt = EXPERTS.filter(function (x) { return !usedDoc[x]; })[0] || nm;
+              nm = alt;
+            }
+            usedDoc[nm] = 1;
+            return nm + '（' + d + '）';
+          }) : [];
+          var mdtInfo = {
+            /* 发起时间：精确到时分秒（表单里是 datetime，不是日期） */
+            startedAt: hasRecord ? (applyDate + ' ' + pad(rndInt(sk('sh', key), 8, 11)) + ':' + pad(rndInt(sk('sm', key), 0, 59)) + ':00') : '',
+            /* 主管医生：患者的主管医师（与申请医生区分） */
+            attendingDoctor: hasRecord ? dInfo.name : '',
+            /* 发起科室 = 申请科室 */
+            startDept: applyDeptVal,
+            /* 参会科室（与 attendDepts 同源） */
+            attendDepts: hasRecord ? depts.slice(0, attendN) : [],
+            /* 参会医生：专家 + 所属科室 */
+            attendDoctors: attendDoctors,
+            /* 会议地点 */
+            place: hasRecord && !meetMissing ? pick(MEETING_PLACES, sk('mp', key)) : '',
+            /* 初步诊断：癌种 + 分期（分期与 rec.stage 同源，不再各算一遍） */
+            preliminaryDx: hasRecord ? (c.name + '（' + pick(['IA', 'IB', 'IIA', 'IIB', 'IIIA', 'IIIB', 'IIIC', 'IV'], sk('st', key)) + ' 期）') : '',
+            /* 诊断依据 */
+            diagBasis: hasRecord && !basisMissing ? pick(DIAG_BASIS, sk('db', key)) : '',
+            /* 会诊目的 = 临床问题摘要 */
+            purpose: applyReason,
+            /* 会诊内容 */
+            content: hasRecord && !contentMissing ? pick(CONSULT_CONTENTS, sk('cc', key)) : '',
+            /* 会诊结果 = 讨论结论 / 推荐方案 */
+            result: hasRecord && !resultMissing ? conclusion : ''
+          };
 
           var rec = {
             key: key,
@@ -312,9 +647,16 @@
             mrn: 'MRN' + rndInt(sk('mr', key), 1000000, 9999999),
             ipNo: 'ZY' + rndInt(sk('ip', key), 200000, 299999),
             name: pick(SURNAMES, sk('sn', key)) + pick(GIVEN, sk('gn', key)),
-            sex: ['C50', 'C53'].indexOf(c.id) >= 0 ? '女' : '男',
-            age: rndInt(sk('age', key), 36, 80),
-            org: o.id, orgName: o.name, city: o.city, cityName: S.cityName(o.city),
+            sex: sexVal,
+            age: ageVal,
+            birth: birth,
+            idNo: S.idNoOf(ps, o.city, birth, sexVal),
+            /* 科室 = 实际发起 MDT 的申请科室；医生 = 申请医生（工号同六大绩效规则） */
+            dept: applyDeptVal, deptCode: rndInt(sk('adc', key), 801, 2199),
+            doctor: dInfo.name, doctorCode: dInfo.code,
+            bizDate: S.bizDateOf(ps),
+            org: o.id, orgName: o.name, orgCode: o.code, orgShort: o.short,
+            city: o.city, cityName: S.cityName(o.city),
             cancer: c.id, cancerName: c.name,
             diagDate: diagDate,
             stage: pick(['IA', 'IB', 'IIA', 'IIB', 'IIIA', 'IIIB', 'IIIC', 'IV'], sk('st', key)),
@@ -322,35 +664,150 @@
             enteredRuleHit: hit,
             enteredRules: hits.map(function (r) { return r.name; }),
             enteredRuleIds: hits.map(function (r) { return r.id; }),
-            /* MDT 记录 */
+            /* MDT 申请记录（功能点①：患者ID/申请科室/医生/时间/临床问题摘要/紧急程度） */
             hasRecord: hasRecord,
             mdtNo: hasRecord ? ('MDT' + rndInt(sk('mn', key), 20260000, 20269999)) : '',
+            patientId: 'JX' + rndInt(sk('no', key), 100000, 999999),
             applyDate: hasRecord ? applyDate : '',
-            applyDept: pick(depts, sk('ad', key)),
-            applyReason: hasRecord ? pick([
-              '明确 IIIA 期肺癌新辅助方案选择', '直肠癌局部进展期是否需要术前放化疗',
-              '乳腺癌新辅助方案与手术时机', '胃癌腹膜转移综合治疗策略',
-              '肝癌不可切除需在 TACE 与靶向间决策', '食管癌新辅助与手术范围'
-            ], sk('ar', key)) : '',
-            sessionDate: hasRecord ? sessionDate : '',
+            applyDept: applyDeptVal,
+            applyDeptAuthorized: deptAuthorized,
+            applyReason: applyReason,
+            urgency: urgency,
+            /* MDT 会诊结论（功能点⑨：参与科室/专家/讨论结论/推荐方案/报告ID/生成时间） */
+            sessionDate: hasRecord && !pendingConsult ? sessionDate : '',
             host: hasRecord ? pick(EXPERTS, sk('hs', key)) + '（' + pick(['主任医师', '副主任医师'], sk('ht', key)) + '）' : '',
             attendDepts: hasRecord ? depts.slice(0, attendN) : [],
             hasSummary: hasSummary,
             summary: hasSummary ? '主持人意见：经各学科讨论，结合患者分期与体能状态，形成上述一致意见' : '',
+            discussionPoints: discussionPoints,
             conclusion: conclusion,
             vague: vague,
+            /* 结论必要要素（功能点⑩⑪）：随访计划 + 指南依据 */
+            followUpPlan: followUpPlan,
+            followUpAt: followUpAt,
+            followUpOwner: followUpOwner,
+            guideline: guideline,
+            /* 时限（功能点④）：申请→会诊完成的耗时，超 48h 为超时。
+               待会诊的记录没有完成时间，用「申请至今」算在途耗时。 */
+            consultStatus: consultStatus,
+            elapsedHours: consultElapsed,
+            completedHours: elapsedHours,
+            pendingHours: pendingHours,
+            overdue: overdue,
+            overdueDone: overdueDone,
+            overduePending: overduePending,
+            timeoutHours: TIMEOUT_H,
             /* 执行 */
             treated: treated,
             treatDate: treated ? treatDate : '',
             actualTreat: treated ? (execMismatch ? pick(TREAT_MODES.filter(function (m) { return m !== conclusion; }), sk('at', key)) : conclusion) : '',
             execMismatch: execMismatch,
             hasChangeNote: hasChangeNote,
-            changeNote: hasChangeNote ? '患者拒绝原方案，经再次讨论调整为现方案' : ''
+            changeNote: hasChangeNote ? '患者拒绝原方案，经再次讨论调整为现方案' : '',
+            /* MDT 信息表单（发起时间/主管医生/发起科室/参会科室/参会医生/会议地点/
+               初步诊断/诊断依据/会诊目的/会诊内容/会诊结果），详情页按表单顺序展示 */
+            mdtInfo: mdtInfo
           };
+          /* 申请/结论要素的缺失项（功能点②⑩⑪）：详情页逐条列出并给整改建议。
+             2026-12-09 起统一由 REQUIRED 必填项清单生成，保证「字段上打的缺失标记」
+             与「要素核查里的缺陷条目」是同一份判定，不会一处说缺一处说齐。 */
+          rec.defects = [];
+          if (hasRecord) {
+            rec.requiredMissing = requiredList(rec);
+            var MSG = {
+              QUESTION: 'MDT 申请未填写临床问题摘要',
+              URGENCY: 'MDT 申请未填写紧急程度',
+              DEPT: '申请科室不在允许发起 MDT 的白名单内：' + applyDeptVal,
+              BASIS: 'MDT 信息未填写诊断依据',
+              PLACE: 'MDT 信息未填写会议地点',
+              CONTENT: 'MDT 信息未填写会诊内容',
+              POINTS: '会诊结论缺少讨论要点',
+              RESULT: '会诊结论未填写会诊结论',
+              RECOMMEND: '会诊结论未填写推荐方案',
+              GUIDELINE: '会诊结论缺少指南名称/版本/条款依据',
+              FOLLOWUP: '会诊结论缺少随访计划'
+            };
+            rec.requiredMissing.forEach(function (m) {
+              rec.defects.push({ code: m.code, field: m.field, msg: MSG[m.code] || ('未填写' + m.field) });
+            });
+            /* 会诊时限属规则校验，不属必填项，单列。
+               两种超时分别措辞：未完成 = 需干预；已完成 = 纳入考核。 */
+            if (overduePending) {
+              rec.defects.push({ code: 'TIMEOUT_PENDING', field: '会诊时限', msg: '申请已 ' + pendingHours + ' 小时仍未完成会诊，超过 ' + rec.timeoutHours + ' 小时时限，需干预' });
+            } else if (overdueDone) {
+              rec.defects.push({ code: 'TIMEOUT', field: '会诊时限', msg: '申请至会诊完成耗时 ' + elapsedHours + ' 小时，超过 ' + rec.timeoutHours + ' 小时时限' });
+            }
+          }
+          /* 申请 / 结论缺陷分栏：申请报表只数申请侧，结论分析只数结论侧 */
+          rec.applyDefects = rec.defects.filter(function (d) { return defectScope(d.code) === 'application'; });
+          rec.conclusionDefects = rec.defects.filter(function (d) { return defectScope(d.code) === 'conclusion'; });
+          /* 低质量结论（功能点⑯）：结论空泛，或有结论但缺指南依据。
+             只做可核对的质量标记，不等同临床方案合规判定。 */
+          rec.lowQuality = hasRecord && !!conclusion && (vague || !guideline.name);
+          rec.lowQualityReason = !rec.lowQuality ? ''
+            : vague ? '结论过于笼统，未落到具体治疗方案'
+            : '推荐方案缺少指南名称/版本/条款依据';
+          /* 指南依据核查（功能点⑪）：系统只校验依据是否齐备、方案是否落到
+             治疗方式字典；方案临床合理性由责任专家确认，不做自动临床判定。 */
+          rec.guidelineCheck = {
+            hasGuideline: !!(hasRecord && guideline.name),
+            conclusionSpecific: !!(hasRecord && conclusion && !vague),
+            status: !hasRecord ? 'na' : (vague ? 'low' : (!guideline.name ? 'missing' : 'ok'))
+          };
+
           rec.judge = judgeRecord(rec);
           rec.v = rec.judge.overall;
           rec.verdictText = V_LABEL[rec.v];
           rec.reason = rec.judge.reason;
+
+          /* ---- 质控闭环留痕（功能点⑥⑧⑬⑭⑫）----
+             口径：讨论率只认「有记录 + 有主持人小结」；下面这些是过程留痕，
+             供详情页做审计追溯，不参与讨论率分子分母。
+             2026-12-08：opinion / owner / deadline 改由 reviewOf() 按实际写入回填，
+             这里只放与质控动作无关的静态部分（专家确认 / 修改记录 / 多次会诊）。 */
+          var hostName = String(rec.host || '').split('（')[0];
+          rec.closure = {
+            status: '待质控',
+            opinion: null,
+            owner: '',
+            deadline: '',
+            comments: [],
+            submissions: [],
+            review: null,
+            /* ⑬ 责任专家确认（结论明确且要素齐备才有） */
+            confirmation: (hasRecord && !vague && guideline.name && followUpPlan) ? {
+              actor: hostName,
+              at: (rec.sessionDate || '') + ' 16:20:00',
+              note: '方案与指南适用性、临床合理性经本专业确认；同意按上述推荐方案执行。',
+              consistencyNote: ''
+            } : null,
+            /* ⑬ 修改记录（约 18% 有版本修订） */
+            revisions: [],
+            /* ⑫ 同患者多次会诊（约 12% 有第二次，用于一致性评估） */
+            second: null
+          };
+          if (hasRecord && rnd01(sk('rev', key)) < 0.18) {
+            rec.closure.revisions.push({
+              version: 1,
+              at: (rec.sessionDate || '') + ' 10:15:00',
+              actor: hostName,
+              field: '会诊结果',
+              before: pick(TREAT_MODES.filter(function (m) { return m !== conclusion; }), sk('oldc', key)),
+              after: conclusion,
+              reason: '结合病理与分子检测结果，调整推荐方案'
+            });
+            if (rec.closure.confirmation) rec.closure.confirmation.consistencyNote = '本次修订基于新增病理证据，与上一版本结论方向一致，非矛盾建议。';
+          }
+          /* 同患者第二次会诊：待会诊的记录还没开过会，不存在第二次，跳过 */
+          if (hasRecord && !pendingConsult && rnd01(sk('sec', key)) < 0.12) {
+            var secChanged = rnd01(sk('secchg', key)) < 0.45;
+            rec.closure.second = {
+              mdtNo: 'MDT' + rndInt(sk('mn2', key), 20260000, 20269999),
+              date: addDays(rec.sessionDate, rndInt(sk('secg', key), 10, 45)),
+              conclusion: secChanged ? pick(TREAT_MODES.filter(function (m) { return m !== conclusion; }), sk('secc', key)) : conclusion,
+              changed: secChanged
+            };
+          }
           out.push(rec);
         }
       });
@@ -472,6 +929,87 @@
     return m;
   }
 
+  /* ==================== 明细合并清单（2026-12-08 对齐六大绩效） ====================
+   * 六大绩效的「被质控数据」是跨指标合并台账，明细页因此与它同列同口径
+   * （居民/身份证、指标/编码、科室/医生、业务日期）。
+   *
+   * 2026-12-08 只保留讨论率一个对外指标后，明细清单只出行 MDT-01（取 P1 判定）：
+   * 不进该指标分母的病例不出行（与指标分子分母严格同源，不另立条件）。
+   */
+  var MIX_INDS = ['MDT-01'];
+  function indCodeOf(indId) { return indId; }
+  /* 列表「质控状态」三值口径：
+       通过   = 复核通过；
+       需整改 = 自动检查或审核意见认定有缺陷、待责任人补正（reviewOf().status === '需整改'）；
+       不通过 = 其余（待质控 / 待复核）。
+     与详情页「质控处置」的 QC_STATUS 四态同源（reviewOf），不另立一套判定。 */
+  function qcStateOf(r) {
+    var st = reviewOf(r).status;
+    if (st === '通过') return '通过';
+    if (st === '需整改') return '需整改';
+    return '不通过';
+  }
+  function mixMatch(r, indId, kw) {
+    kw = String(kw || '').trim();
+    if (!kw) return true;
+    var meta = indOf(indId) || {};
+    var hay = [
+      r.name, r.id, r.mrn, r.ipNo,
+      r.orgName, r.orgShort, r.orgCode,
+      r.cancerName, r.dept, r.deptCode, r.doctor, r.doctorCode,
+      meta.name, meta.short, indId
+    ].join(' ');
+    if (hay.indexOf(kw) >= 0) return true;
+    var id = String(r.idNo || '');
+    return id.indexOf(kw) >= 0 || S.maskIdNo(id).indexOf(kw) >= 0;
+  }
+  function mixCases(opt) {
+    opt = opt || {};
+    var rows = pool().filter(function (r) { return matchScope(r, opt); });
+    var out = [];
+    rows.forEach(function (r) {
+      if (inP1(r)) out.push({ r: r, ind: 'MDT-01', point: 'P1', v: r.judge.entered.v, reason: r.judge.entered.reason, qc: qcStateOf(r) });
+    });
+    /* 业务日期倒序；同日按诊断日期倒序，再按键稳定排序，保证翻页不跳行 */
+    out.sort(function (a, b) {
+      if (a.r.bizDate !== b.r.bizDate) return a.r.bizDate < b.r.bizDate ? 1 : -1;
+      if (a.r.diagDate !== b.r.diagDate) return a.r.diagDate < b.r.diagDate ? 1 : -1;
+      return a.r.key < b.r.key ? 1 : -1;
+    });
+    var counts = { ALL: out.length, ok: 0, bad: 0, miss: 0, abn: 0 };
+    out.forEach(function (e) { counts[e.v] = (counts[e.v] || 0) + 1; });
+    /* 质控状态计数：通过 / 需整改 / 其他（待质控、待复核）。
+       需整改单列，是质控员最常筛的处置队列（2026-12-09 按需求加）。 */
+    var qcCounts = { ALL: out.length, pass: 0, rectify: 0, fail: 0 };
+    out.forEach(function (e) {
+      if (e.qc === '通过') qcCounts.pass++;
+      else if (e.qc === '需整改') qcCounts.rectify++;
+      else qcCounts.fail++;
+    });
+    var want = opt.verdict || 'ALL';
+    var wantQc = opt.qc || 'ALL';
+    var wantTo = opt.timeout || 'ALL';
+    var list = out;
+    if (want !== 'ALL' || wantQc !== 'ALL' || wantTo !== 'ALL' || opt.keyword || opt.ind) {
+      list = out.filter(function (e) {
+        if (opt.ind && e.ind !== opt.ind) return false;
+        if (want !== 'ALL' && e.v !== want) return false;
+        if (wantQc !== 'ALL' && e.qc !== ({ pass: '通过', rectify: '需整改', fail: '不通过' }[wantQc] || '')) return false;
+        /* 是否超时：yes 超时（含在途未完成与已完成）/ no 未超时 */
+        if (wantTo === 'yes' && !e.r.overdue) return false;
+        if (wantTo === 'no' && e.r.overdue) return false;
+        if (opt.keyword && !mixMatch(e.r, e.ind, opt.keyword)) return false;
+        return true;
+      });
+    }
+    var limit = opt.limit || 20;
+    var offset = Math.max(0, opt.offset || 0);
+    var n = Math.min(limit, Math.max(0, list.length - offset));
+    var page = [];
+    for (var i = 0; i < n; i++) page.push(list[offset + i]);
+    return { rows: page, total: list.length, offset: offset, limit: limit, counts: counts, qcCounts: qcCounts };
+  }
+
   /* 按维度汇总（癌种 / 机构 / 设区市），三个质控点各一组率 */
   function byDim(dim, opt) {
     opt = opt || {};
@@ -508,7 +1046,7 @@
   /* 单个病例（详情页用） */
   function byKey(key) {
     var all = pool();
-    for (var i = 0; i < all.length; i++) if (all[i].key === key) return all[i];
+    for (var i = 0; i < all.length; i++) if (all[i].key === key) return withReview(all[i]);
     return null;
   }
 
@@ -686,6 +1224,531 @@
     return order.length ? order[0] : POINTS[0];
   }
 
+  /* ==================== 8. 病例级质控留痕（功能点⑥⑧落地）====================
+   * 之前 closure.opinion / owner / deadline 是造数据时写死的"演示值"：
+   * 界面能看、点不动。现在改成真实可写台账 —— 质控员在病例详情里提交审核意见、
+   * 指派责任人与期限，写进同一个池子，列表/待办/报表/导出全部读它。
+   *
+   * 存储：localStorage（键 jx.mdt.review.v1），按病例 key 存增量；
+   * 合并进 byKey()/pool() 的返回记录，字段与原 closure 完全同名，
+   * 所以渲染层、整改台账、导出都不用改口径。
+   *
+   * 状态机（与「整改问题」台账同一套词，不新增第五态）：
+   *   待质控 → 需整改（提交意见并要求整改 / 判定非符合自动）→ 待复核（责任人补录）
+   *   → 通过（质控员复核通过）/ 需整改（退回）
+   * 判定为符合的病例默认「待质控」，质控员可直接复核通过。 */
+  var REVIEW_KEY = 'jx.mdt.review.v1';
+  var REVIEW = null;            /* key → { status, opinion, owner, deadline, ... } */
+  var REVIEW_ERR = '';
+  var QC_STATUS = ['待质控', '需整改', '待复核', '通过'];
+
+  function reviewStore() {
+    if (REVIEW) return REVIEW;
+    REVIEW = {};
+    try {
+      var raw = window.localStorage.getItem(REVIEW_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o === 'object') REVIEW = o;
+      }
+      REVIEW_ERR = '';
+    } catch (e) {
+      REVIEW_ERR = '读取质控留痕失败：' + e.message;
+      REVIEW = {};
+    }
+    return REVIEW;
+  }
+  function reviewSave() {
+    try {
+      window.localStorage.setItem(REVIEW_KEY, JSON.stringify(REVIEW));
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: '质控留痕保存失败：' + e.message };
+    }
+  }
+  function nowText() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+      pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  }
+  function actorName(p) {
+    var n = p && (p.actor || p.name);
+    n = String(n == null ? '' : n).trim();
+    return n || '质控人员';
+  }
+  function addDaysText(dateText, n) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateText || ''));
+    var d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date();
+    d.setDate(d.getDate() + (Number(n) || 0));
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  /* 病例的质控留痕：没写过就按判定给默认态，不编造人工意见 */
+  function reviewOf(r) {
+    var saved = reviewStore()[r.key];
+    if (saved) return saved;
+    var bad = r.v !== V.OK;
+    return {
+      status: bad ? '需整改' : '待质控',
+      /* 自动判定出的缺陷不是"人工意见"，opinion 留空，界面上区分开 */
+      opinion: null,
+      opinionTarget: '',
+      owner: bad ? (r.doctor || '') : '',
+      deadline: bad ? addDaysText(r.sessionDate || r.applyDate || r.bizDate, 3) : '',
+      comments: [],
+      submissions: [],
+      review: null,
+      confirmation: null,
+      auto: true
+    };
+  }
+  function withReview(r) {
+    if (!r) return r;
+    var rv = reviewOf(r);
+    r.closure = r.closure || {};
+    r.closure.status = rv.status;
+    r.closure.opinion = rv.opinion;
+    r.closure.opinionTarget = rv.opinionTarget || '';
+    r.closure.owner = rv.owner || '';
+    r.closure.deadline = rv.deadline || '';
+    r.closure.comments = rv.comments || [];
+    r.closure.submissions = rv.submissions || [];
+    r.closure.review = rv.review || null;
+    /* 专家确认：人工新确认优先；没有则保留数据层的历史确认（演示留痕） */
+    r.closure.confirmation = rv.confirmation || r.closure.confirmation || null;
+    /* 低质量：人工标记（质控员勾选）与自动判定合并成一个读取口径。
+       注意 autoLowQuality 保存「自动判定原值」——否则 withReview 每次把合并结果写回
+       r.lowQuality，撤销人工标记时就永远撤不掉（旧值已被污染）。 */
+    if (r.autoLowQuality === undefined) r.autoLowQuality = !!r.lowQuality;
+    r.closure.lowQualityMark = !!rv.lowQualityMark;
+    r.closure.lowQualityActor = rv.lowQualityActor || '';
+    r.closure.lowQualityAt = rv.lowQualityAt || '';
+    r.closure.autoLowQuality = r.autoLowQuality;
+    r.lowQuality = !!(rv.lowQualityMark || r.autoLowQuality);
+    return r;
+  }
+  function emptyReview(r) {
+    var rv = reviewOf(r);
+    return {
+      status: rv.status,
+      opinion: rv.opinion ? { actor: rv.opinion.actor, at: rv.opinion.at, note: rv.opinion.note, target: rv.opinion.target || 'application' } : null,
+      opinionTarget: rv.opinionTarget || '',
+      owner: rv.owner || '', deadline: rv.deadline || '',
+      comments: (rv.comments || []).slice(),
+      submissions: (rv.submissions || []).slice(),
+      review: rv.review || null,
+      confirmation: rv.confirmation || null,
+      auto: !!rv.auto
+    };
+  }
+
+  /* ⑥ 提交质控审核意见。needsRectification=true 时同时置「需整改」并要求指派责任人。 */
+  function submitOpinion(caseKey, p) {
+    var r = byKey(caseKey);
+    if (!r) return { ok: false, error: '未找到该病例' };
+    var note = String((p && p.note) || '').trim();
+    if (!note) return { ok: false, error: '请填写质控审核意见' };
+    var who = actorName(p), at = nowText();
+    var target = (p && p.target === 'conclusion') ? 'conclusion' : 'application';
+    var rv = emptyReview(r);
+    rv.opinion = { actor: who, at: at, note: note, target: target };
+    rv.opinionTarget = target;
+    rv.comments.push({ actor: who, role: '质控员', at: at, note: (target === 'conclusion' ? '结论修正意见：' : '') + note });
+    rv.auto = false;
+    /* 低质量结论标记：质控员在提交意见时手工勾选，与自动判定（lowQuality）分开记账，
+       自动判定随数据变化，人工标记一旦落下就保留，直到再次提交时取消勾选。 */
+    if (p && Object.prototype.hasOwnProperty.call(p, 'lowQuality')) {
+      rv.lowQualityMark = !!p.lowQuality;
+      rv.lowQualityActor = rv.lowQualityMark ? who : '';
+      rv.lowQualityAt = rv.lowQualityMark ? at : '';
+    }
+    if (p && p.needsRectification) {
+      rv.status = '需整改';
+      var owner = String(p.owner || '').trim() || rv.owner || r.doctor || '';
+      if (!owner) return { ok: false, error: '标记需整改时必须指派责任人' };
+      rv.owner = owner;
+      rv.deadline = String(p.deadline || '').trim() || rv.deadline || addDaysText(at, 3);
+    }
+    if (r.v !== V.OK && rv.status === '待质控') rv.status = '需整改';
+    reviewStore()[caseKey] = rv;
+    var sv = reviewSave();
+    if (!sv.ok) { delete reviewStore()[caseKey]; return sv; }
+    withReview(r);
+    return { ok: true, status: rv.status, opinion: rv.opinion, owner: rv.owner, deadline: rv.deadline, lowQualityMark: !!rv.lowQualityMark };
+  }
+  /* 人工低质量标记的读取口径：人工标记 ∪ 自动判定 */
+  function isLowQuality(r) {
+    var rv = reviewOf(r);
+    return !!(rv.lowQualityMark || r.lowQuality);
+  }
+
+  /* 会诊专家名单（去掉科室后缀；主持人也计入）。 */
+  function expertNames(r) {
+    var list = ((r.mdtInfo && r.mdtInfo.attendDoctors) || []).map(function (x) {
+      return String(x).split('（')[0].trim();
+    });
+    var host = String(r.host || '').split('（')[0].trim();
+    if (host && list.indexOf(host) < 0) list.unshift(host);
+    return list.filter(function (x, i, xs) { return x && xs.indexOf(x) === i; });
+  }
+
+  /* ⑭ 结论质控修正意见 / 方案合理性提交责任专家确认。
+     系统只记「谁、何时、依据什么确认」，不代替专家做临床判断。 */
+  function confirmExpert(caseKey, p) {
+    var r = byKey(caseKey);
+    if (!r) return { ok: false, error: '未找到该病例' };
+    if (!r.hasRecord || !r.conclusion) return { ok: false, error: '该病例没有可确认的会诊结论' };
+    var expert = String((p && p.expert) || '').trim();
+    if (!expert) return { ok: false, error: '请选择本次会诊的责任专家' };
+    var names = expertNames(r);
+    if (!names.length) return { ok: false, error: '缺少参会专家名单，无法确认' };
+    if (names.indexOf(expert) < 0) return { ok: false, error: '确认人必须在本次会诊专家名单内' };
+    var note = String((p && p.note) || '').trim();
+    if (!note) return { ok: false, error: '请填写方案、指南适用性与临床合理性判断' };
+    var consistencyNote = String((p && p.consistencyNote) || '').trim();
+    var sec = r.closure && r.closure.second;
+    if (sec && sec.changed && !consistencyNote) return { ok: false, error: '两次会诊方案存在差异，请填写一致性判断及差异理由' };
+    var rv = emptyReview(r), at = nowText();
+    rv.confirmation = { actor: expert, at: at, note: note, consistencyNote: consistencyNote };
+    rv.comments.push({ actor: expert, role: '责任专家', at: at, note: '方案确认：' + note + (consistencyNote ? '；一致性：' + consistencyNote : '') });
+    rv.auto = false;
+    reviewStore()[caseKey] = rv;
+    var sv = reviewSave();
+    if (!sv.ok) { delete reviewStore()[caseKey]; return sv; }
+    withReview(r);
+    return { ok: true, confirmation: rv.confirmation };
+  }
+
+  /* ⑧ 指派 / 调整责任人及整改期限（需整改或待复核的记录都可改） */
+  function assignOwner(caseKey, p) {
+    var r = byKey(caseKey);
+    if (!r) return { ok: false, error: '未找到该病例' };
+    var rv = emptyReview(r);
+    if (rv.status === '通过') return { ok: false, error: '已复核通过的记录不能直接改责任人，请先退回整改' };
+    var owner = String((p && p.owner) || '').trim();
+    if (!owner) return { ok: false, error: '请填写责任人姓名' };
+    var deadline = String((p && p.deadline) || '').trim();
+    if (deadline && !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return { ok: false, error: '整改期限格式为 YYYY-MM-DD' };
+    rv.owner = owner;
+    rv.deadline = deadline || rv.deadline || addDaysText(nowText(), 3);
+    if (rv.status === '待质控') rv.status = '需整改';
+    rv.auto = false;
+    rv.comments.push({ actor: actorName(p), role: '质控员', at: nowText(), note: '指派责任人：' + owner + '，期限 ' + rv.deadline });
+    reviewStore()[caseKey] = rv;
+    var sv = reviewSave();
+    if (!sv.ok) { delete reviewStore()[caseKey]; return sv; }
+    withReview(r);
+    return { ok: true, status: rv.status, owner: rv.owner, deadline: rv.deadline };
+  }
+
+  /* 责任人补录整改说明与证据 → 待复核 */
+  function submitRectification(caseKey, p) {
+    var r = byKey(caseKey);
+    if (!r) return { ok: false, error: '未找到该病例' };
+    var rv = emptyReview(r);
+    if (rv.status !== '需整改') return { ok: false, error: '只有「需整改」的记录可以提交整改复核' };
+    var evidence = String((p && p.evidence) || '').trim();
+    if (!evidence) return { ok: false, error: '请填写整改说明与可核对证据' };
+    rv.submissions.push({ actor: actorName(p), role: '责任人', at: nowText(), evidence: evidence });
+    rv.status = '待复核';
+    rv.auto = false;
+    reviewStore()[caseKey] = rv;
+    var sv = reviewSave();
+    if (!sv.ok) { delete reviewStore()[caseKey]; return sv; }
+    withReview(r);
+    return { ok: true, status: rv.status };
+  }
+
+  /* 质控员复核：通过 / 退回。退回必须写原因并回到「需整改」。 */
+  function reviewCase(caseKey, p) {
+    var r = byKey(caseKey);
+    if (!r) return { ok: false, error: '未找到该病例' };
+    var rv = emptyReview(r);
+    if (rv.status !== '待复核') return { ok: false, error: '只有「待复核」的记录可以复核，请先让责任人提交整改' };
+    var decision = (p && p.decision) === '退回' ? '退回' : '通过';
+    var note = String((p && p.note) || '').trim();
+    if (!note) return { ok: false, error: decision === '通过' ? '请填写复核通过依据' : '请填写退回原因与整改要求' };
+    /* ⑪⑭ 结论闭环：有结论的病例必须先由本例专家确认方案与指南适用性。
+       没有结论的病例不设此门（无法确认，按缺陷整改）。 */
+    if (decision === '通过' && r.conclusion && !(rv.confirmation || (r.closure && r.closure.confirmation))) {
+      return { ok: false, error: '结论尚未经责任专家确认，请先提交责任专家确认后再复核通过' };
+    }
+    var who = actorName(p);
+    rv.review = { actor: who, at: nowText(), decision: decision, note: note };
+    rv.comments.push({ actor: who, role: '质控员', at: nowText(), note: '复核' + decision + '：' + note });
+    rv.status = decision === '通过' ? '通过' : '需整改';
+    if (decision === '退回' && !rv.owner) rv.owner = r.doctor || '';
+    rv.auto = false;
+    reviewStore()[caseKey] = rv;
+    var sv = reviewSave();
+    if (!sv.ok) { delete reviewStore()[caseKey]; return sv; }
+    withReview(r);
+    return { ok: true, status: rv.status, review: rv.review };
+  }
+
+  /* ④ 超时预警清单：超过时限仍未完成会诊的申请（在途，需要干预）。
+     已完成的超时不再进预警清单 —— 那是「超时完成」，属考核口径，见 overdueDoneList。 */
+  function overdueList(opt) {
+    opt = opt || {};
+    return pool().filter(function (r) { return matchScope(r, opt) && r.overduePending; });
+  }
+  /* 超时完成清单：已完成但耗时超时限，用于考核与原因追溯 */
+  function overdueDoneList(opt) {
+    opt = opt || {};
+    return pool().filter(function (r) { return matchScope(r, opt) && r.overdueDone; });
+  }
+
+  /* ② 质控待办队列：按质控状态分组，用同一批病例（不再有第二套数据） */
+  function reviewQueues(opt) {
+    opt = opt || {};
+    var rows = pool().filter(function (r) { return matchScope(r, opt); });
+    var q = { '待质控': [], '需整改': [], '待复核': [], '通过': [], '超时预警': [] };
+    rows.forEach(function (r) {
+      withReview(r);
+      q[r.closure.status].push(r);
+      if (r.overduePending) q['超时预警'].push(r);
+    });
+    return q;
+  }
+
+  /* ⑦ 报表统计：通过率 / 超时率 / 问题类型分布（按当前筛选范围，同一批病例） */
+  function reviewStats(opt) {
+    opt = opt || {};
+    var rows = pool().filter(function (r) { return matchScope(r, opt); });
+    var st = { '待质控': 0, '需整改': 0, '待复核': 0, '通过': 0 };
+    var applied = 0, late = 0, types = {}, manual = 0;
+    rows.forEach(function (r) {
+      withReview(r);
+      st[r.closure.status] = (st[r.closure.status] || 0) + 1;
+      if (r.hasRecord) {
+        applied++;
+        if (r.overdue) late++;
+      }
+      (r.defects || []).forEach(function (d) { types[d.field] = (types[d.field] || 0) + 1; });
+      if (r.closure.opinion) manual++;
+    });
+    function rate(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : null; }
+    return {
+      total: rows.length,
+      status: st,
+      passRate: { num: st['通过'], den: rows.length, value: rate(st['通过'], rows.length) },
+      timeoutRate: { num: late, den: applied, value: rate(late, applied) },
+      overdue: late,
+      applied: applied,
+      withOpinion: manual,
+      problemTypes: Object.keys(types).map(function (k) { return { field: k, count: types[k] }; })
+        .sort(function (a, b) { return b.count - a.count; })
+    };
+  }
+
+  function rateOf(a, b) { return b > 0 ? Math.round(a / b * 1000) / 10 : null; }
+
+  /* ②③④⑦ 申请质控统计：完整性 / 科室授权 / 超时 / 复核通过率 / 问题分布 */
+  function applicationStats(opt) {
+    opt = opt || {};
+    var rows = pool().filter(function (r) { return matchScope(r, opt) && r.hasRecord; });
+    var st = { '待质控': 0, '需整改': 0, '待复核': 0, '通过': 0 };
+    var complete = 0, authorized = 0, overdue = 0, passed = 0, types = {};
+    rows.forEach(function (r) {
+      withReview(r);
+      var c = r.closure || {};
+      st[c.status] = (st[c.status] || 0) + 1;
+      /* 完整性只看必填项（临床问题摘要、紧急程度）；科室权限与超时分别统计 */
+      var missing = (r.applyDefects || []).filter(function (d) { return d.code === 'QUESTION' || d.code === 'URGENCY'; });
+      if (!missing.length) complete++;
+      if (r.applyDeptAuthorized) authorized++;
+      if (r.overdue) overdue++;
+      if (c.status === '通过') passed++;
+      (r.applyDefects || []).forEach(function (d) { types[d.field] = (types[d.field] || 0) + 1; });
+    });
+    return {
+      total: rows.length, status: st,
+      completeRate: { num: complete, den: rows.length, value: rateOf(complete, rows.length) },
+      authorizedRate: { num: authorized, den: rows.length, value: rateOf(authorized, rows.length) },
+      timeoutRate: { num: overdue, den: rows.length, value: rateOf(overdue, rows.length) },
+      passRate: { num: passed, den: rows.length, value: rateOf(passed, rows.length) },
+      problemTypes: Object.keys(types).map(function (k) { return { field: k, count: types[k] }; })
+        .sort(function (a, b) { return b.count - a.count; })
+    };
+  }
+
+  /* ⑮ 结论质控分析：指南依据 / 方案合规（专家确认）/ 专家参与度 / 修改频率 / 低质量 */
+  function conclusionStats(opt) {
+    opt = opt || {};
+    var rows = pool().filter(function (r) { return matchScope(r, opt) && r.hasRecord && !!r.conclusion; });
+    var st = { '待质控': 0, '需整改': 0, '待复核': 0, '通过': 0 };
+    var confirmed = 0, guideline = 0, compliant = 0, modified = 0, changes = 0, low = 0, consistency = 0, passed = 0;
+    var experts = {}, participation = 0, types = {};
+    rows.forEach(function (r) {
+      withReview(r);
+      var c = r.closure || {};
+      st[c.status] = (st[c.status] || 0) + 1;
+      if (c.status === '通过') passed++;
+      if (r.guideline && r.guideline.name) guideline++;
+      if (c.confirmation) confirmed++;
+      /* 方案合规 = 指南依据齐备 且 结论落到具体治疗方式（非空泛）。
+         专家确认单独统计，不混进“合规”分母，避免两个比率恒等。 */
+      if (!r.lowQuality && r.guideline && r.guideline.name) compliant++;
+      if (r.lowQuality) low++;
+      if (c.second && c.second.changed) consistency++;
+      var revs = c.revisions || [];
+      if (revs.length) { modified++; changes += revs.length; }
+      var names = expertNames(r);
+      participation += names.length;
+      names.forEach(function (n) { experts[n] = (experts[n] || 0) + 1; });
+      (r.conclusionDefects || []).forEach(function (d) { types[d.field] = (types[d.field] || 0) + 1; });
+    });
+    var top = Object.keys(experts).map(function (n) { return { name: n, count: experts[n] }; })
+      .sort(function (a, b) { return b.count - a.count; });
+    return {
+      total: rows.length, status: st,
+      guidelineRate: { num: guideline, den: rows.length, value: rateOf(guideline, rows.length) },
+      complianceRate: { num: compliant, den: rows.length, value: rateOf(compliant, rows.length) },
+      confirmRate: { num: confirmed, den: rows.length, value: rateOf(confirmed, rows.length) },
+      modificationRate: { num: modified, den: rows.length, value: rateOf(modified, rows.length) },
+      modificationCount: changes, lowQuality: low, consistencyDiff: consistency,
+      expertParticipation: { unique: top.length, total: participation, perCase: rows.length ? Math.round(participation / rows.length * 10) / 10 : null, top: top.slice(0, 8) },
+      problemTypes: Object.keys(types).map(function (k) { return { field: k, count: types[k] }; })
+        .sort(function (a, b) { return b.count - a.count; })
+    };
+  }
+
+  /* ⑦ 申请质控结果报表：统计口径写在表头，明细按申请侧字段列出 */
+  function exportApplicationReport(opt) {
+    opt = opt || {};
+    var st = applicationStats(opt), rows = pool().filter(function (r) { return matchScope(r, opt) && r.hasRecord; });
+    var out = [
+      ['MDT 申请质控结果报表'],
+      ['导出时间', nowText()],
+      ['申请记录数', st.total],
+      ['完整性合格率（临床问题摘要/紧急程度齐全）', st.completeRate.value == null ? '—' : st.completeRate.value + '%'],
+      ['科室授权率', st.authorizedRate.value == null ? '—' : st.authorizedRate.value + '%'],
+      ['会诊超时率（>48 小时）', st.timeoutRate.value == null ? '—' : st.timeoutRate.value + '%'],
+      ['复核通过率', st.passRate.value == null ? '—' : st.passRate.value + '%'],
+      ['质控状态分布', st.status],
+      ['问题类型分布', st.problemTypes],
+      ['说明', '通过率 = 复核通过 / 全部申请；超时率 = 申请至会诊完成超 48 小时 / 全部申请；数据来自同一质控病例池。'],
+      []
+    ];
+    out.push(['申请编号', '患者ID', '姓名', '医院', '癌种', '分期', '申请科室', '申请医生', '申请时间',
+      '临床问题摘要', '紧急程度', '科室白名单', '申请侧缺陷', '会诊完成时间', '会诊耗时(小时)', '是否超时',
+      '质控状态', '责任人', '整改期限', '审核意见', '审核人', '审核时间']);
+    rows.forEach(function (r) {
+      withReview(r);
+      var c = r.closure || {}, op = c.opinion;
+      out.push([r.mdtNo || '', r.patientId || r.id, r.name, r.orgName, r.cancerName, r.stage,
+        r.applyDept || '', r.doctor || '', r.applyDate || '', r.applyReason || '', r.urgency || '',
+        r.applyDeptAuthorized ? '白名单内' : '未授权',
+        (r.applyDefects || []).map(function (d) { return d.field + '：' + d.msg; }).join('；'),
+        r.sessionDate || '', r.elapsedHours == null ? '' : r.elapsedHours, r.overdue ? '是' : '否',
+        c.status || '', c.owner || '', c.deadline || '', op ? op.note : '', op ? op.actor : '', op ? op.at : '']);
+    });
+    return { rows: out, count: rows.length, filename: 'MDT申请质控结果_' + PERIOD + '.csv' };
+  }
+
+  /* ⑮ 结论质控分析报表：方案合规率 / 专家参与度 / 修改频率 / 低质量 / 一致性 */
+  function exportConclusionReport(opt) {
+    opt = opt || {};
+    var st = conclusionStats(opt), rows = pool().filter(function (r) { return matchScope(r, opt) && r.hasRecord && !!r.conclusion; });
+    var out = [
+      ['MDT 结论质控分析报表'],
+      ['导出时间', nowText()],
+      ['结论记录数', st.total],
+      ['指南依据齐备率', st.guidelineRate.value == null ? '—' : st.guidelineRate.value + '%'],
+      ['方案合规率（指南依据齐备且结论具体）', st.complianceRate.value == null ? '—' : st.complianceRate.value + '%'],
+      ['责任专家确认率', st.confirmRate.value == null ? '—' : st.confirmRate.value + '%'],
+      ['专家参与度（人次 / 人均）', st.expertParticipation.total + ' / ' + st.expertParticipation.perCase],
+      ['专家参与次数 Top', st.expertParticipation.top],
+      ['修改频率（有修订记录 / 结论数）', st.modificationRate.value == null ? '—' : st.modificationRate.value + '%（共 ' + st.modificationCount + ' 次修订）'],
+      ['低质量结论数', st.lowQuality],
+      ['同患者多次会诊存在差异', st.consistencyDiff],
+      ['质控状态分布', st.status],
+      ['问题类型分布', st.problemTypes],
+      ['说明', '方案合规率中的“合规”仅指指南依据齐备且结论落到具体治疗方式，不代表系统自动判定临床方案；专家确认率单独统计；修改频率 = 有修订记录结论 / 全部结论。'],
+      []
+    ];
+    out.push(['报告ID / 申请编号', '患者ID', '姓名', '医院', '癌种', '分期', '参与科室', '专家名单',
+      '讨论要点', '讨论结论', '推荐方案', '随访计划', '指南名称', '指南版本', '指南条款', '方案适用性',
+      '责任专家确认', '质控状态', '低质量结论', '修改次数', '一致性差异', '结论侧缺陷', '审核意见', '责任人', '整改期限']);
+    rows.forEach(function (r) {
+      withReview(r);
+      var c = r.closure || {}, op = c.opinion, cf = c.confirmation;
+      var g = r.guideline || {};
+      out.push([r.mdtNo || '', r.patientId || r.id, r.name, r.orgName, r.cancerName, r.stage,
+        (r.mdtInfo && r.mdtInfo.attendDepts ? r.mdtInfo.attendDepts : []).join('、'),
+        (r.mdtInfo && r.mdtInfo.attendDoctors ? r.mdtInfo.attendDoctors : []).join('；'),
+        r.discussionPoints || '', r.conclusion || '', r.conclusion || '', r.followUpPlan || '',
+        g.name || '', g.ver || '', g.ref || '', g.applicable ? '适用' : '待确认',
+        cf ? (cf.actor + ' ' + (cf.at || '')) : '未确认', c.status || '',
+        r.lowQuality ? '是（' + (r.lowQualityReason || '') + '）' : '否',
+        (c.revisions || []).length, (c.second && c.second.changed) ? '是' : '否',
+        (r.conclusionDefects || []).map(function (d) { return d.field + '：' + d.msg; }).join('；'),
+        op ? op.note : '', c.owner || '', c.deadline || '']);
+    });
+    return { rows: out, count: rows.length, filename: 'MDT结论质控分析_' + PERIOD + '.csv' };
+  }
+
+  /* ⑫ 结论一致性评估报告：同患者多次会诊 + 修改版本逐字段比对 */
+  function consistencyReport(caseKey) {
+    var r = byKey(caseKey);
+    if (!r) return null;
+    withReview(r);
+    var c = r.closure || {}, sec = c.second || null;
+    var out = [
+      ['MDT 结论一致性评估报告'],
+      ['患者ID', r.patientId || r.id],
+      ['患者', r.name],
+      ['医院', r.orgName],
+      ['本次会诊', (r.mdtNo || '') + ' ' + (r.sessionDate || '')],
+      ['本次结论', r.conclusion || ''],
+      ['指南依据', (r.guideline && r.guideline.name ? r.guideline.name + ' ' + r.guideline.ver : '未填写')],
+      ['责任专家确认', c.confirmation ? c.confirmation.actor + ' ' + (c.confirmation.at || '') : '未确认'],
+      []
+    ];
+    if (sec) {
+      out.push(['对比会诊', sec.mdtNo + ' ' + (sec.date || '')]);
+      out.push(['对比结论', sec.conclusion || '']);
+      out.push(['一致性判定', sec.changed ? '存在差异（需专家说明调整依据）' : '前后一致']);
+      out.push(['评估说明', '两次方案不同可能为病情进展或疗效评估后的合理调整，也可能是矛盾建议；须由责任专家结合时间与病情判断。']);
+    } else {
+      out.push(['一致性判定', '同患者暂无第二条 MDT 会诊记录，无需比对']);
+    }
+    out.push([]);
+    out.push(['会诊结论修改记录']);
+    out.push(['版本', '时间', '操作人', '字段', '修改前', '修改后', '原因']);
+    (c.revisions || []).forEach(function (x) {
+      out.push(['v' + x.version, x.at, x.actor, x.field, x.before || '', x.after || '', x.reason || '']);
+    });
+    if (!(c.revisions || []).length) out.push(['无修订记录', '', '', '', '', '', '']);
+    out.push([]);
+    out.push(['意见与反馈']);
+    out.push(['时间', '操作人', '角色', '内容']);
+    (c.comments || []).forEach(function (x) { out.push([x.at, x.actor, x.role || '', x.note]); });
+    return { rows: out, filename: 'MDT一致性评估_' + (r.mdtNo || r.id) + '.csv' };
+  }
+
+  /* ⑦ 导出明细（CSV）：口径与界面统计同源 */
+  function reviewExport(opt) {
+    var rows = pool().filter(function (r) { return matchScope(r, opt || {}); });
+    var head = ['患者ID', '姓名', '身份证', '医院', '癌种', '分期', '申请科室', '申请医生', '申请时间',
+      '临床问题摘要', '紧急程度', '科室白名单', '会诊完成时间', '会诊耗时(小时)', '是否超时',
+      '质控判定', '判定原因', '质控状态', '责任人', '整改期限',
+      '审核意见', '审核人', '审核时间', '缺陷清单'];
+    var out = [head];
+    rows.forEach(function (r) {
+      withReview(r);
+      var c = r.closure || {};
+      out.push([r.id, r.name, r.idNo, r.orgName, r.cancerName, r.stage,
+        r.applyDept || '', r.doctor || '', r.applyDate || '',
+        r.applyReason || '', r.urgency || '', r.applyDeptAuthorized ? '白名单内' : '未授权',
+        r.sessionDate || '', r.elapsedHours == null ? '' : r.elapsedHours, r.overdue ? '是' : '否',
+        r.verdictText, r.reason || '', c.status, c.owner || '', c.deadline || '',
+        c.opinion ? c.opinion.note : '', c.opinion ? c.opinion.actor : '', c.opinion ? c.opinion.at : '',
+        (r.defects || []).map(function (d) { return d.field + '：' + d.msg; }).join('；')]);
+    });
+    return out;
+  }
+
   window.qcMdt = {
     IND: IND, indOf: indOf, pointOf: pointOf,
     ENTER_RULES: ENTER_RULES,
@@ -693,12 +1756,35 @@
     POINTS: POINTS,
     V: V, V_LABEL: V_LABEL,
     metrics: metrics, indAgg: indAgg, yoy: yoy,
-    cases: cases, verdictCounts: verdictCounts,
+    cases: cases, verdictCounts: verdictCounts, mixCases: mixCases, MIX_INDS: MIX_INDS, indCodeOf: indCodeOf,
+    qcStateOf: qcStateOf,
     byDim: byDim, byKey: byKey,
     crossTable: crossTable, crossCell: crossCell, axisOf: axisOf,
     pool: pool,
     /* 整改闭环：病例级幂等入「整改问题」台账（与六大绩效同一存储） */
     remediate: remediate, remediationCount: function () { return FIX_STORE.length; },
+    /* 病例级质控留痕（⑥审核意见 / ⑧责任人期限 / 整改复核），与指标统计同一批病例 */
+    QC_STATUS: QC_STATUS,
+    reviewStatus: function () { return { error: REVIEW_ERR, count: Object.keys(reviewStore()).length }; },
+    reviewOf: function (key) { var r = byKey(key); return r ? emptyReview(r) : null; },
+    submitOpinion: submitOpinion, assignOwner: assignOwner, confirmExpert: confirmExpert,
+    isLowQuality: isLowQuality,
+    submitRectification: submitRectification, reviewCase: reviewCase,
+    overdueList: overdueList, overdueDoneList: overdueDoneList, reviewQueues: reviewQueues,
+    reviewStats: reviewStats, reviewExport: reviewExport,
+    applicationStats: applicationStats, conclusionStats: conclusionStats,
+    exportApplicationReport: exportApplicationReport, exportConclusionReport: exportConclusionReport,
+    consistencyReport: consistencyReport,
+    /* ③ 科室白名单（医院 × 科室，配置页 qc-mdt-whitelist） */
+    whitelistRows: whitelistRows, whitelistStats: whitelistStats,
+    /* 必填项清单（详情页标注缺失、缺陷清单生成共用） */
+    REQUIRED: REQUIRED, requiredList: requiredList, requiredMissing: requiredMissing,
+    deptsOfOrg: deptsOfOrg, deptAuthorizedOf: deptAuthorizedOf, isOrgConfigured: isOrgConfigured,
+    saveWhitelist: saveWhitelist, resetWhitelist: resetWhitelist,
+    whitelistCandidates: function () { return WL_DEPT_CANDIDATES.slice(); },
+    whitelistDefaults: function () { return DEFAULT_WL_DEPTS.slice(); },
+    clearWhitelist: function () { WL = null; try { window.localStorage.removeItem(WL_KEY); } catch (e) {} POOL = null; POOL_KEY = ''; },
+    clearReviews: function () { REVIEW = {}; try { window.localStorage.removeItem(REVIEW_KEY); } catch (e) {} },
     setPeriod: setPeriod, getPeriod: getPeriod,
     _reset: function () { POOL = null; POOL_KEY = ''; FIX_STORE.length = 0; }
   };

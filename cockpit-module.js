@@ -659,8 +659,8 @@
      若要恢复：见 git 历史 / cockpit-module.js.bak_pre_del_decision_entry 的 745-751 行。 */
   function signalStrip() {
     var pool = [
-      { lv: 'A', t: '5 年相对生存率连续 2 年下滑', why: '已偏离全省均值 3.2 个百分点', go: 'sp-overview' },
-      { lv: 'B', t: '肺癌跨省流出率突破 30%', why: '近 4 季度呈上升态势', go: 'sp-overview' },
+      { lv: 'A', t: '5 年相对生存率连续 2 年下滑', why: '已偏离全省均值 3.2 个百分点', go: 'sp-dashboard' },
+      { lv: 'B', t: '肺癌跨省流出率突破 30%', why: '近 4 季度呈上升态势', go: 'sp-dashboard' },
       { lv: 'A', t: '结直肠癌早诊率跌破 20%', why: '高危人群筛查覆盖不足', go: 'warning-rules' },
       { lv: 'C', t: '赣南某县 70 岁早死率激增', why: '与环境暴露高度相关', go: 'warning-tickets' },
       { lv: 'B', t: '乳腺癌 Ⅲ 期占比上升至 34%', why: '诊断延迟信号明显', go: 'warning-records' }

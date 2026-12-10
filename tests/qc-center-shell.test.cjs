@@ -107,17 +107,17 @@ check('超时扫描：处理中的过期事件自动升级', () => {
   assert.equal(QCC.findEvent('DX-2026-0006').status, '已升级');
 });
 
-check('角色权限：管理员全权，责任人不能分配', () => {
+check('单一身份：处理人拥有全部动作，不再按角色收敛', () => {
+  /* 2026-12-07：四类角色合并为一类「处理人」。动作显隐改由事件状态决定，
+     权限矩阵不再参与判断——同一页面能看到指派、修正、验证、关闭全部入口。 */
+  assert.equal(QCC.role(), 'handler');
+  ['event.assign', 'event.submitFix', 'event.verify', 'event.close',
+   'event.escalate', 'event.create', 'version.review'].forEach(a => {
+    assert.equal(QCC.can(a), true, a + ' 应放行');
+  });
+  /* 旧的 setRole 调用点仍可用，但不会真的切走身份 */
   QCC.setRole('admin');
-  assert.equal(QCC.can('event.assign'), true);
-  QCC.setRole('owner');
-  assert.equal(QCC.can('event.assign'), false);
-  assert.equal(QCC.can('event.submitFix'), true);
-  QCC.setRole('reviewer');
-  assert.equal(QCC.can('event.submitFix'), true);
-  assert.equal(QCC.can('version.review'), true);
-  QCC.setRole('reporter');
-  assert.equal(QCC.can('version.review'), false);
+  assert.equal(QCC.role(), 'handler');
 });
 
 check('Diff 单值：相同不高亮，不同给删除线+新值', () => {

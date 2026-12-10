@@ -1125,8 +1125,46 @@ test('MDT工作台并入「MDT指标统计」单一入口，旧 id 重定向且�
   while ((mm = re.exec(legacy[0]))) pairs[mm[1]] = mm[2];
   assert.equal(pairs['qc-tnm'], 'qc-mdt', '旧 qc-tnm 重定向到 qc-mdt');
   assert.equal(pairs['mdt-qc'], 'qc-mdt', '旧 mdt-qc 重定向到 qc-mdt');
-  assert.ok(app.includes("qc-mdt.js?v=20261126"), 'qc-mdt.js 缓存版本已更新（合并版渲染层）');
-  assert.ok(app.includes("mdt-qc.js?v=20261126"), 'mdt-qc.js 在文件尾部加载且版本已更新');
+  assert.ok(app.includes("qc-mdt.js?v=20261208"), 'qc-mdt.js 缓存版本已更新（单页三段渲染层）');
+  /* 2026-12-08：旧工作台（qc-mdt-workflow.js + mdt-qc.js）是另一套演示数据，
+     页面不再加载 —— 同一页出现两套互不相干的记录本身就是缺陷。 */
+  assert.equal(/<script src="mdt-qc\.js/.test(app), false, 'mdt-qc.js 不再加载（工作台已下线）');
+  assert.equal(/<script src="qc-mdt-workflow\.js/.test(app), false, 'qc-mdt-workflow.js 不再加载');
+  assert.ok(app.includes("qc-mdt-data.js?v=20261208"), 'qc-mdt-data.js 版本已更新（质控留痕写进数据层）');
+});
+
+test('MDT功能点融合：质控处置做在病例详情页，读写同一批病例（不再拼接第二套数据）', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'qc-mdt.js'), 'utf8');
+  const data = fs.readFileSync(path.join(__dirname, 'qc-mdt-data.js'), 'utf8');
+  assert.equal(/data-qc="mdt:tab:'/.test(src), false, '不再渲染页签按钮（旧 mdt:tab 动作仅作深链兼容）');
+  for (const key of ['stats', 'todo', 'report']) {
+    assert.ok(src.includes("{ key: '" + key + "'"), '锚点条含 ' + key + ' 段');
+    assert.ok(src.includes("data-qc=\"mdt:sec:' + s.key"), '锚点动作由分段 key 拼出');
+    assert.ok(src.includes("id=\"mdt-sec-' + key"), key + ' 段容器按 key 生成');
+  }
+  assert.equal(/mdtTabs\(\)/.test(src), false, '页签渲染函数已移除');
+  /* 关键：②③段必须读同一批病例，不能再走 window.MDTC 那套独立工作流 */
+  assert.equal(/window\.MDTC/.test(src), false, '不再引用旧工作台（MDTC）');
+  assert.ok(src.includes('M.reviewQueues('), '②待办段按质控状态分组取同一批病例');
+  assert.ok(src.includes('M.reviewStats('), '③报表段用同一批病例算通过率/超时率');
+  /* 质控动作必须在病例详情页内，不能只有只读展示 */
+  for (const act of ['mdt:qc:opinion:', 'mdt:qc:assign:', 'mdt:qc:rectify:', 'mdt:qc:pass:', 'mdt:qc:return:']) {
+    assert.ok(src.includes(act), '详情页提供处置动作 ' + act);
+  }
+  assert.ok(src.includes('M.submitOpinion(') && src.includes('M.assignOwner(') &&
+    src.includes('M.submitRectification(') && src.includes('M.reviewCase('), '四个处置动作都写回数据层');
+  assert.ok(src.includes('M.reviewExport('), '导出与页面统计同源');
+  /* 数据层必须真的可写：留痕按病例 key 落库，而不是造数据时写死 */
+  for (const fn of ['function reviewOf(', 'function submitOpinion(', 'function assignOwner(',
+    'function submitRectification(', 'function reviewCase(']) {
+    assert.ok(data.includes(fn), '数据层实现 ' + fn);
+  }
+  assert.ok(data.includes("var REVIEW_KEY = 'jx.mdt.review.v1'"), '留痕持久化到 localStorage');
+  /* 状态机不能被绕过：只有待复核能复核，只有需整改能提交整改 */
+  assert.ok(data.includes("if (rv.status !== '待复核')"), '复核有状态门禁');
+  assert.ok(data.includes("if (rv.status !== '需整改')"), '整改提交有状态门禁');
+  /* 分段滚动必须带吸顶偏移，否则锚点会滚到页头被导航条压住 */
+  assert.ok(src.includes('scroll-margin-top'), '分段容器需保留 scroll-margin-top 吸顶补偿');
 });
 
 test('影像URL按数组或换行解析，查询参数的逗号和分号不会拆成假链接', async () => {

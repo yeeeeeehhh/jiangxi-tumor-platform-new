@@ -14,7 +14,7 @@
    V16.3 画像详情「数据质检与补录」抽屉：缺失值/异常值校验、自动提醒、人工补录覆盖层、
    已核对标记，以及智能校验与补录操作日志的检索与导出。
    画像总览（二级菜单「画像总览」，页面在 specialty-overview.js）只做汇总呈现：统计口径经
-   SP_OVERVIEW_DATA 取自本文件的既有函数；取数期间以 _spOverviewScope 的截止日为准，不影响「画像指标汇总」页。
+   SP_OVERVIEW_DATA 取自本文件的既有函数；取数期间以 _spOverviewScope 的截止日为准，不影响「患者专科画像」页。
 */
 (function(){ 'use strict';
 var SP_BUILD='V16.3-qc-drawer@20261201';
@@ -225,6 +225,56 @@ spStyle.textContent=`
 .sp-snap-cmp-hint{font-size:var(--fs-xs);color:var(--color-text-body)}
 .sp-snap-cmpbar .btn[disabled]{opacity:.45;cursor:not-allowed}
 .sp-snap-pick{width:15px;height:15px;cursor:pointer;accent-color:var(--color-primary)}
+/* 快照只读详情页：沿用画像详情的四块布局，仅去掉可写操作 */
+.sp-snap-ro{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 10px;border-radius:12px;background:#f1f5f9;color:#475569;border:1px solid var(--color-border);font-size:var(--fs-xs);font-weight:600;white-space:nowrap}
+.sp-snap-ro::before{content:'🔒';font-size:11px}
+.sp-snap-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-top:2px;font-size:var(--fs-xs);color:var(--color-text-muted)}
+.sp-snap-title b{font-size:var(--fs-sm);font-weight:700;color:var(--color-text-body)}
+.sp-snap-id{font-family:var(--font-num)}
+.sp-snap-banner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 14px;margin-bottom:14px;background:var(--color-bg-subtle);border:1px dashed var(--color-border);border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--color-text-muted);line-height:1.6}
+.sp-snap-banner b{color:var(--color-text-body)}
+/* 快照关键指标表：六列短值，按面板宽度自适应，不沿用全局 1100px 最小宽产生横向滚动 */
+.sp-snap-km-table{min-width:0!important}
+.sp-snap-km-table td{white-space:normal}
+/* 历史快照列表：回溯按钮单独着色，操作列放得下「查看 / 回溯 / 导出」 */
+.sp-snap-list-table{table-layout:fixed;min-width:0!important;width:100%}
+.sp-snap-list-table td,.sp-snap-list-table th{white-space:normal;word-break:break-word;line-height:1.5;padding:8px 10px}
+.sp-snap-list-table td{vertical-align:middle}
+.sp-snap-list-table td:last-child{white-space:nowrap}
+.sp-snap-list-table td:nth-child(4),.sp-snap-list-table td:nth-child(5),.sp-snap-list-table td:nth-child(6){white-space:nowrap}
+.sp-snap-list-table td:nth-child(2){font-size:var(--fs-xs);line-height:1.6}
+.sp-snap-ver{display:inline-block;margin-left:6px;padding:0 5px;border-radius:3px;background:var(--color-bg-subtle);border:1px solid var(--color-border);font-size:10px;font-weight:600;color:var(--color-text-muted);line-height:15px}
+.sp-snap-restore{color:#b45309!important;font-weight:600}
+.sp-snap-restore:hover{background:#fef3c7!important}
+/* 快照回溯确认：一句话确认 + 一行快照信息 */
+.sp-snap-restore-confirm{display:flex;flex-direction:column;gap:8px}
+.sp-snap-restore-q{font-size:var(--fs-body);font-weight:600;color:var(--color-text-title);line-height:1.6}
+.sp-snap-restore-q b{color:var(--color-primary)}
+.sp-snap-restore-sub{font-size:var(--fs-xs);color:var(--color-text-muted);font-family:var(--font-num);line-height:1.6;word-break:break-all}
+.sp-snap-restore-hint{padding:8px 12px;background:var(--color-bg-subtle);border-left:3px solid var(--color-primary);border-radius:var(--radius-sm);font-size:var(--fs-xs);line-height:1.7;color:var(--color-text-muted)}
+/* 快照版本对比：宽幅弹窗内按分区铺开全部字段，差异高亮 */
+.sp-snap-diff-meta{display:flex;flex-direction:column;gap:6px;padding:10px 12px;margin-bottom:10px;background:var(--color-bg-subtle);border:1px solid var(--color-border);border-radius:var(--radius-sm);font-size:var(--fs-xs);color:var(--color-text-body)}
+.sp-snap-diff-meta>div{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sp-snap-diff-meta .k{flex:0 0 34px;font-weight:700;color:var(--color-text-muted)}
+.sp-snap-diff-meta b{font-size:var(--fs-sm);color:var(--color-text-title)}
+.sp-snap-diff-meta .m{color:var(--color-text-muted);font-family:var(--font-num);word-break:break-all}
+.sp-snap-diff-sum{margin-top:2px;padding-top:6px;border-top:1px dashed var(--color-border)}
+.sp-snap-diff-sum b.chg{color:#b45309}
+.sp-snap-diff-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:var(--fs-xs);color:var(--color-text-muted)}
+.sp-snap-diff-bar .btn{margin-left:auto}
+.sp-snap-diff-scroll{max-height:62vh;overflow:auto}
+.sp-snap-diff-table{min-width:0!important;width:100%}
+.sp-snap-diff-table th{position:sticky;top:0;z-index:2}
+.sp-snap-diff-table td.txt{white-space:normal;word-break:break-word;line-height:1.55;padding:8px 12px}
+.sp-snap-diff-table tr.sp-snap-diff-sec td{padding:6px 12px;background:var(--color-primary-soft,#eff6ff);color:var(--color-primary);font-weight:700;font-size:var(--fs-xs);border-bottom:1px solid var(--color-border)}
+.sp-snap-diff-table tr.sp-snap-diff-chg td{background:#fffbeb}
+.sp-snap-diff-table tr.sp-snap-diff-chg td:last-child{background:#fef3c7}
+.sp-snap-diff-table tr.sp-snap-diff-same td{color:var(--color-text-muted)}
+.sp-snap-same-tag,.sp-snap-chg-tag{display:inline-block;padding:0 6px;border-radius:3px;font-size:10px;font-weight:600;line-height:16px}
+.sp-snap-same-tag{background:#f1f5f9;color:#64748b}
+.sp-snap-chg-tag{background:#fef3c7;color:#b45309}
+/* 快照内的诊疗方案文本：只读留档，无输入框 */
+.sp-snap-plan{padding:10px 12px;border:1px dashed var(--color-border);border-radius:var(--radius-sm);background:var(--color-bg-subtle);font-size:var(--fs-body);line-height:1.75;color:var(--color-text-body);white-space:normal;word-break:break-word}
 /* 身份整合条：MPL_ID 下三系统归并状态 */
 .sp-id-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;margin-bottom:14px;background:var(--color-bg-subtle);border:1px dashed var(--color-border);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
 .sp-id-bar .k{color:var(--color-text-muted);font-weight:600}
@@ -802,7 +852,7 @@ function spBool(v){
 var _spOverviewScope=null;
 function spCutoff(){
   if(_spOverviewScope)return spDate(_spOverviewScope.cutoff)||spToday();
-  return (_spSub!=='overview'&&!_wbOverviewSelection)?spToday():(spDate(_spScope&&_spScope.cutoff)||spToday())
+  return spToday();
 }
 function spDiagnosisDate(e){return spDate(e.diagDate)||spDate(e.tConfirm)}
 var _spAnonymousKeys=new WeakMap(),_spAnonymousIndex=0;
@@ -2467,30 +2517,9 @@ function spMapPanel(list,metric,scopeCity){
 })();
 
 
-/* ===================== 五、02 群体专科画像（板块01四维画像的总结归纳） ===================== */
+/* ===================== 五、画像全局范围（患者画像、画像配置共用的范围状态） ===================== */
 var _spScope={city:'',site:'',hospital:'',from:'',to:'',cutoff:spToday()};
 var _spMapMetricKey='患者规模';
-var _spDomain='burden';
-var _spOverviewView='table';
-var _spStatExpanded=Object.create(null);
-/* 总览四个业务分区和医保费用共用视图状态；字段定义保留在数据层。 */
-var SP_DOMAINS=SP_PROFILE_SECTIONS.map(function(s){return {key:s.key,label:s.label}}).concat([{key:'cost',label:'医保费用'}]);
-
-function spScopeBar(){
-  function options(values,current,all){return '<option value="">'+all+'</option>'+values.map(function(v){return '<option value="'+esc(v)+'"'+(v===current?' selected':'')+'>'+esc(v)+'</option>'}).join('')}
-  var cities=Array.from(new Set(SP_CITIES.concat(tumorEvents.map(function(e){return e.city}).filter(spKnown))));
-  var sites=Array.from(new Set(SP_SITES.concat(tumorEvents.map(function(e){return e.site}).filter(spKnown))));
-  var hospitals=Array.from(new Set(SP_HOSPITALS.concat(tumorEvents.map(function(e){return e.hospital}).filter(spKnown))));
-  return '<div class="sp-filter-bar">'+
-    '<div class="form-group"><label>户籍地市</label><select id="spScopeCity" onchange="window._spScopeField(\'city\',this.value)">'+options(cities,_spScope.city,'全省')+'</select></div>'+
-    '<div class="form-group"><label>瘤种</label><select id="spScopeSite" onchange="window._spScopeField(\'site\',this.value)">'+options(sites,_spScope.site,'全部病种')+'</select></div>'+
-    '<div class="form-group"><label>就诊医院</label><select id="spScopeHospital" onchange="window._spScopeField(\'hospital\',this.value)">'+options(hospitals,_spScope.hospital,'全部医院')+'</select></div>'+
-    '<div class="form-group"><label>确诊开始日期</label><input type="date" id="spScopeFrom" value="'+esc(_spScope.from)+'" onchange="window._spScopeField(\'from\',this.value)"></div>'+
-    '<div class="form-group"><label>确诊结束日期</label><input type="date" id="spScopeTo" value="'+esc(_spScope.to)+'" onchange="window._spScopeField(\'to\',this.value)"></div>'+
-    '<div class="form-group"><label>统计截止日</label><input type="date" id="spScopeCutoff" value="'+esc(_spScope.cutoff)+'" max="'+spToday()+'" onchange="window._spScopeField(\'cutoff\',this.value)"></div>'+
-    '<div class="sp-filter-actions"><button class="btn btn-ghost btn-sm" onclick="window._spScopeReset()">重置</button></div>'+
-  '</div>';
-}
 function spScopeLabel(){
   var a=[];
   a.push(_spScope.city||'全省');
@@ -2501,46 +2530,8 @@ function spScopeLabel(){
   return a.join(' · ');
 }
 
-/* ---- 一句话摘要：把当前范围的群体画像口语化归纳（页面开场，替代重复的四维卡） ---- */
-function spGroupSummary(list,agg,siteRows,cityRows){
-  var covered=cityRows.filter(function(r){return r.n>0&&r.city!=='不详'}).length;
-  var txt='纳入 <em>'+agg.total+'</em> 人 / <em>'+agg.tumorTotal+'</em> 瘤例，户籍涉及 <em>'+covered+'</em> 个地市。'+
-    '已知存活 <b>'+agg.alive+'</b> 人，死亡结案 <b>'+agg.dead+'</b> 人，生存状态不详 <b>'+(agg.total-agg.alive-agg.dead)+'</b> 人；'+
-    '另有失访记录 <b>'+agg.lost+'</b> 人。';
-  return '<div class="sp-gp-summary"><div class="sp-gp-summary-txt">'+txt+'</div></div>';
-}
-/* ---- 链条节点指标带：一行 8 项，按防治链条（负担→发现→诊疗→结局→公平）取节点指标，
-   值旁标与全省同瘤种基准的差值；已在全省时不显示差值 ---- */
-/* 八项核心概况：按《卫健领导关注指标总表》中「画像已有」的官方指标口径，
-   每项带参考基准与达标判定；画像未采集的指标不再进指标带 */
-function spKpiStrip(list,agg){
-  return '<div class="sp-kpi-strip">'+['early','late','stageMissing','basis','mdt','follow','lostRatio','local'].map(function(id){
-    return spKpiCard(agg,id);
-  }).join('')+'</div>';
-}
-
-/* 旧级联漏斗停用：MDT和多方式治疗不是人人必经的路径节点。 */
-function spCareCascade(list){
-  return '';
-}
-
 function spCostContext(list){var people=spPersons(list);return {patientKeys:people.map(spPatientKey),tumorIds:list.map(function(e){return e.id}),patientEventKeys:list.reduce(function(map,e){map[e.id]=spPatientKey(e);return map},{}),cohortSize:people.length,cutoff:spCutoff()}}
-function spOverviewViewToggle(){
-  return '<div class="sp-overview-view" role="group" aria-label="总览视图">'+['table','chart'].map(function(view){
-    var icon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">'+(view==='table'?'<rect x="3" y="3" width="14" height="14" rx="1.5"/><path d="M3 8h14M3 12.5h14M9 8v9"/>':'<path d="M3 3v14h14M7 13V9M11 13V5M15 13V7"/>')+'</svg>';
-    return '<button type="button" data-overview-view="'+view+'" aria-pressed="'+(_spOverviewView===view)+'" aria-controls="spDomainBody" onclick="window._spSetOverviewView(this.dataset.overviewView)">'+icon+(view==='table'?'表格视图':'图表视图')+'</button>';
-  }).join('')+'</div>';
-}
-function renderOverview(){
-  var list=spScopeEvents(_spScope);
-  var h='<div class="sp-overview-v14"><div class="sp-overview-title"><h2>画像指标总览</h2><div class="sp-overview-actions"><span>示例数据</span>'+spOverviewViewToggle()+'</div></div>'+spScopeBar();
-  h+='<div class="sp-domain-tabs" role="tablist" aria-label="画像分析维度"'+(_spOverviewView==='table'?' hidden':'')+'>'+SP_DOMAINS.map(function(d){var active=_spDomain===d.key;return '<button type="button" id="spDomainTab-'+d.key+'" class="sp-domain-tab'+(active?' active':'')+'" role="tab" aria-controls="spDomainBody" aria-selected="'+active+'" aria-pressed="'+active+'" tabindex="'+(active?0:-1)+'" data-domain="'+d.key+'" onkeydown="window._spDomainKey(event,this)" onclick="window._spSetDomain(\''+d.key+'\')">'+d.label+'</button>'}).join('')+'</div>';
-  h+='<div id="spDomainBody"'+(_spOverviewView==='chart'?' role="tabpanel" aria-labelledby="spDomainTab-'+_spDomain+'"':'')+'>'+spDomainPanel(list)+'</div>';
-  return h+'</div>';
-}
 
-/* ---- 五段面板：按肿瘤防治链条组织（疾病负担/早期发现/规范诊疗/生存结局/资源与公平） ----
-   全部复用既有图表构件，按链条逻辑归位；数字由个体画像队列实时聚合，不新增采集 */
 function spNumber(v){return v===null||v===undefined?'不可计算':String(Math.round(v*10)/10)}
 function spMetricValue(m){return m.value===null?m.status:spNumber(m.value)+' '+m.unit}
 function spMetricEvidence(m){
@@ -2548,268 +2539,24 @@ function spMetricEvidence(m){
   return (m.denominator!==null?m.numerator+' / '+m.denominator+' '+(m.statisticalUnit||'瘤例'):'')+
     (m.unknown?' · 不详 '+m.unknown:'')+(m.notApplicable?' · 不适用 '+m.notApplicable:'');
 }
-function spMetricCards(agg,ids){
-  return '<div class="sp-mini-grid sp-overview-mini">'+ids.map(function(id){
-    var m=agg.metrics[id];
-    return '<div class="sp-mini" title="'+esc(m.definition)+'"><div class="k">'+esc(m.name)+'</div>'+
-      '<div class="v">'+esc(spMetricValue(m))+'</div><div class="sp-metric-evidence">'+esc(spMetricEvidence(m))+'</div></div>';
-  }).join('')+'</div>';
-}
-/* 段内指标卡：与顶部指标带同一口径（官方指标名 + 基准 + 达标判定） */
-function spKpiStripOf(agg,ids){
-  return '<div class="sp-kpi-strip">'+ids.map(function(id){return spKpiCard(agg,id)}).join('')+'</div>';
-}
-function spDistribution(list,fn){
-  var values=new Map();
-  list.forEach(function(e){var k=fn(e);k=spKnown(k)?String(k):'不详';values.set(k,(values.get(k)||0)+1)});
-  return Array.from(values,function(r){return {k:r[0],v:r[1]}}).sort(function(a,b){return b.v-a.v});
-}
-function spTreatmentLabel(e){var a=spTreatmentModes(e);return a.length?a.join(' + '):(spRecordValue(e,'treatmentStatus',['treatmentStatusDate'])||'未见有效启动记录')}
-function spFollowGap(e){
-  var d=spDate(e.lastFu),diag=spDiagnosisDate(e);
-  if(!d||d>spCutoff()||(diag&&d<diag))return '日期不详或冲突';
-  if(spVital(e)==='死亡')return '死亡结案';
-  var days=(Date.parse(spCutoff()+'T00:00:00Z')-Date.parse(d+'T00:00:00Z'))/86400000;
-  return days<=30?'0–30 天':days<=90?'31–90 天':days<=180?'91–180 天':'超过 180 天';
-}
 function spSimpleTable(headers,rows){
   return '<div class="sp-table-wrap"><table class="data-table sp-overview-table"><thead><tr>'+
     headers.map(function(h){return '<th>'+esc(h)+'</th>'}).join('')+'</tr></thead><tbody>'+
     (rows.length?rows.map(function(row){return '<tr>'+row.map(function(v){return '<td>'+esc(v)+'</td>'}).join('')+'</tr>'}).join(''):
       '<tr><td colspan="'+headers.length+'" class="sp-table-empty">无纳入记录</td></tr>')+'</tbody></table></div>';
 }
-function spDiagYear(e){var d=spDiagnosisDate(e);return d?d.slice(0,4):'不详'}
-/* 观察时长：确诊日期 → 死亡日期（已死亡）或末次随访日期，只用画像字段推算，不代表生存率 */
-function spObserveBand(e){
-  var s=spSurvival(e);
-  if(s.n===null)return '日期缺失或冲突';
-  var m=s.n;
-  return m<6?'<6 个月':m<12?'6–11 个月':m<24?'12–23 个月':'≥24 个月';
-}
-function spFieldLink(key,bucket,label,cls,ariaLabel){
-  return '<button type="button" class="sp-field-link '+(cls||'')+'"'+(ariaLabel?' aria-label="'+esc(ariaLabel)+'"':'')+' data-field-key="'+key+'" data-field-bucket="'+bucket+'" onclick="window._spFieldEvidence(this.dataset.fieldKey,Number(this.dataset.fieldBucket))">'+esc(label)+'</button>';
-}
-/* 图形只负责表达，所有分段继续使用同一字段汇总及原始 bucket 索引下钻。 */
-var SP_FIELD_PALETTE=['#4b82dc','#35a69d','#8d78cb','#d59b40','#ce718d','#549eb9'];
-function spFieldColor(key,b,i){
-  if(b.state!=='valid')return b.state==='conflict'?'#c3784b':b.state==='na'?'#cbd3de':'#a9b5c6';
-  var colors={sex:{'女':'#ce718d','男':'#4b82dc'},stage:{'I期':'#35a69d','II期':'#4b82dc','III期':'#d59b40','IV期':'#ce718d'},insurance:{'职工医保':'#4b82dc','城镇居民':'#35a69d','城乡居民':'#8d78cb'},mdt:{'已开展':'#35a69d','明确未开展':'#8d78cb'},referral:{'有变化':'#4b82dc','未观察到变化':'#35a69d'},vital:{'存活':'#35a69d','存活（带瘤）':'#4b82dc','死亡':'#8d78cb'},followstate:{'随访中':'#35a69d','失访':'#d59b40','死亡结案':'#8d78cb'}};
-  if(/^mode\d+$/.test(key))return b.label==='有'?'#4b82dc':'#35a69d';
-  if(colors[key]&&colors[key][b.label])return colors[key][b.label];
-  /* 长类别字段用名称决定颜色，筛选后同一类别仍保留颜色。 */
-  var hash=0;for(var n=0;n<b.label.length;n++)hash=(hash*31+b.label.charCodeAt(n))>>>0;
-  return SP_FIELD_PALETTE[(key==='region'||key==='hospital'||key==='screenorg'||key==='site'||key==='tnm'||key==='path'?hash:i)%SP_FIELD_PALETTE.length];
-}
-function spFieldChartAction(s,b,i){
-  var unit=s.field.unit==='患者'?'人':'例',label=b.label+'：'+b.count+' '+unit+'，'+(b.count/s.total*100).toFixed(1)+'%，查看记录';
-  return ' class="sp-chart-hit" role="button" tabindex="0" aria-label="'+esc(label)+'" data-field-key="'+s.field.key+'" data-field-bucket="'+i+'" onclick="window._spFieldEvidence(this.dataset.fieldKey,Number(this.dataset.fieldBucket))" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();this.dispatchEvent(new MouseEvent(\'click\',{bubbles:true}))}"';
-}
-function spFieldLegend(s,onlyOther){
-  var unit=s.field.unit==='患者'?'人':'例';
-  return '<div class="sp-chart-legend'+(onlyOther?' sp-chart-exceptions':'')+'">'+s.buckets.map(function(b,i){
-    if(onlyOther&&b.state==='valid')return '';
-    return '<div class="sp-chart-legend-row"><i style="background:'+spFieldColor(s.field.key,b,i)+'"></i>'+spFieldLink(s.field.key,i,b.label)+'<strong>'+b.count+'<small> '+unit+'</small></strong><span>'+(b.count/s.total*100).toFixed(1)+'%</span></div>';
-  }).join('')+'</div>';
-}
-function spFieldRoundChart(s,pie){
-  var angle=-Math.PI/2,offset=0,unit=s.field.unit==='患者'?'人':'例';
-  var slices=s.buckets.map(function(b,i){
-    var share=b.count/s.total,color=spFieldColor(s.field.key,b,i),action=spFieldChartAction(s,b,i),segment;
-    if(pie){
-      var end=angle+share*Math.PI*2;
-      segment=share===1?'<circle cx="110" cy="110" r="91" fill="'+color+'"'+action+'/>':'<path d="M110 110 L'+(110+91*Math.cos(angle)).toFixed(3)+' '+(110+91*Math.sin(angle)).toFixed(3)+' A91 91 0 '+(share>0.5?1:0)+' 1 '+(110+91*Math.cos(end)).toFixed(3)+' '+(110+91*Math.sin(end)).toFixed(3)+' Z" fill="'+color+'" stroke="var(--color-bg-surface)" stroke-width="2"'+action+'/>';
-      if(share>=0.1){var mid=(angle+end)/2,r=share===1?0:58;segment+='<text x="'+(110+r*Math.cos(mid)).toFixed(2)+'" y="'+(115+r*Math.sin(mid)).toFixed(2)+'" class="sp-pie-share">'+(share*100).toFixed(1)+'%</text>'}
-      angle=end;
-    }else{
-      segment='<circle cx="110" cy="110" r="80" fill="none" stroke="'+color+'" stroke-width="28" pathLength="100" stroke-dasharray="'+(share*100)+' '+(100-share*100)+'" stroke-dashoffset="'+(-offset)+'" transform="rotate(-90 110 110)"'+action+'/>';offset+=share*100;
-    }
-    return segment;
-  }).join('');
-  return '<div class="sp-round-chart"><svg viewBox="0 0 220 220" role="group" aria-label="'+s.field.label+(pie?'饼图':'环图')+'">'+slices+(!pie?'<text x="110" y="108" class="sp-ring-total">'+s.total+'</text><text x="110" y="132" class="sp-ring-caption">'+unit+'</text>':'')+'</svg>'+spFieldLegend(s,false)+'</div>';
-}
-function spFieldBarChart(s){
-  var max=Math.max.apply(null,s.buckets.map(function(b){return b.count}).concat([1])),unit=s.field.unit==='患者'?'人':'例';
-  return '<div class="sp-field-bars">'+s.buckets.map(function(b,i){return '<div class="sp-field-bar-row'+(b.state==='valid'?'':' is-missing')+'">'+spFieldLink(s.field.key,i,b.label)+'<div class="sp-field-track" aria-hidden="true"><i style="width:'+(b.count/max*100)+'%;background:'+spFieldColor(s.field.key,b,i)+'"></i></div><strong>'+b.count+'<small> '+unit+'</small></strong><span>'+(b.count/s.total*100).toFixed(1)+'%</span></div>'}).join('')+'</div>';
-}
-function spFieldColumns(s){
-  var key=s.field.key,bands=spFieldBands(key);
-  var max=Math.max.apply(null,s.buckets.filter(function(b){return b.state==='valid'}).map(function(b){return b.count}).concat([1]));
-  return '<div class="sp-column-chart" role="group" aria-label="'+s.field.label+'分布柱状图">'+bands.map(function(label,i){
-    var index=s.buckets.findIndex(function(b){return b.label===label}),b=index<0?{label:label,count:0,state:'valid'}:s.buckets[index],color=SP_FIELD_PALETTE[i%SP_FIELD_PALETTE.length];
-    return '<div class="sp-column-item"><div class="sp-column-plot"><'+(index<0?'div':'button type="button"')+' class="sp-column-bar" style="height:'+(b.count/max*100)+'%;--bar-color:'+color+'"'+(index<0?'':' aria-label="'+label+'：'+b.count+' 例，查看记录" data-field-key="'+key+'" data-field-bucket="'+index+'" onclick="window._spFieldEvidence(this.dataset.fieldKey,Number(this.dataset.fieldBucket))"')+'><span>'+b.count+'<small> 例</small></span></'+(index<0?'div':'button')+'></div><div class="sp-column-label">'+(index<0?esc(label):spFieldLink(key,index,label))+'</div><span class="sp-column-percent">'+(b.count/s.total*100).toFixed(1)+'%</span></div>';
-  }).join('')+'</div>'+spFieldLegend(s,true);
-}
-function spFieldDateChart(s){
-  var items=s.buckets.map(function(b,i){return {label:b.label,count:b.count,state:b.state,index:i}}).filter(function(b){return b.state==='valid'}),h='';
-  if(items.length){
-    function month(label){return Number(label.slice(0,4))*12+Number(label.slice(5,7))-1}
-    var first=month(items[0].label),last=month(items[items.length-1].label),span=Math.max(1,last-first),max=Math.max.apply(null,items.map(function(b){return b.count})),ticks=Math.min(4,max),points=[];
-    /* 连续月份内没有当前队列记录的月份计为 0；保留真实时间间距。 */
-    for(var m=first;m<=last;m++){var label=Math.floor(m/12)+'-'+String(m%12+1).padStart(2,'0'),found=items.find(function(b){return b.label===label});points.push({label:label,count:found?found.count:0,index:found?found.index:-1,x:first===last?236:36+(m-first)/span*400,y:158-(found?found.count:0)/max*116})}
-    var line=points.map(function(p,i){return (i?'L':'M')+p.x.toFixed(2)+' '+p.y.toFixed(2)}).join(' ');
-    h='<svg class="sp-date-chart" viewBox="0 0 470 202" role="group" aria-label="'+s.field.label+'按月分布">';
-    for(var t=0;t<=ticks;t++){var value=Math.round(max*t/ticks),y=158-value/max*116;h+='<line x1="36" x2="436" y1="'+y+'" y2="'+y+'" class="sp-chart-gridline"/><text x="24" y="'+(y+4)+'" text-anchor="end">'+value+'</text>'}
-    h+='<text x="36" y="18">瘤例数</text><path d="'+line+' L'+points[points.length-1].x+' 158 L'+points[0].x+' 158 Z" fill="'+(s.field.key==='lastfu'?'#35a69d':'#4b82dc')+'" opacity=".10"/><path d="'+line+'" fill="none" stroke="'+(s.field.key==='lastfu'?'#35a69d':'#4b82dc')+'" stroke-width="2.5"/>';
-    points.forEach(function(p,i){
-      if(p.index>=0)h+='<circle cx="'+p.x+'" cy="'+p.y+'" r="5" fill="var(--color-bg-surface)" stroke="'+(s.field.key==='lastfu'?'#35a69d':'#4b82dc')+'" stroke-width="2.5"'+spFieldChartAction(s,s.buckets[p.index],p.index)+'/><text x="'+p.x+'" y="'+(p.y-12)+'" text-anchor="middle" class="sp-date-count">'+p.count+'</text>';
-      var step=Math.max(1,Math.ceil((points.length-1)/4));if(i===0||i===points.length-1||(i%step===0&&points.length-1-i>=step/2))h+='<text x="'+p.x+'" y="184" text-anchor="middle">'+p.label+'</text>';
-    });
-    h+='</svg>';
-  }else h='<div class="sp-field-empty">暂无有效日期记录</div>';
-  return h+spFieldLegend(s,true)+(items.length?'<details class="sp-chart-data"><summary>查看各月记录</summary><div class="sp-chart-months">'+items.map(function(b){return '<span>'+spFieldLink(s.field.key,b.index,b.label)+'<strong>'+b.count+' 例</strong></span>'}).join('')+'</div></details>':'');
-}
-function spFieldTreatmentChart(list){
-  return '<div class="sp-treatment-chart"><div class="sp-treatment-legend"><span><i style="background:#4b82dc"></i>有记录</span><span><i style="background:#35a69d"></i>明确无</span><span><i style="background:#a9b5c6"></i>未记录</span><span><i style="background:#c3784b"></i>冲突</span></div>'+SP_MODES.map(function(mode,i){
-    var s=spFieldSummary(list,'mode'+i),yes=s.buckets.find(function(b){return b.label==='有'}),ordered=s.buckets.map(function(b,index){return {b:b,index:index}}).sort(function(a,b){var order=function(x){return x.label==='有'?0:x.label==='明确无'?1:x.state==='missing'?2:3};return order(a.b)-order(b.b)});
-    return '<div class="sp-treatment-row">'+spFieldLink(s.field.key,-1,mode)+'<div class="sp-treatment-stack">'+ordered.map(function(row){var b=row.b,pct=b.count/s.total*100;return '<button type="button" style="width:'+pct+'%;background:'+spFieldColor(s.field.key,b,row.index)+'" aria-label="'+mode+'，'+b.label+'：'+b.count+' 例，查看记录" title="'+b.label+'：'+b.count+' 例（'+pct.toFixed(1)+'%）" data-field-key="'+s.field.key+'" data-field-bucket="'+row.index+'" onclick="window._spFieldEvidence(this.dataset.fieldKey,Number(this.dataset.fieldBucket))">'+(pct>=7?b.count:'')+'</button>'}).join('')+'</div><strong>'+(s.total?((yes?yes.count:0)/s.total*100).toFixed(1)+'%':'—')+'</strong></div>';
-  }).join('')+'</div>';
-}
-function spFieldCard(list,key,title){
-  var s=spFieldSummary(list,key),f=s.field,unit=f.unit==='患者'?'人':'例';
-  var type=f.kind==='number'?'column':f.kind==='date'?'line':['sex','stage'].indexOf(key)>=0?'pie':['insurance','grade','diag_basis','mdt','referral','vital','followstate'].indexOf(key)>=0?'donut':'bar';
-  var body=!s.buckets.length?'<div class="sp-field-empty">暂无纳入记录</div>':type==='pie'||type==='donut'?spFieldRoundChart(s,type==='pie'):type==='column'?spFieldColumns(s):type==='line'?spFieldDateChart(s):spFieldBarChart(s);
-  var names={sex:'性别',age:'确诊年龄',insurance:'医保类型',region:'户籍地',hospital:'就诊机构',screenorg:'筛查机构',screentype:'筛查项目',stage:'分期',grade:'分级',site:'原发部位',diag_basis:'诊断依据',path:'病理类型',tnm:'TNM 分期',diagdate:'确诊月份',mdt:'MDT 会诊',referral:'治疗机构变化',tfirst:'首次治疗月份',diag_to_treat:'确诊至首治间隔',vital:'生存状态',followstate:'随访状态',lastfu:'末次随访月份',survival:'观察时长'};
-  return '<section class="panel sp-field-card" data-overview-field="'+key+'" data-chart-type="'+type+'"><div class="panel-header"><h3>'+esc(title||names[key]||f.label)+'</h3><div class="sp-chart-tools"><span>'+unit+'</span>'+spFieldLink(key,-1,'明细')+'</div></div><div class="panel-body">'+
-    (f.kind==='number'?'<div class="sp-field-median"><span>中位数</span><strong>'+(s.median===null?'—':spNumber(s.median))+'</strong><span>'+(key==='age'?'岁':key==='diag_to_treat'?'天':'个月')+'</span></div>':'')+
-    body+'</div></section>';
-}
-function spOverviewTreatment(list){
-  return '<section class="panel sp-overview-treatment"><div class="panel-header"><span>治疗方式</span><span class="sp-treatment-unit">例 / 有记录占比</span></div>'+spFieldTreatmentChart(list)+'<details class="sp-treatment-details"><summary>查看明细</summary><div class="sp-table-wrap"><table class="data-table sp-field-table"><thead><tr><th>治疗方式</th><th>有记录</th><th>占比</th><th>明确无</th><th>未记录</th><th>冲突</th><th>明细</th></tr></thead><tbody>'+SP_MODES.map(function(mode,i){var key='mode'+i,s=spFieldSummary(list,key),yes=s.rows.filter(function(r){return r.result.value==='有'}).length,no=s.rows.filter(function(r){return r.result.value==='明确无'}).length;return '<tr><td>'+mode+'</td><td>'+yes+' 例</td><td>'+(s.total?(yes/s.total*100).toFixed(1)+'%':'—')+'</td><td>'+no+'</td><td class="sp-field-missing">'+s.missing+'</td><td>'+s.conflict+'</td><td>'+spFieldLink(key,-1,'查看记录')+'</td></tr>'}).join('')+'</tbody></table></div></details></section>';
-}
-function spOverviewRecords(list,section){
-  var config=section.records,rows=spUnique(list,spTumorKey).filter(function(e){return !config.deathsOnly||spDeathFieldApplies(e)});
-  return '<details class="sp-overview-records" data-record-section="'+section.key+'"><summary>'+config.title+'<span>'+rows.length+' 例</span></summary><div class="sp-table-wrap"><table class="data-table sp-field-table"><thead><tr><th>患者</th><th>原发部位</th>'+config.keys.map(function(k){return '<th data-record-field="'+k+'">'+esc(spProfileField(k).label)+'</th>'}).join('')+'<th>画像</th></tr></thead><tbody>'+(rows.length?rows.map(function(e){return '<tr data-record-event="'+esc(e.id)+'"><td>'+esc(e.patient)+'</td><td>'+esc(spProfileRead(e,'site').text)+'</td>'+config.keys.map(function(k){return '<td data-record-value="'+k+'">'+esc(spProfileRead(e,k).text)+'</td>'}).join('')+'<td><button type="button" class="sp-field-link" data-event-id="'+esc(e.id)+'" onclick="window._spEvidencePatient(this.dataset.eventId)">查看画像</button></td></tr>'}).join(''):'<tr><td colspan="'+(config.keys.length+3)+'" class="sp-field-empty">暂无死亡记录</td></tr>')+'</tbody></table></div></details>';
-}
-/* 表格和图表使用同一字段汇总；补零行只补展示，不新增证据 bucket。 */
-function spFieldTableBuckets(s){
-  var rows=s.buckets.map(function(b,i){return {label:b.label,count:b.count,state:b.state,index:i}}),valid=rows.filter(function(b){return b.state==='valid'});
-  if(s.field.kind==='number'){
-    return spFieldBands(s.field.key).map(function(label){return valid.find(function(b){return b.label===label})||{label:label,count:0,state:'valid',index:-1}}).concat(rows.filter(function(b){return b.state!=='valid'}));
-  }
-  if(s.field.kind==='date'&&valid.length){
-    function month(label){return Number(label.slice(0,4))*12+Number(label.slice(5,7))-1}
-    var months=[],last=month(valid[valid.length-1].label);
-    for(var m=month(valid[0].label);m<=last;m++){
-      var label=Math.floor(m/12)+'-'+String(m%12+1).padStart(2,'0');
-      months.push(valid.find(function(b){return b.label===label})||{label:label,count:0,state:'valid',index:-1});
-    }
-    return months.concat(rows.filter(function(b){return b.state!=='valid'}));
-  }
-  return rows;
-}
-function spStatCount(s,b,index){
-  var unit=s.field.unit==='患者'?'人':'例';
-  return index<0?'<span class="sp-stat-zero">'+b.count+'</span>':spFieldLink(s.field.key,index,String(b.count),'sp-stat-count-link',s.field.label+'，'+b.label+'：'+b.count+' '+unit+'，查看记录');
-}
-/* 一个字段对应同一总表内的一组行；所有分类完整展开，原 bucket 索引保持不变。 */
-function spSummaryFieldRows(list,key){
-  var s=spFieldSummary(list,key),f=s.field,unit=f.unit==='患者'?'人':'例',rows=spFieldTableBuckets(s);
-  if(!rows.length)rows=[{label:'暂无纳入记录',count:0,state:'empty',index:-1}];
-  var titles={age:'确诊年龄',stage:'分期期别',mdt:'MDT 会诊',tfirst:'首次治疗月份',diag_to_treat:'确诊至首治间隔',lastfu:'末次随访月份',survival:'观察时长'};
-  var median=f.kind==='number'?'<span class="sp-stat-median">中位数 <strong>'+(s.median===null?'—':spNumber(s.median))+'</strong> '+(key==='age'?'岁':key==='diag_to_treat'?'天':'个月')+'</span>':'';
-  var hint=key==='hospital'?'<span class="sp-summary-hint">一人可计入多家机构，人数与占比不相加。</span>':'';
-  return '<tbody data-stat-field="'+key+'" id="spStatRows-'+key+'">'+rows.map(function(b,i){
-    return '<tr data-stat-bucket="'+b.index+'" data-stat-state="'+b.state+'">'+
-      (i===0?'<th scope="rowgroup" rowspan="'+rows.length+'" class="sp-summary-metric" title="'+esc(f.rule)+'">'+spFieldLink(key,-1,titles[key]||f.label)+median+hint+'</th>':'')+
-      '<th scope="row" class="sp-stat-category">'+esc(b.label)+'</th><td class="sp-stat-number"><span data-stat-count>'+spStatCount(s,b,b.index)+'</span><small> '+unit+'</small></td><td class="sp-stat-number" data-stat-share>'+(s.total?(b.count/s.total*100).toFixed(1)+'%':'—')+'</td>'+
-      (i===0?'<td rowspan="'+rows.length+'" class="sp-stat-number sp-summary-total" data-stat-total>'+s.total+' '+unit+'</td>':'')+'</tr>';
-  }).join('')+'</tbody>';
-}
-function spOverviewStatsTable(list){
-  var rows=SP_PROFILE_SECTIONS.map(function(section){
-    var fields=SP_PROFILE_FIELDS.filter(function(f){return f.dim===section.label});
-    return '<tbody data-summary-section="'+section.key+'"><tr class="sp-summary-section"><th colspan="5" scope="colgroup">'+esc(section.label)+'<span>'+fields.length+' 项指标</span></th></tr></tbody>'+fields.map(function(f){return spSummaryFieldRows(list,f.key)}).join('');
-  }).join('');
-  rows+=window.SPCost&&window.SPCost.renderPopulationRows?window.SPCost.renderPopulationRows(spCostContext(list)):'<tbody data-summary-section="cost"><tr class="sp-summary-section"><th colspan="5" scope="colgroup">医保费用</th></tr><tr><td colspan="5" class="sp-field-empty">医保费用模块未加载</td></tr></tbody>';
-  return '<div class="sp-overview-stats"><div class="sp-summary-toolbar"><strong>全部画像指标</strong><span>四类画像与医保费用在同一张表中查看 · 点击数量查看记录</span></div><div class="sp-summary-scroll" tabindex="0" role="region" aria-label="全部画像指标统计表，可滚动"><table class="sp-stat-table sp-summary-table" id="spOverviewTable"><caption class="sp-sr-only">画像指标总览，当前范围 '+esc(spScopeLabel())+'</caption><colgroup><col class="sp-summary-metric-col"><col class="sp-summary-category-col"><col class="sp-summary-value-col"><col class="sp-summary-share-col"><col class="sp-summary-total-col"></colgroup><thead><tr><th scope="col">画像指标</th><th scope="col">分类 / 分段 / 月份</th><th scope="col" class="sp-stat-number">数量 / 金额</th><th scope="col" class="sp-stat-number">占比</th><th scope="col" class="sp-stat-number">纳入总数 / 基数</th></tr></thead>'+rows+'</table></div><p class="sp-stat-table-note">各指标使用各自纳入总数计算占比，未记录、冲突及不适用项均保留；费用占比以医疗总费用为基数。</p></div>';
-}
-function spDomainPanel(list){
-  if(!list.length)return '<div class="sp-gp-empty">当前范围无纳入画像。<br><button class="btn btn-outline btn-sm" onclick="window._spScopeReset()">重置筛选条件</button></div>';
-  if(_spOverviewView==='table')return spOverviewStatsTable(list);
-  if(_spDomain==='cost')return window.SPCost&&window.SPCost.renderPopulation?window.SPCost.renderPopulation(spCostContext(list),{view:'chart'}):'<div class="sp-field-empty">医保费用模块未加载</div>';
-  var section=spProfileSection(_spDomain);
-  if(!section){_spDomain='burden';section=spProfileSection('burden')}
-  var h=section.charts.map(function(group){
-    if(group.kind==='treatment')return spOverviewTreatment(list);
-    return '<div class="sp-field-grid '+(group.layout||'')+'">'+group.keys.map(function(k){return spFieldCard(list,k)}).join('')+'</div>';
-  }).join('');
-  return h+(section.records?spOverviewRecords(list,section):'');
-}
-function spMetricsFlatRows(){
-  var list=spScopeEvents(_spScope),out=[['分区','画像字段','统计项','数值','单位','统计对象','分母','有效记录','未记录','冲突','不适用','字段来源','统计口径','范围','统计截止日','口径版本','数据来源']];
-  function add(f,label,value,unit,s,rule){out.push([f.dim,f.label,label,value,unit,f.unit,s.total,s.valid,s.missing,s.conflict,s.na,f.source,rule||f.rule,spScopeLabel(),spCutoff(),'V14','内置样例'])}
-  SP_PROFILE_FIELDS.forEach(function(f){var s=spFieldSummary(list,f.key);add(f,'有效记录',s.valid,f.unit==='患者'?'人':'例',s);s.buckets.forEach(function(b){add(f,b.label,b.count,f.unit==='患者'?'人':'例',s)});if(f.kind==='number')add(f,'中位数',s.median===null?'—':s.median,f.key==='age'?'岁':f.key==='diag_to_treat'?'天':'个月',s)});
-  if(window.SPCost){
-    var m=window.SPCost.populationModel(spCostContext(list)),a=m.stats,has=a&&a.count;
-    function costRow(label,value,unit,den,rule){out.push(['医保费用分析',label,label,value===null?'—':value,unit,'患者 / 结算',den===null?'':den,'','','','','医保结算',rule||'仅统计明确关联单一瘤例的结算净额；共同费用另列',spScopeLabel(),m.asOf,'V14',m.demo?'演示结算':m.available?'已接入结算':'未接入'])}
-    costRow('群体累计医疗费用',has?a.total/100:null,'元',null);
-    costRow('费用覆盖患者',m.available?m.patients:null,'人',m.cohort);
-    costRow('人均医疗费用',has&&m.patients?Math.round(a.total/m.patients)/100:null,'元',m.patients);
-    costRow('个人支付占比',has&&a.paymentComplete?+(a.personal/a.total*100).toFixed(1):null,'%',has?a.total/100:null);
-    costRow('省外费用占比',has&&a.outOfProvince!==null?+(a.outOfProvince/a.total*100).toFixed(1):null,'%',has?a.total/100:null);
-    if(has){
-      [['医保基金支付',a.fund],['个人支付',a.personal],['其他保障支付',a.other]].forEach(function(r){costRow(r[0],a.paymentComplete?r[1]/100:null,'元',null);costRow(r[0]+'占比',a.paymentComplete?+(r[1]/a.total*100).toFixed(1):null,'%',a.total/100)});
-      ['药品费','检查检验费','治疗费','手术费','耗材费','其他费用'].forEach(function(label){var v=a.itemsComplete?(a.items[label]||0):null;costRow(label,v===null?null:v/100,'元',null);costRow(label+'占比',v===null?null:+(v/a.total*100).toFixed(1),'%',a.total/100)});
-      costRow('共同关联费用',m.sharedTotal/100,'元',null,'多瘤例共同结算单列，不纳入主统计');
-    }
-  }
-  return out;
-}
-window._spFieldEvidence=function(key,bucket){
-  if(!spProfileField(key))return;
-  var list=spScopeEvents(_spScope),s=spFieldSummary(list,key),selected=bucket>=0?s.buckets[bucket]:null;
-  var rows=selected?s.rows.filter(function(r){return r.buckets.indexOf(selected.label)>=0}):s.rows;
-  var body='<div class="sp-evidence-context"><strong>'+s.field.label+(selected?' / '+esc(selected.label):'')+'</strong><p>当前 '+rows.length+' '+(s.field.unit==='患者'?'人':'例')+' · 截至 '+spCutoff()+'</p></div><div class="sp-table-wrap"><table class="data-table sp-field-table"><thead><tr><th>患者 / 报告卡</th><th>原发部位</th><th>'+s.field.label+'</th><th>患者画像</th></tr></thead><tbody>'+rows.map(function(r){return '<tr><td>'+esc(r.event.patient)+'<small class="sp-evidence-sub">'+esc(r.events.map(spReportCardNo).join('、'))+'</small></td><td>'+esc(r.events.map(function(e){return e.laterality||'未记录'}).join('、'))+'</td><td>'+esc(r.result.text)+(r.result.state==='conflict'?'<small class="sp-evidence-sub">'+r.events.map(function(e){return esc(spReportCardNo(e)+': '+spProfileRead(e,key).text)}).join('<br>')+'</small>':'')+'</td><td>'+r.events.map(function(e){return '<button class="sp-field-link" data-event-id="'+esc(e.id)+'" onclick="window._spEvidencePatient(this.dataset.eventId)">查看画像'+(r.events.length>1?' · '+esc(e.laterality||e.site):'')+'</button>'}).join('<br>')+'</td></tr>'}).join('')+'</tbody></table></div>';
-  var mask=spModal(s.field.label+'明细',body,'<button class="btn btn-ghost" data-sp-close>关闭</button>');
-  mask.classList.add('sp-field-evidence');mask.setAttribute('role','dialog');mask.setAttribute('aria-modal','true');mask.setAttribute('aria-label',s.field.label+'明细');
-  var opener=document.activeElement;mask.querySelector('button').focus();
-  mask.addEventListener('keydown',function(e){if(e.key==='Escape'){mask.remove();if(opener&&opener.isConnected)opener.focus()}if(e.key==='Tab'){var buttons=Array.from(mask.querySelectorAll('button')),first=buttons[0],last=buttons[buttons.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}}});
-};
-window._spEvidencePatient=function(id){
-  var list=spScopeEvents(_spScope);if(!list.some(function(e){return e.id===id}))return;
-  _wbOverviewSelection={scope:Object.assign({},_spScope),ids:list.map(function(e){return e.id}),label:spScopeLabel()};
-  _wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};_wbDetail=id;
-  if(typeof navigateTo==='function')navigateTo('sp-patients');else{_spSub='workbench';spRefresh()}
-};
-
-function spIssuesPanel(list,siteRows,cityRows){
-  var gAgg=spAgg(list);
-  var issues=[];
-  /* 段② 早期发现：地区晚期偏高 */
-  cityRows.filter(function(r){return r.n>0&&r.agg.lateRate>=50}).forEach(function(r){
-    issues.push({tone:'danger',type:'早期发现',msg:esc(r.city)+'晚期（Ⅳ期）占比 '+r.agg.lateRate+'%，高于全省平均（'+gAgg.lateRate+'%）',act:'early',city:r.city,site:''});
-  });
-  /* 段⑤ 资源与公平：病种外流偏高 */
-  siteRows.filter(function(r){var out=r.list.filter(spOutCity).length;return r.n>=2&&out/r.n>=0.5}).forEach(function(r){
-    issues.push({tone:'caution',type:'资源与公平',msg:esc(r.site)+'癌跨市就医率 '+Math.round(r.list.filter(spOutCity).length/r.n*100)+'%',act:'equity',city:'',site:r.site});
-  });
-  /* 段④ 生存结局：机构失访 */
-  var hospLost={};list.filter(function(e){return e.lostFollow}).forEach(function(e){hospLost[e.hospital]=(hospLost[e.hospital]||0)+1});
-  Object.keys(hospLost).forEach(function(hp){
-    issues.push({tone:'caution',type:'生存结局',msg:esc(hp)+' '+hospLost[hp]+' 例失访',act:'outcome',city:'',site:''});
-  });
-  if(!issues.length){
-    return '<div class="sp-notes sp-notes-clean"><span class="sp-notes-ico">✓</span>当前范围（'+esc(spScopeLabel())+'）画像各环节未见明显短板</div>';
-  }
-  var chips=issues.map(function(it){
-    return '<button class="sp-note sp-note-'+it.tone+'" onclick="window._spGoIssue(\''+it.act+'\',\''+esc(it.city)+'\',\''+esc(it.site)+'\')" title="跳转到「'+esc(it.type)+'」并带筛选查看患者">'+
-      '<span class="sp-note-seg">'+esc(it.type)+'</span>'+
-      '<span class="sp-note-msg">'+it.msg+'</span>'+
-      '<span class="sp-note-go">查看 ›</span></button>';
-  }).join('');
-  return '<div class="sp-notes-wrap"><div class="sp-notes-head"><span>需关注提示</span><span class="sp-notes-sub">画像速览短板 · 点击跳对应环节查看患者（正式阈值告警见「预警监测」模块）</span></div><div class="sp-notes">'+chips+'</div></div>';
-}
 
 
 /* ===================== 六、01 患者专科画像 ===================== */
 var _wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};
 var _wbDetail=null;
-var _wbOverviewSelection=null;
+/* 快照只读详情：记住正在查看哪个历史快照（与 _wbDetail 互斥，优先展示快照） */
+var _spSnapDetailId=null;
 /* 画像详情就地编辑态：记住正在编辑哪个瘤例 */
 var _spEditEventId=null;
 
 function spWbFiltered(){
-  var source=_wbOverviewSelection?spScopeEvents(_wbOverviewSelection.scope).filter(function(e){return _wbOverviewSelection.ids.indexOf(e.id)>=0}):spUnique(tumorEvents,spTumorKey);
+  var source=spUnique(tumorEvents,spTumorKey);
   return source.filter(function(e){
     var q=_wbFilters.q;
     if(q){
@@ -2848,8 +2595,14 @@ function spMultiCell(e){
   return '<span class="badge '+(yes?'badge-caution':'badge-neutral')+'">'+(yes?'是':'否')+'</span>';
 }
 function renderWorkbench(){
+  /* 快照只读详情优先：从历史快照「查看」进入，展示生成当时的字段值 */
+  if(_spSnapDetailId){
+    var snap=(window._spSnapshots||[]).filter(function(x){return x.id===_spSnapDetailId})[0];
+    if(snap)return spSnapshotDetailPage(snap);
+    _spSnapDetailId=null;
+  }
   if(_wbDetail){
-    var source=_wbOverviewSelection?spScopeEvents(_wbOverviewSelection.scope):spUnique(tumorEvents,spTumorKey);
+    var source=spUnique(tumorEvents,spTumorKey);
     var ev=source.filter(function(e){return e.id===_wbDetail})[0];
     if(ev)return spDetailPage(ev);
   }
@@ -2884,9 +2637,7 @@ function renderWorkbench(){
     '<div class="sp-table-wrap"><table class="data-table" style="min-width:1120px"><thead><tr><th class="code">报告卡编号</th><th class="txt">患者</th><th class="code">性别</th><th class="code">确诊日期</th><th class="num">确诊时年龄</th><th class="txt">户籍地市</th><th class="txt">就诊医院</th><th class="txt">原发部位</th><th class="code">ICD-10</th><th>病理</th><th class="code">是否多原发</th><th class="code">随访状态</th></tr></thead><tbody>'+
     (rows||'<tr><td colspan="12" style="text-align:center;color:var(--color-text-muted);padding:30px 0">无符合条件的患者</td></tr>')+
     '</tbody></table></div></div>';
-  var context=_wbOverviewSelection?'<div class="sp-overview-context"><span>总览队列 · '+esc(_wbOverviewSelection.label)+'</span>'+
-    '<button class="btn btn-ghost btn-sm" onclick="navigateTo(\'sp-overview\')">返回总览</button></div>':'';
-  return context+bar+table;
+  return bar+table;
 }
 
 /* ---- 详情：摘要条 + 四块画像 + 时间线 ---- */
@@ -3604,7 +3355,7 @@ function spDetailPage(e){
   var editBtn=editing
     ?'<button type="button" class="btn btn-ghost btn-sm" onclick="window._spEditCancel()">取消编辑</button><button type="button" class="btn btn-primary btn-sm" onclick="window._spEditSave()">保存修改</button>'
     :'<button type="button" class="btn btn-outline btn-sm" title="在画像四块中直接修改字段" onclick="window._spEditStart(\''+esc(e.id)+'\')">✎ 编辑画像</button>';
-  var head=(_wbOverviewSelection?'<div class="sp-overview-context"><span>总览核对 · 截至 '+spCutoff()+' · '+esc(_wbOverviewSelection.label)+'</span><button class="btn btn-ghost btn-sm" onclick="navigateTo(\'sp-overview\')">返回总览</button></div>':'')+'<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spBackList()">← 返回患者列表</button></div>'+
+  var head='<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spBackList()">← 返回患者列表</button></div>'+
     '<div class="sp-patient-strip">'+
     '<div class="sp-patient-avatar">'+esc(e.patient.charAt(0))+'</div>'+
     '<div class="sp-patient-id"><div class="sp-patient-name">'+esc(e.patient)+'<span class="sp-patient-meta">'+esc(spMaskIdNo(e.idNo))+' · MPL_ID '+esc(spMplId(e))+'</span></div>'+
@@ -3715,7 +3466,7 @@ function spFollowupListPage(e){
 window._spViewFollowup=function(id){
   var e=tumorEvents.find(function(x){return x.id===id});
   if(!e)return;
-  window._spFollowupBack={id:id,detail:_wbDetail,overview:_wbOverviewSelection};
+  window._spFollowupBack={id:id,detail:_wbDetail};
   if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-patients');
   var box=document.getElementById('pageContainer');
   if(box)box.innerHTML=spFollowupListPage(e);
@@ -3725,14 +3476,13 @@ window._spViewFollowup=function(id){
 window._spBackDetail=function(){
   var back=window._spFollowupBack||{};
   if(back.detail)_wbDetail=back.detail;
-  if(back.overview)_wbOverviewSelection=back.overview;
   window._spFollowupBack=null;
   if(typeof window.navigateTo==='function')window.navigateTo('sp-patients');
 };
 window._spOpenFollowupArchive=function(id){
   var e=tumorEvents.find(function(x){return x.id===id}),r=e&&spFollowupRecord(e);
   if(!r)return;
-  window._spFollowupBack=window._spFollowupBack||{id:id,detail:_wbDetail,overview:_wbOverviewSelection};
+  window._spFollowupBack=window._spFollowupBack||{id:id,detail:_wbDetail};
   if(window.followupData&&window.followupData.indexOf(r)>=0&&typeof window.followupDetail==='function'){
     window.followupDetail(r.id);window._fuDetailBack='sp-patients';return;
   }
@@ -3987,6 +3737,76 @@ window._spEpiExport=function(){
    历史快照列表 / 版本对比 / 导出在详情页「历史快照」弹窗内查看，不另开页面。 */
 window._spSnapshots=window._spSnapshots||[];
 var SP_SNAP_NAME_LIMIT=60,SP_SNAP_NOTE_LIMIT=200;
+/* 把详情页各面板的 HTML 转成只读快照：去掉按钮/输入/下拉等可写控件，
+   下拉框保留当前选中值文本（如文档访问权限），保证留档信息不丢 */
+function spSnapSanitize(html){
+  if(!html)return '';
+  if(typeof document==='undefined'||!document.createElement)return html;
+  var box=document.createElement('div');
+  box.innerHTML=html;
+  Array.prototype.forEach.call(box.querySelectorAll('select'),function(sel){
+    var opt=sel.options&&sel.selectedIndex>=0?sel.options[sel.selectedIndex]:null;
+    var span=document.createElement('span');
+    span.textContent=opt?opt.textContent:'';
+    if(sel.parentNode)sel.parentNode.replaceChild(span,sel);
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('button,input,textarea'),function(el){
+    if(el.parentNode)el.parentNode.removeChild(el);
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('.sp-tl-toolbar,.sp-doc-toolbar,.sp-exam-bar,.sp-filter-bar'),function(el){
+    if(el.parentNode)el.parentNode.removeChild(el);
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('table'),function(table){
+    var opsIndex=-1;
+    Array.prototype.forEach.call(table.querySelectorAll('thead th'),function(th,i){
+      if(opsIndex<0&&/操作/.test(th.textContent))opsIndex=i;
+    });
+    if(opsIndex<0)return;
+    Array.prototype.forEach.call(table.querySelectorAll('tr'),function(tr){
+      var cells=tr.children;
+      if(cells&&cells[opsIndex]&&cells[opsIndex].parentNode===tr)tr.removeChild(cells[opsIndex]);
+    });
+  });
+  Array.prototype.forEach.call(box.querySelectorAll('*'),function(el){
+    Array.prototype.slice.call(el.attributes||[]).forEach(function(a){
+      if(/^on/i.test(a.name))el.removeAttribute(a.name);
+    });
+  });
+  return box.innerHTML;
+}
+/* 快照捕获：详情页展示的全部患者相关数据——四个画像块（每个瘤例一套）、身份整合、
+   医疗费用、检查检验、治疗机构变化、画像时间线、临床文档、生存结局与疗效评价、
+   随访记录、个性化诊疗方案；均为生成当时的只读副本 */
+function spCaptureDetail(e){
+  var tumors=spPatientTumors(e),active=0;
+  var views=tumors.map(function(t,i){
+    if(t.id===e.id)active=i;
+    var others=spOtherModes(t);
+    var blocks={
+      burden:spProfileSectionBody(t,'burden'),
+      tumor:spProfileSectionBody(t,'tumor'),
+      treat:spProfileSectionBody(t,'treat')+(others.length?'<div class="sp-note-inline">六类以外记录：'+esc(others.join('、'))+'（按实际记录展示）</div>':''),
+      outcome:spProfileSectionBody(t,'outcome')
+    };
+    return {
+      id:t.id,no:spTumorNo(i),label:spTumorLabel(t,i),name:spTumorName(t),
+      site:t.laterality||t.site||'未填部位',blocks:blocks,
+      followups:spFollowupEventsOf(t).map(function(x){return {date:x.date,status:x.status,summary:x.summary,source:x.source,card:x.card}})
+    };
+  });
+  var pid=spPatientKey(e);
+  return {
+    activeTumor:active,tumors:views,
+    identity:spSnapSanitize(spIdentityBar(e)),
+    cost:spSnapSanitize(window.SPCost?window.SPCost.render(e,{patientKey:pid,patientTumorIds:tumors.map(function(t){return t.id}),today:spCutoff()}):''),
+    exams:spSnapSanitize(spPanel('检查检验记录',spExamTable(e.id))),
+    ref:spSnapSanitize(spPanel('治疗机构变化（'+spInstitutionChanges(e).changes.length+'条）',spRefTable(e.id))),
+    timeline:spSnapSanitize(spPanel('画像时间线',spTimeline(e))),
+    docs:spSnapSanitize(spDocPanel(e)),
+    survival:spSnapSanitize(spSurvivalPanel(e)),
+    plan:spPlanValue(pid)
+  };
+}
 function spSnapshot(e,purpose,name,note){
   var tumors=spPatientTumors(e);
   var keyMetrics=tumors.map(function(t){
@@ -3996,9 +3816,11 @@ function spSnapshot(e,purpose,name,note){
   var prev=window._spSnapshots.filter(function(s){return s.pid===pid});
   var ver=prev.length+1;
   var snap={id:'SNAP-'+pid+'-V'+ver,pid:pid,mplId:spMplId(e),patient:e.patient,ver:ver,
+    eventId:e.id,tumor:spTumorName(e),maskedId:spMaskIdNo(e.idNo),
     name:(name||'').trim()||(e.patient+' 画像快照 V'+ver),note:(note||'').trim(),
     at:new Date().toISOString().slice(0,19).replace('T',' '),purpose:purpose||'临床决策',cutoff:spCutoff(),
     keyMetrics:keyMetrics,completeness:comp.rate,completenessDetail:comp.ok+'/'+comp.n,tumorCount:tumors.length,
+    detail:spCaptureDetail(e),
     fields:SP_PROFILE_FIELDS.map(function(f){return {key:f.key,label:f.label,value:spProfileRead(e,f.key).text,confidence:f.confidence,source:f.source}})};
   window._spSnapshots.push(snap);
   return snap;
@@ -4070,22 +3892,23 @@ window._spSnapList=function(pid){
   }
   var rows=list.slice().reverse().map(function(s){
     return '<tr><td style="text-align:center"><input type="checkbox" class="sp-snap-pick" data-snap="'+esc(s.id)+'" aria-label="选择 '+esc(s.name||s.id)+' 参与对比" onchange="window._spSnapPick(\''+esc(pid)+'\',this)"></td>'+
-      '<td style="font-family:var(--font-num);font-weight:700">'+esc(s.id)+'</td>'+
+      '<td style="font-family:var(--font-num);font-weight:700">'+esc(s.id)+'<span class="sp-snap-ver">V'+s.ver+'</span></td>'+
       '<td class="txt">'+esc(s.name||'—')+'<small style="display:block;color:var(--color-text-muted)">'+esc(s.note||'')+'</small></td>'+
-      '<td style="font-family:var(--font-num)">V'+s.ver+'</td>'+
       '<td style="white-space:nowrap">'+esc(s.at)+'</td><td>'+esc(s.purpose)+'</td>'+
       '<td>'+s.completeness+'%<small style="display:block;color:var(--color-text-muted)">'+esc(s.completenessDetail)+'</small></td>'+
       '<td style="font-family:var(--font-num)">'+s.tumorCount+'</td>'+
-      '<td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="window._spSnapView(\''+esc(s.id)+'\')">查看</button> '+expMenu(s)+'</td></tr>';
+      '<td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="window._spSnapView(\''+esc(s.id)+'\')">查看</button> '+
+        '<button class="btn btn-ghost btn-xs sp-snap-restore" title="把该快照的画像字段值恢复到当前画像（写回人工补录层并记操作日志）" onclick="window._spSnapRestore(\''+esc(s.id)+'\')">↺ 回溯</button> '+
+        expMenu(s)+'</td></tr>';
   }).join('');
   var cmpbar='<div class="sp-snap-cmpbar"><span class="sp-snap-cmp-hint" id="spSnapCmpHint_'+esc(pid)+'">勾选两版快照进行字段级对比</span>'+
     '<button class="btn btn-outline btn-sm" id="spSnapCmpBtn_'+esc(pid)+'" onclick="window._spSnapComparePicked(\''+esc(pid)+'\')" disabled>对比所选</button></div>';
-  var body=cmpbar+'<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table" style="min-width:1000px"><thead><tr>'+
-    '<th style="width:44px" title="勾选两版用于对比">选</th><th style="width:140px">快照编号</th><th style="min-width:200px">名称 / 备注</th>'+
-    '<th style="width:50px">版本</th><th style="width:140px">生成时间</th><th style="width:90px">用途</th><th style="width:96px">完整度</th><th style="width:50px">瘤例</th><th style="width:150px">操作</th>'+
+  var body=cmpbar+'<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table sp-snap-list-table"><thead><tr>'+
+    '<th style="width:34px" title="勾选两版用于对比">选</th><th style="width:186px">快照编号 / 版本</th><th>名称 / 备注</th>'+
+    '<th style="width:140px">生成时间</th><th style="width:92px">用途</th><th style="width:84px">完整度</th><th style="width:44px">瘤例</th><th style="width:190px">操作</th>'+
     '</tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">快照为生成当时的画像字段值快照，后续数据变化不影响历史快照；导出可选 CSV 表格或 PDF 文档。</div>';
-  spModal('历史快照（'+list.length+' 份）',body,'<button class="btn btn-ghost" data-sp-close>关闭</button>',1100);
+    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">快照为生成当时的画像字段值快照，后续数据变化不影响历史快照；「↺ 回溯」把该版字段值恢复到当前画像并记操作日志；导出可选 CSV 表格或 PDF 文档。</div>';
+  window._spSnapListMask=spModal('历史快照（'+list.length+' 份）',body,'<button class="btn btn-ghost" data-sp-close>关闭</button>',1280);
 };
 window._spSnapExport=function(snapId){
   var s=window._spSnapshots.filter(function(x){return x.id===snapId})[0];if(!s)return;
@@ -4110,17 +3933,218 @@ window._spSnapExport=function(snapId){
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=s.id+'.csv';
   document.body.appendChild(a);a.click();a.remove();
 };
-/* 查看快照详情：关键指标 + 字段明细（历史回溯依据） */
+/* ===================== 快照只读详情页 =====================
+   「查看」不再弹字段表：直接进患者画像详情页的同一套四块布局（患者基础 / 肿瘤特征 /
+   诊疗过程 / 随访与结局），字段值全部取自快照生成当时留档的 fields，
+   顶部患者条只保留只读信息与「导出」，不出现编辑、质检、生成快照等写操作。 */
+function spSnapField(snap,key){
+  var list=snap.fields||[];
+  for(var i=0;i<list.length;i++)if(list[i].key===key)return list[i];
+  return null;
+}
+function spSnapKv(snap,key){
+  var f=spSnapField(snap,key);
+  if(!f)return '';
+  var meta=spProfileField(key),label=meta?meta.label:(f.label||key),text=f.value||'未记录';
+  var conf=(text!=='未记录'&&f.confidence==='低')?'<span class="sp-conf sp-conf-low" title="可信度低：'+esc(f.source||'')+'（推算/推导/NLP来源），使用前请核对原始记录">低</span>':'';
+  return '<div class="sp-kv-item sp-inline" data-profile-field="'+esc(key)+'"><span class="k">'+esc(label)+'</span><span class="v">'+esc(text)+conf+'</span></div>';
+}
+function spSnapSectionBody(snap,key){
+  return spProfileSection(key).groups.map(function(group){
+    return (group.title?spSub(group.title):'')+'<div class="sp-kv-grid'+(group.columns||'')+'">'+group.keys.map(function(k){return spSnapKv(snap,k)}).join('')+'</div>';
+  }).join('');
+}
+/* 快照摘要条 chips：只读，与患者画像摘要条同构，版本固定为快照版本 */
+function spSnapChips(snap){
+  var audit=snap.completeness>=100?{label:'已审核',cls:'adopted'}:(snap.completeness>=60?{label:'待复核',cls:'pending'}:{label:'待完善',cls:'draft'});
+  return '<div class="sp-patient-chips">'+
+    '<span class="sp-chip" title="快照版本"><span class="sp-chip-k">版本</span><span class="sp-chip-num">V'+esc(String(snap.ver))+'</span></span>'+
+    '<span class="sp-chip" title="生成快照时的画像字段完整度评分"><span class="sp-chip-k">评分</span><span class="sp-chip-num">'+snap.completeness+'%</span></span>'+
+    '<span class="sp-chip" title="快照生成时间"><span class="sp-chip-k">生成</span><span class="sp-chip-num">'+esc(String(snap.at||'').slice(0,10)||'—')+'</span></span>'+
+    '<span class="sp-chip sp-chip-audit '+audit.cls+'"><span class="sp-chip-k">审核</span>'+esc(audit.label)+'</span>'+
+    '</div>';
+}
+/* 快照内的瘤例切换：只切换展示哪一套留档字段，不改数据 */
+window._spSnapTumor=function(snapId,i){
+  var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];
+  if(!s||!s.detail)return;
+  s.detail.activeTumor=Number(i)||0;
+  var box=document.getElementById('pageContainer');
+  if(box)box.innerHTML=render();
+};
+function spSnapTumorSwitch(snap){
+  var d=snap.detail,list=d.tumors||[];
+  if(list.length<2)return '';
+  var multi=list.length>1;
+  return '<div class="sp-tumor-switch" role="tablist" aria-label="快照多原发瘤例切换">'+
+    '<span class="sp-tumor-switch-label">'+(multi?'多原发':'瘤例')+'<em>'+list.length+' 个瘤例</em></span>'+
+    list.map(function(t,i){
+      var on=i===d.activeTumor;
+      return '<button type="button" role="tab" class="sp-tumor-tab'+(on?' active':'')+'" aria-selected="'+(on?'true':'false')+'" '+
+        'title="'+esc('切换至 '+t.label+'：'+t.name)+'" onclick="window._spSnapTumor(\''+esc(snap.id)+'\','+i+')">'+
+        '<span class="sp-tumor-tab-no">'+esc(t.no)+'</span>'+
+        '<span class="sp-tumor-tab-txt">'+esc(t.site)+'</span>'+
+        (on?'<span class="sp-tumor-tab-tag">'+esc(t.label)+'</span>':'')+
+        '</button>';
+    }).join('')+'</div>';
+}
+/* 旧版快照只有 fields（单一瘤例的 36 个字段），没有 detail：按四块兜底渲染 */
+function spSnapshotLegacyBody(snap){
+  var b1=spSnapSectionBody(snap,'burden');
+  var b2=spSnapSectionBody(snap,'tumor');
+  var b3=spSnapSectionBody(snap,'treat');
+  var b5=spSnapSectionBody(snap,'outcome');
+  return '<div class="sp-profile-blocks">'+spBlock(1,'患者基础',b1)+spBlock(2,'肿瘤特征',b2)+spBlock(3,'诊疗过程',b3)+spBlock(4,'随访与结局',b5)+'</div>';
+}
+function spSnapshotDetailPage(snap){
+  var name=snap.name||snap.id;
+  var d=snap.detail;
+  var back='<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spSnapBackList()">← 返回历史快照</button></div>';
+  var head='<div class="sp-patient-strip">'+
+    '<div class="sp-patient-avatar">'+esc(String(snap.patient||'?').charAt(0))+'</div>'+
+    '<div class="sp-patient-id"><div class="sp-patient-name">'+esc(snap.patient)+
+      '<span class="sp-patient-meta">'+esc(snap.maskedId||'')+' · MPL_ID '+esc(snap.mplId)+'</span></div>'+
+      '<div class="sp-snap-title"><span class="sp-snap-ro">快照只读</span><b>'+esc(name)+'</b>'+
+      '<span class="sp-snap-id">'+esc(snap.id)+'</span><span>用途 '+esc(snap.purpose||'—')+'</span></div>'+
+      spSnapChips(snap)+'</div>'+
+    (d?spSnapTumorSwitch(snap):'')+
+    '<button class="btn btn-outline btn-sm" onclick="window._spSnapExport(\''+esc(snap.id)+'\')">导出 CSV</button>'+
+    '<button class="btn btn-outline btn-sm" onclick="window._spSnapExportPdf(\''+esc(snap.id)+'\')">导出 PDF</button>'+
+    '</div>';
+  var banner='<div class="sp-snap-banner"><span>快照生成于 <b>'+esc(snap.at)+'</b></span>'+
+    '<span>统计截止日 <b>'+esc(snap.cutoff||'—')+'</b></span>'+
+    '<span>字段完整 <b>'+esc(snap.completenessDetail||'—')+'</b></span>'+
+    '<span>患者共 <b>'+esc(String(snap.tumorCount||0))+'</b> 个瘤例</span>'+
+    (snap.note?'<span>备注：'+esc(snap.note)+'</span>':'')+
+    '<span style="margin-left:auto">快照为生成当时的全部画像数据副本，后续数据变化不影响本页；如需修改请回到当前画像。</span></div>';
+  var blocks='',tail='';
+  if(d&&d.tumors&&d.tumors.length){
+    var t=d.tumors[d.activeTumor]||d.tumors[0];
+    blocks='<div class="sp-profile-blocks">'+
+      spBlock(1,'患者基础',t.blocks.burden)+
+      spBlock(2,'肿瘤特征',t.blocks.tumor)+
+      spBlock(3,'诊疗过程',t.blocks.treat)+
+      spBlock(4,'随访与结局',t.blocks.outcome)+
+      '</div>';
+    var fuRows=(t.followups||[]).length?t.followups.map(function(x){
+      return '<tr><td>'+esc(x.date)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.summary)+'</td><td>'+esc(x.card)+'</td><td>'+esc(x.source)+'</td></tr>';
+    }).join(''):'<tr><td colspan="5" class="sp-table-empty">该瘤例无随访记录</td></tr>';
+    var fuPanel=spPanel('随访记录 · '+t.label+' '+t.name,
+      '<div class="sp-table-wrap"><table class="data-table sp-snap-km-table"><thead><tr><th>随访日期</th><th>随访状态</th><th>随访记录摘要</th><th>报告卡编号</th><th>来源</th></tr></thead><tbody>'+fuRows+'</tbody></table></div>');
+    tail=(d.identity||'')+d.cost+d.exams+d.ref+d.timeline+d.docs+d.survival+fuPanel+
+      spPanel('个性化诊疗方案',d.plan?'<div class="sp-snap-plan">'+esc(d.plan).replace(/\n/g,'<br>')+'</div>':'<div class="sp-chart-empty" style="height:auto;padding:14px">快照生成时未填写诊疗方案</div>');
+  }else{
+    blocks=spSnapshotLegacyBody(snap);
+    /* 关键指标：快照生成时各瘤例的分期 / 治疗 / 结局摘要，作为旧版快照的补充留档 */
+    var km=snap.keyMetrics||[];
+    var kmRows=km.length?km.map(function(m){
+      return '<tr><td>'+esc(m.tumor)+'</td><td>'+esc(m.stage||'—')+'</td><td>'+esc(m.treatMode||'—')+'</td><td>'+esc(m.vital||'—')+'</td><td>'+esc(m.survival||'—')+'</td><td>'+esc(m.diagDate||'—')+'</td></tr>';
+    }).join(''):'<tr><td colspan="6" class="sp-table-empty">快照未记录关键指标</td></tr>';
+    tail=spPanel('快照关键指标（'+km.length+' 个瘤例）',
+      '<div class="sp-table-wrap"><table class="data-table sp-snap-km-table"><thead><tr><th>瘤例</th><th>分期</th><th>治疗方案</th><th>生存状态</th><th>观察时长</th><th>确诊日期</th></tr></thead><tbody>'+kmRows+'</tbody></table></div>'+
+      '<div class="sp-cfg-hint">该快照由旧版本生成，仅留档了画像字段与关键指标；新生成的快照会包含费用、检查检验、时间线、文档、疗效评价与随访等全部详情。</div>');
+  }
+  return '<div class="sp-detail-shell">'+back+head+banner+blocks+tail+'</div>';
+}
+/* ===================== 快照回溯：把快照字段恢复到当前画像 =====================
+   快照是只读留档，源记录不可改写；回溯的做法是把快照里的字段值写回「人工补录」覆盖层
+   （与画像详情就地编辑同一套 spQcSuppSet），spProfileRead 优先读取覆盖值，
+   画像四块、统计与导出随之一致更新；每次回溯逐字段写操作日志，可追溯。
+   只回溯画像字段：纯派生值（观察时长、确诊至首治）不回写，避免把推算结果当成录入值。 */
+window._spSnapRestore=function(snapId){
+  var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];
+  if(!s){toast('快照不存在或已被清理','error');return}
+  var ev=tumorEvents.filter(function(t){return t.id===s.eventId})[0];
+  if(!ev){toast('该快照对应的瘤例已不在当前队列，无法回溯','error');return}
+  var fields=(s.fields||[]).filter(function(f){return f.key&&!SP_QC_SKIP_MISSING[f.key]});
+  var changed=[],skipped=[];
+  fields.forEach(function(f){
+    var target=String(f.value==null?'':f.value).trim();
+    var cur=spProfileRead(ev,f.key);
+    /* 用展示文本比较：快照存的是带单位/顿号拼接的展示值，直接比原始值会产生假差异 */
+    var curText=cur.state==='valid'?cur.text:'';
+    /* 「不适用」是字段状态而不是值，不写回覆盖层，否则会把本不适用字段变成人工填写的值 */
+    if(target===''||target==='未记录'||target==='不适用'){skipped.push(f.label);return}
+    if(target===curText)return;
+    changed.push({key:f.key,label:f.label,from:curText,to:target});
+  });
+  if(!changed.length){
+    toast('当前画像已与快照 '+s.id+' 一致，无需回溯');
+    return;
+  }
+  /* 只问一句是否确定，不铺开字段对比表 */
+  var body='<div class="sp-snap-restore-confirm">'+
+    '<div class="sp-snap-restore-q">确定要回溯到快照 <b>'+esc(s.name||s.id)+'</b> 吗？</div>'+
+    '<div class="sp-snap-restore-sub">'+esc(s.patient)+' · '+esc(s.id)+' · V'+esc(String(s.ver))+' · 生成于 '+esc(s.at)+'</div>'+
+    '<div class="sp-snap-restore-hint">回溯会把当前画像的字段值恢复为快照生成时的数据（写入人工补录层，不改原始报告卡与病历），并记入操作日志。</div>'+
+    '</div>';
+  var mask=spModal('回溯快照',body,
+    '<button class="btn btn-ghost btn-sm" data-sp-close>取消</button>'+
+    '<button class="btn btn-primary btn-sm" id="spSnapRestoreOk">确定</button>',520);
+  var ok=mask.querySelector('#spSnapRestoreOk');
+  if(ok)ok.addEventListener('click',function(){
+    var done=0;
+    changed.forEach(function(c){
+      spQcSuppSet(ev,c.key,c.to);
+      spQcLogPush({action:'快照回溯',patient:ev.patient,eventId:ev.id,tumor:spReportCardNo(ev),field:c.label,
+        before:c.from,after:c.to,note:'回溯至快照 '+s.id+'（'+(s.name||'')+'，生成于 '+s.at+'）'});
+      done++;
+    });
+    /* 诊疗方案属于患者级人工文本，快照里有值时才一并恢复 */
+    var planRestored=false;
+    if(s.detail&&typeof s.detail.plan==='string'&&s.detail.plan.trim()&&spPatientKey(ev)===s.pid){
+      var st=spPlanStore();
+      if(st){var all=spPlanAll();all[s.pid]={text:s.detail.plan,at:spQcNow()};
+        try{st.setItem(SP_PLAN_KEY,JSON.stringify(all));planRestored=true}catch(e){}}
+    }
+    mask.remove();
+    if(window._spSnapListMask&&window._spSnapListMask.remove)window._spSnapListMask.remove();
+    window._spSnapListMask=null;
+    _wbDetail=ev.id;_spSnapDetailId=null;
+    var box=document.getElementById('pageContainer');
+    if(box)box.innerHTML=render('workbench');
+    if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-patients','患者专科画像');
+    toast('已回溯 '+done+' 项字段至快照 '+s.id+(planRestored?'，并恢复个性化诊疗方案':'')+'；改动已记入操作日志','success');
+  });
+};
 window._spSnapView=function(snapId){
-  var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];if(!s)return;
-  var html='<div style="margin-bottom:10px"><strong>'+esc(s.name||s.id)+'</strong> · '+esc(s.id)+' · '+esc(s.patient)+' · MPL_ID '+esc(s.mplId)+'<br>生成 '+esc(s.at)+' · 用途 '+esc(s.purpose)+' · 截止日 '+esc(s.cutoff)+' · 完整度 '+s.completeness+'% ('+esc(s.completenessDetail)+') · '+s.tumorCount+' 个瘤例'+(s.note?'<br>备注：'+esc(s.note):'')+'</div>'+
-    '<div style="margin-bottom:14px"><strong>关键指标</strong><div class="sp-table-wrap"><table class="data-table"><thead><tr><th>瘤例</th><th>分期</th><th>治疗方案</th><th>生存状态</th><th>观察时长</th><th>确诊日期</th></tr></thead><tbody>'+s.keyMetrics.map(function(m){return '<tr><td>'+esc(m.tumor)+'</td><td>'+esc(m.stage)+'</td><td>'+esc(m.treatMode)+'</td><td>'+esc(m.vital)+'</td><td>'+esc(m.survival)+'</td><td>'+esc(m.diagDate)+'</td></tr>'}).join('')+'</tbody></table></div></div>'+
-    '<div><strong>字段明细（'+s.fields.length+' 项）</strong><div class="sp-table-wrap"><table class="data-table"><thead><tr><th>字段</th><th>值</th><th>可信度</th><th>来源</th></tr></thead><tbody>'+s.fields.map(function(f){return '<tr><td>'+esc(f.label)+'</td><td>'+esc(f.value)+'</td><td>'+esc(f.confidence)+'</td><td>'+esc(f.source)+'</td></tr>'}).join('')+'</tbody></table></div></div>';
-  var mask=document.createElement('div');
-  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:900px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">画像快照详情</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
-  document.body.appendChild(mask);
-  mask.addEventListener('click',function(ev){if(ev.target===mask)mask.remove()});
+  var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];
+  if(!s){toast('快照不存在或已被清理','error');return}
+  _spSnapDetailId=snapId;_spEditEventId=null;
+  /* 记住入口：患者画像「历史快照」弹窗返回时回到弹窗，画像配置「版本与归档」返回时回到该页 */
+  window._spSnapReturn={sub:_spSub,pid:s.pid,fromList:!!(window._spSnapListMask&&window._spSnapListMask.parentNode)};
+  /* 历史快照弹窗以 spModal 叠在页面上，进入只读详情前先收起，避免两层遮罩 */
+  if(window._spSnapListMask&&window._spSnapListMask.remove)window._spSnapListMask.remove();
+  window._spSnapListMask=null;
+  if(typeof window.setActiveMenu==='function')window.setActiveMenu(_spSub==='config'?'sp-config':'sp-patients');
+  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb(_spSub==='config'?'sp-config':'sp-patients','历史快照 · '+(s.name||s.id));
+  _spSub='workbench';
+  var box=document.getElementById('pageContainer');
+  if(box)box.innerHTML=render();
+  var sc=document.getElementById('spMainContent');
+  if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'});
+  window.scrollTo(0,0);
+};
+/* 从左侧菜单重新进入专科画像时退出快照只读详情，避免停留在上一次的快照页 */
+window._spSnapExit=function(){_spSnapDetailId=null;window._spSnapReturn=null;};
+window._spSnapBackList=function(){
+  var ret=window._spSnapReturn||{};
+  var s=(window._spSnapshots||[]).filter(function(x){return x.id===_spSnapDetailId})[0];
+  var pid=s?s.pid:ret.pid||null;
+  _spSnapDetailId=null;window._spSnapReturn=null;
+  /* 从画像配置进入：回到「版本与归档」，不把用户甩到患者画像列表 */
+  if(ret.sub==='config'){
+    if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-config');
+    if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-config');
+    var box2=document.getElementById('pageContainer');
+    if(box2)box2.innerHTML=render('config');
+    if(typeof window._spCfgTabSwitch==='function')window._spCfgTabSwitch('ver');
+    return;
+  }
+  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-patients');
+  var box=document.getElementById('pageContainer');
+  if(box)box.innerHTML=render('workbench');
+  if(pid&&ret.fromList)window._spSnapList(pid);
 };
 /* 快照导出 PDF：新窗口打印视图，复用浏览器「另存为 PDF」 */
 window._spSnapExportPdf=function(snapId){
@@ -4140,29 +4164,97 @@ window._spSnapExportPdf=function(snapId){
     '</body></html>');
   w.document.close();w.focus();w.print();
 };
-/* 版本对比：对比同一患者任意两版快照的字段值差异；_spSnapCompare 保留为「最近两版」快捷入口 */
-function spSnapDiffModal(a,b){
-  var diffs=[];
-  a.fields.forEach(function(fa,i){var fb=b.fields[i];if(fa.value!==fb.value)diffs.push({label:fa.label,from:fa.value,to:fb.value})});
-  var html='<div style="margin-bottom:10px">对比 <strong>'+esc(a.name||a.id)+'</strong>（'+esc(a.id)+'） → <strong>'+esc(b.name||b.id)+'</strong>（'+esc(b.id)+'）（'+esc(b.patient)+' · MPL_ID '+esc(b.mplId)+'）</div>';
-  html+=diffs.length?'<div class="sp-table-wrap"><table class="data-table"><thead><tr><th>字段</th><th>'+esc(a.id)+'</th><th>'+esc(b.id)+'</th></tr></thead><tbody>'+diffs.map(function(d){return '<tr><td>'+esc(d.label)+'</td><td>'+esc(d.from)+'</td><td style="background:#fef3c7">'+esc(d.to)+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="sp-chart-empty">两版快照字段值完全一致，无差异。</div>';
-  var mask=document.createElement('div');
-  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:860px;width:100%;max-height:80vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">快照版本对比</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
-  document.body.appendChild(mask);
-  mask.addEventListener('click',function(ev){if(ev.target===mask)mask.remove()});
+/* 版本对比：按画像分区列出两版快照的全部字段（不只是差异），
+   差异行高亮；可切换「只看差异」。打开时先收起历史快照弹窗，避免两层遮罩叠在一起。 */
+function spSnapValueMap(s){
+  var m={};
+  (s.fields||[]).forEach(function(f){m[f.key]=f});
+  return m;
+}
+function spSnapFieldGroups(s){
+  var groups=[],seen={};
+  SP_PROFILE_SECTIONS.forEach(function(sec){
+    sec.groups.forEach(function(g){
+      var keys=g.keys.filter(function(k){return !seen[k]});
+      keys.forEach(function(k){seen[k]=1});
+      if(keys.length)groups.push({section:sec.label,title:g.title||'',keys:keys});
+    });
+  });
+  var rest=(s.fields||[]).filter(function(f){return !seen[f.key]});
+  if(rest.length)groups.push({section:'其他字段',title:'',keys:rest.map(function(f){return f.key})});
+  return groups;
+}
+window._spSnapDiffOnly=function(on){
+  var body=document.getElementById('spSnapDiffBody');
+  if(!body)return;
+  var secs=body.querySelectorAll('tr[data-sec]');
+  Array.prototype.forEach.call(secs,function(tr){
+    tr.style.display='';
+    var vis=false,next=tr.nextElementSibling;
+    while(next&&!next.hasAttribute('data-sec')){
+      if(on&&next.getAttribute('data-same')==='1')next.style.display='none';
+      else{next.style.display='';vis=true}
+      next=next.nextElementSibling;
+    }
+    if(!vis)tr.style.display='none';
+  });
+  var btn=document.getElementById('spSnapDiffOnlyBtn');
+  if(btn)btn.textContent=on?'显示全部字段':'只看差异';
+};
+function spSnapDiffModal(a,b,pid){
+  /* 对比是独立弹窗：先关掉历史快照弹窗，避免两层弹窗同时压在页面上；
+     对比关闭后若原来是从快照列表进来的，再把列表弹回来 */
+  var fromList=!!(window._spSnapListMask&&window._spSnapListMask.parentNode);
+  if(fromList&&window._spSnapListMask.remove)window._spSnapListMask.remove();
+  window._spSnapListMask=null;
+  var am=spSnapValueMap(a),bm=spSnapValueMap(b);
+  var groups=spSnapFieldGroups(a);
+  var total=0,changed=0;
+  var rows=[];
+  groups.forEach(function(g){
+    rows.push('<tr data-sec="1" class="sp-snap-diff-sec"><td colspan="4">'+esc(g.section)+(g.title?' · '+esc(g.title):'')+'</td></tr>');
+    g.keys.forEach(function(k){
+      var fa=am[k],fb=bm[k];
+      var va=fa?fa.value:'',vb=fb?fb.value:'';
+      var label=(fa&&fa.label)||(fb&&fb.label)||(spProfileField(k)?spProfileField(k).label:k);
+      var same=String(va)===String(vb);
+      total++;if(!same)changed++;
+      rows.push('<tr data-same="'+(same?1:0)+'" class="'+(same?'sp-snap-diff-same':'sp-snap-diff-chg')+'">'+
+        '<td>'+esc(label)+'</td>'+
+        '<td class="txt">'+esc(va===''?'—':va)+'</td>'+
+        '<td class="txt">'+esc(vb===''?'—':vb)+'</td>'+
+        '<td style="white-space:nowrap">'+(same?'<span class="sp-snap-same-tag">一致</span>':'<span class="sp-snap-chg-tag">已变更</span>')+'</td></tr>');
+    });
+  });
+  var meta='<div class="sp-snap-diff-meta">'+
+    '<div><span class="k">患者</span><b>'+esc(b.patient||a.patient||'')+'</b><span class="m">MPL_ID '+esc(b.mplId||a.mplId||'')+'</span></div>'+
+    '<div><span class="k">A</span><b>'+esc(a.name||a.id)+'</b><span class="m">'+esc(a.id)+' · V'+esc(String(a.ver))+' · '+esc(a.at)+' · 用途 '+esc(a.purpose||'—')+' · 完整度 '+a.completeness+'%</span></div>'+
+    '<div><span class="k">B</span><b>'+esc(b.name||b.id)+'</b><span class="m">'+esc(b.id)+' · V'+esc(String(b.ver))+' · '+esc(b.at)+' · 用途 '+esc(b.purpose||'—')+' · 完整度 '+b.completeness+'%</span></div>'+
+    '<div class="sp-snap-diff-sum">共 <b>'+total+'</b> 项字段，其中 <b class="'+(changed?'chg':'')+'">'+changed+'</b> 项有差异</div>'+
+    '</div>';
+  var bar='<div class="sp-snap-diff-bar"><span>字段按画像分区排列，差异行高亮；B 列为较新版本的值。</span>'+
+    '<button type="button" class="btn btn-outline btn-sm" id="spSnapDiffOnlyBtn" onclick="window._spSnapDiffOnly(this.textContent===\'只看差异\')">只看差异</button></div>';
+  var table='<div class="sp-snap-diff-scroll"><table class="data-table sp-snap-diff-table"><thead><tr>'+
+    '<th style="width:190px">字段</th><th>'+esc(a.id)+'（A）</th><th>'+esc(b.id)+'（B）</th><th style="width:80px">结果</th>'+
+    '</tr></thead><tbody id="spSnapDiffBody">'+rows.join('')+'</tbody></table></div>';
+  var mask=spModal('快照版本对比',meta+bar+table,'<button class="btn btn-ghost btn-sm" data-sp-close>关闭</button>',1440);
+  var origRemove=mask.remove.bind(mask);
+  mask.remove=function(){
+    origRemove();
+    if(fromList&&pid)window._spSnapList(pid);
+  };
 }
 window._spSnapComparePicked=function(pid){
   var picked=window._spSnapPicked[pid]||[],all=window._spSnapshots||[];
   if(picked.length!==2){toast('请先勾选两版快照','error');return}
   var a=all.filter(function(s){return s.id===picked[0]})[0],b=all.filter(function(s){return s.id===picked[1]})[0];
   if(!a||!b){toast('快照不存在或已被清理','error');return}
-  spSnapDiffModal(a.ver<=b.ver?a:b,a.ver<=b.ver?b:a);
+  spSnapDiffModal(a.ver<=b.ver?a:b,a.ver<=b.ver?b:a,pid);
 };
 window._spSnapCompare=function(pid){
   var list=(window._spSnapshots||[]).filter(function(x){return x.pid===pid}).sort(function(a,b){return a.ver-b.ver});
   if(list.length<2){toast('该患者只有 '+list.length+' 个快照，无法对比','error');return}
-  spSnapDiffModal(list[list.length-2],list[list.length-1]);
+  spSnapDiffModal(list[list.length-2],list[list.length-1],pid);
 };
 
 
@@ -4778,7 +4870,14 @@ function spRiskLevelBadge(level){
 /* 画像归档（SP_ARCHIVES / _spDoArchive 等）已移除：归档属「终末画像归档快照」
    （DB-AZSC-0064 一线），不属于「专科画像维度与映射规则配置」（609–614）。 */
 var SP_VERSIONS=[
-  {v:'V15.1',time:'2026-11-28',by:'管理员',desc:'画像详情「生存结局与疗效评价」重做：本例锚点卡+观察期时间条+同癌种疗效对比重构+流行病学导出卡',cur:true,changes:[
+  {v:'V15.2',time:'2026-12-07',by:'管理员',desc:'移除「专科画像 ▸ 画像指标汇总」页：菜单入口、页面与下钻链路一并删除',cur:true,changes:[
+    '按业务确认，专科画像二级菜单删除 sp-overview「画像指标汇总」，只保留 画像总览 / 患者专科画像 / 画像配置 三项；renderPage 同步去掉该路由，旧链接或书签进入时落到通用占位页',
+    '删除板块02整页渲染层：renderOverview、四维页签 SP_DOMAINS 与表格 / 图表双视图、全部画像指标统计表（spSummaryFieldRows / spOverviewStatsTable）、字段图表卡（spFieldCard 及饼 / 环 / 条 / 柱 / 折线构件）、治疗方式堆叠、记录折叠表、指标明细 CSV 导出与复制',
+    '同步删除只服务该页的交互：范围筛选（_spScopeField / _spScopeReset）、页签与视图切换（_spSetDomain / _spDomainKey / _spSetOverviewView）、重点问题跳转（_spGoIssue）、群体→明细下钻（_spGpToPatients）与字段证据弹窗（_spFieldEvidence / _spEvidencePatient）',
+    '清理下钻状态 _wbOverviewSelection：患者列表、详情与随访返回不再出现「总览队列 / 总览核对」上下文条和「返回总览」按钮，详情定位、多原发切换与随访返回一律按全队列取数',
+    '保留数据层与共享件：_spScope / spScopeLabel（画像配置的运行范围）、spCostContext、spMetricValue / spMetricEvidence、spSimpleTable 与 SP_OVERVIEW_DATA——新的「画像总览」页仍经它取数，统计口径不变',
+    '看板与驾驶舱的价值卡片「查看」由 sp-overview 改指「画像总览」（sp-dashboard），不再指向已删除的页面']},
+  {v:'V15.1',time:'2026-11-28',by:'管理员',desc:'画像详情「生存结局与疗效评价」重做：本例锚点卡+观察期时间条+同癌种疗效对比重构+流行病学导出卡',cur:false,changes:[
     '新增本例生存结局锚点：观察时长 / 生存状态 / 最近疗效评价 / 同癌种队列四张指标卡，下配「确诊→首次治疗→RECIST→末次随访/死亡」观察期时间条（按日期比例排布、上下交替防重叠，死亡以紫色端点标示）',
     '疗效对比表重构：本例所在的首选治疗方式分行首高亮并加「本例」徽标；RECIST 分布由纯文本改为 CR/PR/SD/PD 彩色计数徽章，未评价瘤例单独计数、不再隐入例数；观察时长列展示「范围（中位）」，小样本不再只报一个中位数',
     '同癌种样本量小于 5 例时显示琥珀色提示「仅作数据示意，不做统计推断」；口径说明收进表格下方脚注（分组 / 疗效 / 观察时长三段）',
@@ -5638,21 +5737,6 @@ window._spSetScope=function(city,site){
   if(site!==null&&site!==undefined)_spScope.site=site;
   spRefresh();
 };
-window._spScopeField=function(field,value){
-  if(['city','site','hospital','from','to','cutoff'].indexOf(field)<0)return;
-  var next=Object.assign({},_spScope);
-  next[field]=field==='cutoff'?(value||spToday()):value;
-  if((next.from&&!spDate(next.from))||(next.to&&!spDate(next.to))||!spDate(next.cutoff)||
-    next.cutoff>spToday()||(next.from&&next.to&&next.from>next.to)||(next.from&&next.from>next.cutoff)||(next.to&&next.to>next.cutoff)){
-    if(typeof toast==='function')toast('确诊日期区间须按时间顺序，且不晚于统计截止日','error');
-    spRefresh();return;
-  }
-  _spScope=next;spRefresh();
-};
-window._spScopeReset=function(){
-  _spScope={city:'',site:'',hospital:'',from:'',to:'',cutoff:spToday()};
-  spRefresh();
-};
 window._spDrillCity=function(city){
   _spScope.city=(_spScope.city===city?'':city);
   spRefresh();
@@ -5660,61 +5744,6 @@ window._spDrillCity=function(city){
 window._spMapMetric=function(m){
   _spMapMetricKey=m;spRefresh();
   window._spBindMap();
-};
-window._spSetOverviewView=function(view){
-  if((view!=='table'&&view!=='chart')||view===_spOverviewView)return;
-  _spOverviewView=view;
-  var body=document.getElementById('spDomainBody');
-  if(body){
-    body.innerHTML=spDomainPanel(spScopeEvents(_spScope));
-    if(view==='chart'){body.setAttribute('role','tabpanel');body.setAttribute('aria-labelledby','spDomainTab-'+_spDomain)}
-    else{body.removeAttribute('role');body.removeAttribute('aria-labelledby')}
-  }
-  var tabs=document.querySelector('#spMainContent .sp-domain-tabs');
-  if(tabs)tabs.hidden=view==='table';
-  var buttons=document.querySelectorAll('#spMainContent [data-overview-view]');
-  for(var i=0;i<buttons.length;i++)buttons[i].setAttribute('aria-pressed',String(buttons[i].dataset.overviewView===view));
-};
-window._spSetDomain=function(d){
-  if(!SP_DOMAINS.some(function(item){return item.key===d}))return;
-  _spDomain=d;
-  var tabs=document.querySelectorAll('#spMainContent .sp-domain-tab');
-  for(var i=0;i<tabs.length;i++){
-    var selected=tabs[i].dataset.domain===d;
-    tabs[i].classList.toggle('active',selected);tabs[i].setAttribute('aria-pressed',String(selected));
-    tabs[i].setAttribute('aria-selected',String(selected));tabs[i].tabIndex=selected?0:-1;
-  }
-  var body=document.getElementById('spDomainBody');
-  if(body&&_spOverviewView==='chart'){
-    body.innerHTML=spDomainPanel(spScopeEvents(_spScope));
-    body.setAttribute('aria-labelledby','spDomainTab-'+d);
-    var tabsBox=document.querySelector('#spMainContent .sp-domain-tabs');
-    (tabsBox||body).scrollIntoView({block:'start',behavior:'smooth'});
-  }
-};
-window._spDomainKey=function(event,tab){
-  var index=SP_DOMAINS.findIndex(function(d){return d.key===tab.dataset.domain}),next;
-  if(event.key==='ArrowRight')next=(index+1)%SP_DOMAINS.length;
-  else if(event.key==='ArrowLeft')next=(index-1+SP_DOMAINS.length)%SP_DOMAINS.length;
-  else if(event.key==='Home')next=0;
-  else if(event.key==='End')next=SP_DOMAINS.length-1;
-  else return;
-  event.preventDefault();window._spSetDomain(SP_DOMAINS[next].key);
-  document.getElementById('spDomainTab-'+SP_DOMAINS[next].key).focus({preventScroll:true});
-};
-window._spGoIssue=function(domain,city,site){
-  if(city)_spScope.city=city;
-  if(site)_spScope.site=site;
-  spRefresh();
-  window._spSetDomain(domain);
-};
-/* 群体 → 明细闭环：带当前地市/瘤种筛选条件跳回板块01患者列表 */
-window._spGpToPatients=function(){
-  _wbDetail=null;
-  _wbFilters={q:'',site:_spScope.site,city:_spScope.city,hospital:'',fu:''};
-  _wbOverviewSelection={scope:Object.assign({},_spScope),ids:spScopeEvents(_spScope).map(function(e){return e.id}),label:spScopeLabel()};
-  if(typeof navigateTo==='function')navigateTo('sp-patients');
-  else{_spSub='workbench';spRefresh();}
 };
 window._spMetricPatients=function(id){
   var list=spScopeEvents(_spScope),agg=spAgg(list),m=agg.metrics[id];
@@ -5734,15 +5763,15 @@ window._spWbQuery=function(){
   spRefresh();
 };
 window._spWbReset=function(){
-  _wbOverviewSelection=null;_wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};spRefresh();
+  _wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};spRefresh();
 };
 window._spOpenDetail=function(id){
-  _wbDetail=id;spRefresh();
+  _spSnapDetailId=null;_wbDetail=id;spRefresh();
   var sc=document.getElementById('spMainContent');
   if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'});
 };
 window._spBackList=function(){
-  _wbDetail=null;_spEditEventId=null;spRefresh();
+  _spSnapDetailId=null;_wbDetail=null;_spEditEventId=null;spRefresh();
 };
 /* 画像详情就地编辑：进入后四块字段换成输入控件；保存写入覆盖层并记操作日志 */
 window._spEditStart=function(id){
@@ -5783,7 +5812,7 @@ window._spEditSave=function(){
 /* 多原发瘤例切换：只换当前查看的瘤例 id，页内上下文（总览队列/筛选）保持不变 */
 window._spSwitchTumor=function(id){
   if(!id||id===_wbDetail)return;
-  var src=_wbOverviewSelection?spScopeEvents(_wbOverviewSelection.scope):spUnique(tumorEvents,spTumorKey);
+  var src=spUnique(tumorEvents,spTumorKey);
   var cur=src.filter(function(x){return x.id===_wbDetail})[0];
   var next=tumorEvents.filter(function(x){return x.id===id})[0];
   if(!cur||!next||spPatientKey(cur)!==spPatientKey(next))return;
@@ -6575,10 +6604,6 @@ window._spCheckView=function(id){
 window._spGoPatient=function(pid){
   document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   _wbDetail=pid;
-  if(_spSub==='overview'){
-    var selected=spScopeEvents(_spScope);
-    _wbOverviewSelection={scope:Object.assign({},_spScope),ids:selected.map(function(e){return e.id}),label:spScopeLabel()};
-  }else if(_spSub==='config')_wbOverviewSelection=null;
   if(typeof navigateTo==='function')navigateTo('sp-patients');
   else{_spSub='workbench';spRefresh();}
 };
@@ -6642,38 +6667,17 @@ function spCsvCell(v){
   v=String(v==null?'':v);
   return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
 }
-window._spExportMetricsCSV=function(){
-  var rows=spMetricsFlatRows();
-  var csv=rows.map(function(r){return r.map(spCsvCell).join(',')}).join('\r\n');
-  var blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});
-  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  var scope=spScopeLabel().replace(/\s·\s/g,'_').replace(/\s+/g,'');
-  a.download='画像指标明细_'+scope+'_'+new Date().toISOString().slice(0,10)+'.csv';
-  a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href)},4000);
-  if(typeof toast==='function')toast('指标明细 CSV 已导出（当前范围：'+spScopeLabel()+'）');
-};
-window._spCopyMetrics=function(){
-  var rows=spMetricsFlatRows();
-  /* Tab 分隔，便于直接粘进 Excel */
-  var tsv=rows.map(function(r){return r.join('\t')}).join('\n');
-  function done(){if(typeof toast==='function')toast('指标明细已复制到剪贴板，可直接粘贴到 Excel');}
-  if(navigator.clipboard&&navigator.clipboard.writeText){
-    navigator.clipboard.writeText(tsv).then(done,function(){spCopyFallback(tsv);done();});
-  }else{spCopyFallback(tsv);done();}
-};
-function spCopyFallback(text){
-  var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.left='-9999px';
-  document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(e){}document.body.removeChild(ta);
-}
 /* ---- 主入口 ---- */
 var _spSub='workbench';
 function render(sub){
+  /* 带子页参数 = 从左侧菜单/面包屑重新进入：退出快照只读详情，回到该子页本身 */
+  if(sub&&_spSnapDetailId)window._spSnapExit();
   if(sub)_spSub=sub;
+  /* 只有三个子页；旧链接（如已删除的 overview）回落到患者画像，避免空白页 */
+  if(['workbench','config','dashboard'].indexOf(_spSub)<0)_spSub='workbench';
   window._spBindMap();
   var content='';
   if(_spSub==='workbench')content=renderWorkbench();
-  else if(_spSub==='overview')content=renderOverview();
   else if(_spSub==='config')content=renderConfig();
   /* 画像总览（二级菜单）：页面在 specialty-overview.js，只做汇总呈现，统计经 SP_OVERVIEW_DATA 取自本文件 */
   else if(_spSub==='dashboard')content=typeof window.renderSpecialtyOverview==='function'?window.renderSpecialtyOverview():renderOverviewUnavailable();
@@ -7007,7 +7011,7 @@ window.SP_OVERVIEW_DATA={
     var known=function(pick){return tumorEvents.map(pick).filter(spKnown)};
     return {cities:Array.from(new Set(SP_CITIES.concat(known(function(e){return e.city})))),sites:Array.from(new Set(SP_SITES.concat(known(function(e){return e.site}))))};
   },
-  /* 与 _spScopeField 相同的日期规则：返回错误文案，空串表示通过 */
+  /* 日期规则：按时间顺序且不晚于统计截止日；返回错误文案，空串表示通过 */
   validate:function(next){
     var bad=(next.from&&!spDate(next.from))||(next.to&&!spDate(next.to))||!spDate(next.cutoff)||next.cutoff>spToday()||
       (next.from&&next.to&&next.from>next.to)||(next.from&&next.from>next.cutoff)||(next.to&&next.to>next.cutoff);
@@ -7025,7 +7029,7 @@ window.SP_OVERVIEW_DATA={
   refresh:spRefresh
 };
 /* 调试导出：仅供本地回归测试读取内部状态，不影响业务逻辑 */
-if(window.__SP_TEST__){window.__SP_TEST__={spCoreChecks:spCoreChecks,scope:function(){return Object.assign({},_spScope)},cutoff:spCutoff,spGeoClass:spGeoClass,spPersons:spPersons,spTreatmentRows:spTreatmentRows,spOverviewTreatClass:spOverviewTreatClass,spTreatOutClass:spTreatOutClass,spHospPlace:spHospPlace,SP_HOSP_CITY:function(){return SP_HOSP_CITY},SP_HOSP_PROVINCE:function(){return SP_HOSP_PROVINCE},SP_PROFILE_SECTIONS:function(){return SP_PROFILE_SECTIONS},tumorEvents:function(){return tumorEvents},spDetailPage:function(e){return spDetailPage(e)},spProfileCompleteness:function(e){return spProfileCompleteness(e)},spDiagBasisType:function(e){return spDiagBasisType(e)},spGradeText:function(e){return spGradeText(e)},_spDims:function(){return _spDims},spDimNames:function(o){return spDimNames(o)},spDimSyncWeights:spDimSyncWeights,spDimRename:spDimRename,_spElements:function(){return _spElements},spElemRuleOf:spElemRuleOf,spElemFieldKey:spElemFieldKey,spElemTypeOf:spElemTypeOf,spElemRead:spElemRead,spElemById:spElemById,spElemIssues:spElemIssues,spElemIssueTotal:spElemIssueTotal,spCodeSystemInfo:spCodeSystemInfo,spDomainList:spDomainList,spCompletenessByDim:spCompletenessByDim,spPortraitScore:spPortraitScore,spExprCheck:spExprCheck,_spMapRules:function(){return _spMapRules},_spLegacyDimRules:function(){return _spLegacyDimRules},_spLegacyElementRules:function(){return _spLegacyElementRules},spMapIssues:spMapIssues,spMapBlocked:spMapBlocked,spElemValidateValue:spElemValidateValue,_spWeights:function(){return _spWeights},_spThresholds:function(){return _spThresholds},spMetaSave:spMetaSave,SP_CODE_SYSTEMS:function(){return SP_CODE_SYSTEMS},SP_ELEM_CHECK:function(){return SP_ELEM_CHECK},SP_ELEM_FIELD_MAP:function(){return SP_ELEM_FIELD_MAP},spFieldFn:function(k){return spFieldFn(k)},spCheck:function(id){return spCheck(id)},spKpiJudge:function(id,m){return spKpiJudge(id,m)},SP_METRIC_KPI:function(){return SP_METRIC_KPI},spStage:function(e){return spStage(e)},spAgg:function(l){return spAgg(l)},spScopeEvents:function(sc){return spScopeEvents(sc||{})},spMetricsFlatRows:function(){return spMetricsFlatRows()},spDomainPanel:function(d,view){_spDomain=d;if(view==='table'||view==='chart')_spOverviewView=view;return spDomainPanel(spScopeEvents(_spScope))},SP_PORTRAIT_FIELDS:function(){return SP_PORTRAIT_FIELDS},SP_METRIC_FIELD:function(){return SP_METRIC_FIELD},SP_GAP_FIELDS:function(){return SP_GAP_FIELDS},spModeFlags:function(e){return spModeFlags(e)},spOtherModes:function(e){return spOtherModes(e)},spInstitutionChanges:spInstitutionChanges,spReferralState:spReferralState,spRefTable:spRefTable,spTimeline:spTimeline,spPatientKey:spPatientKey,spProfileFields:function(){return SP_PROFILE_FIELDS},spProfileRead:spProfileRead,spFieldSummary:spFieldSummary,spFirstTreat:spFirstTreat,spModeState:spModeState,spCostContext:spCostContext,_spRiskModels:function(){return _spRiskModels},spRiskLevelOfScore:spRiskLevelOfScore,spRiskBandsCheck:spRiskBandsCheck,_spScoreAlert:function(){return _spScoreAlert},_spScoreRules:function(){return _spScoreRules},spScoreRuleTotal:spScoreRuleTotal,_spUpdateFreq:function(){return _spUpdateFreq},spUpdateFreqText:spUpdateFreqText,_spLegacyRiskModels:function(){return _spLegacyRiskModels},SP_RISK_LEVELS:function(){return SP_RISK_LEVELS},_spDsCfg:function(){return _spDsCfg},spDsNormalize:spDsNormalize,
+if(window.__SP_TEST__){window.__SP_TEST__={spCoreChecks:spCoreChecks,scope:function(){return Object.assign({},_spScope)},cutoff:spCutoff,spGeoClass:spGeoClass,spPersons:spPersons,spTreatmentRows:spTreatmentRows,spOverviewTreatClass:spOverviewTreatClass,spTreatOutClass:spTreatOutClass,spHospPlace:spHospPlace,SP_HOSP_CITY:function(){return SP_HOSP_CITY},SP_HOSP_PROVINCE:function(){return SP_HOSP_PROVINCE},SP_PROFILE_SECTIONS:function(){return SP_PROFILE_SECTIONS},tumorEvents:function(){return tumorEvents},spDetailPage:function(e){return spDetailPage(e)},spSnapshot:spSnapshot,spSnapshotDetailPage:spSnapshotDetailPage,spProfileCompleteness:function(e){return spProfileCompleteness(e)},spDiagBasisType:function(e){return spDiagBasisType(e)},spGradeText:function(e){return spGradeText(e)},_spDims:function(){return _spDims},spDimNames:function(o){return spDimNames(o)},spDimSyncWeights:spDimSyncWeights,spDimRename:spDimRename,_spElements:function(){return _spElements},spElemRuleOf:spElemRuleOf,spElemFieldKey:spElemFieldKey,spElemTypeOf:spElemTypeOf,spElemRead:spElemRead,spElemById:spElemById,spElemIssues:spElemIssues,spElemIssueTotal:spElemIssueTotal,spCodeSystemInfo:spCodeSystemInfo,spDomainList:spDomainList,spCompletenessByDim:spCompletenessByDim,spPortraitScore:spPortraitScore,spExprCheck:spExprCheck,_spMapRules:function(){return _spMapRules},_spLegacyDimRules:function(){return _spLegacyDimRules},_spLegacyElementRules:function(){return _spLegacyElementRules},spMapIssues:spMapIssues,spMapBlocked:spMapBlocked,spElemValidateValue:spElemValidateValue,_spWeights:function(){return _spWeights},_spThresholds:function(){return _spThresholds},spMetaSave:spMetaSave,SP_CODE_SYSTEMS:function(){return SP_CODE_SYSTEMS},SP_ELEM_CHECK:function(){return SP_ELEM_CHECK},SP_ELEM_FIELD_MAP:function(){return SP_ELEM_FIELD_MAP},spFieldFn:function(k){return spFieldFn(k)},spCheck:function(id){return spCheck(id)},spKpiJudge:function(id,m){return spKpiJudge(id,m)},SP_METRIC_KPI:function(){return SP_METRIC_KPI},spStage:function(e){return spStage(e)},spAgg:function(l){return spAgg(l)},spScopeEvents:function(sc){return spScopeEvents(sc||{})},SP_PORTRAIT_FIELDS:function(){return SP_PORTRAIT_FIELDS},SP_METRIC_FIELD:function(){return SP_METRIC_FIELD},SP_GAP_FIELDS:function(){return SP_GAP_FIELDS},spModeFlags:function(e){return spModeFlags(e)},spOtherModes:function(e){return spOtherModes(e)},spInstitutionChanges:spInstitutionChanges,spReferralState:spReferralState,spRefTable:spRefTable,spTimeline:spTimeline,spPatientKey:spPatientKey,spProfileFields:function(){return SP_PROFILE_FIELDS},spProfileRead:spProfileRead,spFieldSummary:spFieldSummary,spFirstTreat:spFirstTreat,spModeState:spModeState,spCostContext:spCostContext,_spRiskModels:function(){return _spRiskModels},spRiskLevelOfScore:spRiskLevelOfScore,spRiskBandsCheck:spRiskBandsCheck,_spScoreAlert:function(){return _spScoreAlert},_spScoreRules:function(){return _spScoreRules},spScoreRuleTotal:spScoreRuleTotal,_spUpdateFreq:function(){return _spUpdateFreq},spUpdateFreqText:spUpdateFreqText,_spLegacyRiskModels:function(){return _spLegacyRiskModels},SP_RISK_LEVELS:function(){return SP_RISK_LEVELS},_spDsCfg:function(){return _spDsCfg},spDsNormalize:spDsNormalize,
 _verifyRules:function(){return _spVerifyRules},verifyRun:spVerifyRun,verifyFieldLabel:spVerifyFieldLabel,
 verifyIsNumeric:spVerifyIsNumeric,verifyConditionText:spVerifyConditionText,
 verifyCheckRecord:function(r){return window.spVerifyCheckRecord(r)},

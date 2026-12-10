@@ -74,6 +74,150 @@
     return QCC.badge(r || '待验证', RESULT_CLS[r] || 'badge-neutral');
   }
 
+  /* ---------------- 优化建议（AI 反馈优化，第 11 条功能点） ----------------
+     不接模型，用确定性统计：把「验证通过」的修正按「字段 + 修正模式」聚合，
+     同一模式出现 2 次以上就给一条建议。同样输入每次结果一致，可复现、可解释。
+     字段名从事件摘要里取（「画像字段缺失：分级」/ 规则名），取不到就归到「其他」。
+     每条建议可以：采纳为知识条目（写入 kb）或忽略（记在本地，不再出现）。 */
+  var LS_ADV_IGNORE = 'jx.qcc.advice.ignored.v1';
+
+  function adviceIgnored() {
+    var raw = QCC.store.get(LS_ADV_IGNORE);
+    if (!raw) return {};
+    try { return JSON.parse(raw) || {}; } catch (e) { return {}; }
+  }
+  function ignoreAdvice(key) {
+    var m = adviceIgnored();
+    m[key] = 1;
+    QCC.store.set(LS_ADV_IGNORE, JSON.stringify(m));
+  }
+
+  /* 从事件里抽「问题对象」：优先取画像字段名（最准确），其次从摘要里抠字段名，
+     都取不到就截断摘要。目标是短、可聚合——同一个字段的多次修正要能归到一组。 */
+  function subjectOf(e) {
+    if (!e) return '其他';
+    if (e.sourceLane === 'missing' && e.sourceRule) {
+      var meta = window.SP_QC_API && window.SP_QC_API.fieldMeta ? window.SP_QC_API.fieldMeta(e.sourceRule) : null;
+      if (meta && meta.label) return meta.label;
+      if (e.sourceRule === '__modes') return '治疗方式';
+    }
+    var sum = String(e.summary || '');
+    /* 「画像字段缺失：分级（患者）」→ 分级 */
+    var m = /[：:]\s*([^（(，,]+)/.exec(sum);
+    if (m && m[1]) return m[1].trim().slice(0, 10);
+    /* 「病理分级「中分化」与病理报告原文「低分化」不一致」→ 取第一个「」里的内容所属的字段名 */
+    var q = /^([^「」]{2,10})「/.exec(sum);
+    if (q && q[1]) return q[1].trim();
+    return sum.slice(0, 10) || '其他';
+  }
+
+  /* 修正模式：把前后值归一成「补录 / 改值 / 作废」三类 */
+  function patternOf(c) {
+    var before = String(c.before || '').trim();
+    var after = String(c.after || '').trim();
+    if (!before && after) return '补录';
+    if (/作废|删除|撤销/.test(after)) return '作废';
+    if (/未记录|空|—/.test(before)) return '补录';
+    return '改值';
+  }
+
+  /* 生成建议：按「问题对象 + 修正模式」聚合，次数 ≥ 2 才出 */
+  function buildAdvice() {
+    var ignored = adviceIgnored();
+    var groups = {};
+    QCC.db.corrections.forEach(function (c) {
+      if (c.result !== '通过') return;                 /* 只统计已验证通过的修正 */
+      var e = QCC.findEvent(c.eventId);
+      var subject = subjectOf(e);
+      var pat = patternOf(c);
+      var key = subject + '|' + pat;
+      var g = groups[key] || (groups[key] = {
+        key: key, subject: subject, pattern: pat, count: 0,
+        examples: [], events: {}, depts: {}
+      });
+      g.count++;
+      g.events[c.eventId] = 1;
+      if (e && e.dept) g.depts[e.dept] = 1;
+      if (g.examples.length < 3 && c.reason) g.examples.push(c.reason);
+    });
+
+    var advice = [];
+    Object.keys(groups).forEach(function (key) {
+      var g = groups[key];
+      if (g.count < 2 || ignored[key]) return;
+      var depts = Object.keys(g.depts).join('、') || '—';
+      var text = g.subject + '「' + g.pattern + '」修正 ' + g.count + ' 次' +
+        '（涉及 ' + Object.keys(g.events).length + ' 条事件，责任科室 ' + depts + '）。';
+      if (g.pattern === '补录') {
+        text += '同类字段系统性缺失，建议在采集端设为必填或增加录入校验。';
+      } else if (g.pattern === '改值') {
+        text += '同类字段反复改值，建议核对上游数据源（如病理报告 / 登记报告卡）的取值口径，必要时在采集端加一致性校验。';
+      } else {
+        text += '同类记录反复作废，建议检查查重规则与录入流程。';
+      }
+      advice.push({
+        key: key, subject: g.subject, pattern: g.pattern,
+        count: g.count, events: Object.keys(g.events).length,
+        depts: depts, text: text, examples: g.examples,
+        tag: g.subject
+      });
+    });
+    advice.sort(function (a, b) { return b.count - a.count; });
+    return advice;
+  }
+
+  function renderAdvice() {
+    var list = buildAdvice();
+    var head = '<div class="qcc-hint" style="margin-bottom:12px">' +
+      '按「问题对象 + 修正模式」统计已验证通过的修正，出现 2 次以上即给出建议。' +
+      '建议基于历史修正数据聚合，不用随机数，同样数据每次结果一致。</div>';
+
+    if (!list.length) {
+      return QCC.panel('优化建议', head + QCC.empty('修正样本不足（同一类问题需出现 2 次以上），暂无可给出的建议'));
+    }
+
+    var cards = list.map(function (a) {
+      return '<div class="qcc-card qce-adv">' +
+        '<div class="qcc-card-title">' + E(a.subject) + ' · ' + E(a.pattern) + ' ' + a.count + ' 次</div>' +
+        '<div class="qcc-card-sum">' + E(a.text) + '</div>' +
+        (a.examples.length
+          ? '<div class="qcc-card-meta" style="flex-direction:column;align-items:flex-start;gap:4px">' +
+              a.examples.map(function (x) {
+                return '<span>· ' + E(clip(x, 60)) + '</span>';
+              }).join('') + '</div>'
+          : '') +
+        '<div class="qce-adv-ops">' +
+          '<button type="button" class="btn btn-primary btn-sm" data-qcc="kbcAdviceAdopt" data-arg="' +
+            E(a.key) + '">采纳为知识条目</button>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-qcc="kbcAdviceIgnore" data-arg="' +
+            E(a.key) + '">忽略</button>' +
+        '</div></div>';
+    }).join('');
+
+    return QCC.panel('优化建议（' + list.length + ' 条）', head + '<div class="qcc-card-list">' + cards + '</div>');
+  }
+
+  /* 采纳：把建议写进知识库，标签用问题对象，来源事件留空（一条建议覆盖多条事件） */
+  QCC.actions.kbcAdviceAdopt = function (key) {
+    var a = buildAdvice().filter(function (x) { return x.key === key; })[0];
+    if (!a) { QCC.toast('建议已失效，请刷新', 'error'); return; }
+    var k = QCC.createKb({
+      title: a.subject + '「' + a.pattern + '」问题的处理建议',
+      problem: '基于 ' + a.count + ' 条已验证修正的统计：' + a.text,
+      solution: a.examples.length ? ('典型修正原因：\n' + a.examples.map(function (x) { return '· ' + x; }).join('\n')) : '',
+      tags: [a.tag, '优化建议']
+    });
+    if (!k) { QCC.toast('知识条目创建失败', 'error'); return; }
+    ignoreAdvice(key);   /* 采纳后不再重复出现 */
+    QCC.toast('已采纳为知识条目：' + k.title);
+    QCC.rerender();
+  };
+  QCC.actions.kbcAdviceIgnore = function (key) {
+    ignoreAdvice(key);
+    QCC.toast('已忽略该建议');
+    QCC.rerender();
+  };
+
   /* ---------------- P06：修正日志查询 ---------------- */
   function logRows() {
     var f = logFilter;
@@ -142,12 +286,14 @@
     if (!rows.length) {
       table = QCC.empty('当前筛选条件下没有修正记录');
     } else {
-      table = '<div class="table-wrap"><table class="data-table" style="min-width:1160px">' +
+      table = '<div class="table-wrap"><table class="data-table qce-log-table" style="min-width:1180px">' +
         '<thead><tr>' +
         '<th style="width:36px"><input type="checkbox" id="kbcSelAll"' + (allChecked ? ' checked' : '') +
         ' onchange="QCC._kbcSelAll(this.checked)" aria-label="全选当前筛选结果"></th>' +
-        '<th>事件编号</th><th>修正前值</th><th>修正后值</th><th>原因说明</th>' +
-        '<th>验证结果</th><th>验证人</th><th>修正时间</th><th>操作</th>' +
+        '<th style="width:118px">事件编号</th><th style="width:180px">修正前值</th><th style="width:190px">修正后值</th>' +
+        '<th style="min-width:200px">原因说明</th>' +
+        '<th style="width:84px">验证结果</th><th style="width:76px">验证人</th><th style="width:132px">修正时间</th>' +
+        '<th style="width:186px">操作</th>' +
         '</tr></thead><tbody>' +
         rows.map(function (m) {
           var c = m.c;
@@ -159,17 +305,17 @@
               E(c.eventId) + '</span></td>' +
             /* 修正前 / 修正后分两列（方案 3.2 字段表），删除线与新值样式复用壳里
                QCC.diffValue 同一套 .qcc-diff-old / .qcc-diff-new / .qcc-diff-same */
-            '<td style="max-width:190px;white-space:normal">' +
+            '<td style="white-space:normal;word-break:break-word">' +
               (c.before === c.after
                 ? '<span class="qcc-diff-same">' + E(c.before) + '</span>'
                 : (c.before
                     ? '<del class="qcc-diff-old" style="text-decoration:line-through">' + E(c.before) + '</del>'
                     : '<span class="qcc-muted">—</span>')) + '</td>' +
-            '<td style="max-width:250px;white-space:normal">' +
+            '<td style="white-space:normal;word-break:break-word">' +
               (c.before === c.after
                 ? '<span class="qcc-diff-same">' + E(c.after) + '</span>'
                 : '<ins class="qcc-diff-new" style="text-decoration:none">' + E(c.after) + '</ins>') + '</td>' +
-            '<td style="max-width:280px;white-space:normal"><span title="' + E(reason) + '">' +
+            '<td style="white-space:normal;word-break:break-word"><span title="' + E(reason) + '">' +
               E(clip(reason, 26)) + '</span></td>' +
             '<td>' + resultBadge(c.result) + '</td>' +
             '<td>' + E(c.verifier || '—') + '</td>' +
@@ -187,9 +333,8 @@
 
     return QCC.page({
       id: 'qcc-logs',
-      title: '修正日志与知识库',
-      sub: '记录每一次数据修正的「修正前 → 修正后」与验证结果；可勾选记录导出样本，或把处理经验沉淀为知识条目。',
-      tabs: tabsHtml(),
+      title: '修正日志',
+      sub: '每一次数据修正的「修正前 → 修正后」、原因说明与验证结论；可勾选导出样本，或把处理经验沉淀为知识条目。',
       body: filterBar + QCC.panel('修正记录（' + rows.length + ' 条）', table)
     });
   }
@@ -266,12 +411,11 @@
     }
 
     return QCC.page({
-      id: 'qcc-logs',
-      title: '修正日志与知识库',
-      sub: '按关键词或标签检索处理口径；卡片点击进入只读详情，来源事件可回跳偏差事件。',
-      tabs: tabsHtml(),
+      id: 'qcc-kb',
+      title: '知识库',
+      sub: '上半部分是系统根据历史修正给出的优化建议，下半部分是已沉淀的处理口径；卡片点击进入只读详情。',
       actions: '<button type="button" class="btn btn-primary btn-sm" data-qcc="kbcSediment" data-arg="new">新建知识条目</button>',
-      body: search + tagbar + list
+      body: renderAdvice() + '<div style="height:16px"></div>' + search + tagbar + list
     });
   }
 
@@ -406,7 +550,7 @@
 
   /* ---------------- 交互动作 ---------------- */
   QCC.actions.kbcSwitch = function (key) {
-    if (key !== 'logs' && key !== 'kb') return;
+    if (key !== 'logs' && key !== 'kb' && key !== 'advice') return;
     state.tab = key;
     QCC.rerender();
   };
@@ -417,7 +561,7 @@
 
   QCC.actions.kbcBack = function () {
     state.tab = 'kb';
-    go('qcc-logs');
+    go('qcc-kb');
   };
 
   QCC.actions.kbcTag = function (tag) {
@@ -534,13 +678,27 @@
   }, false);
 
   /* ---------------- 路由注册 ---------------- */
-  QCC.register('qcc-logs', function () {
-    return state.tab === 'kb' ? renderKbList() : renderLogs();
-  });
+  /* 两个菜单项各一个路由：修正日志 / 知识库（优化建议作为知识库页首区块） */
+  QCC.register('qcc-logs', renderLogs);
+  QCC.register('qcc-kb', renderKbList);
 
   QCC.registerPrefix('qcc-kb|', function (id) {
     return renderKbDetail(id.slice('qcc-kb|'.length));
   });
+
+  /* ---------------- 样式 ---------------- */
+  var CSS = [
+    '.qce-adv-ops{display:flex;gap:8px;margin-top:10px}',
+    /* 修正日志表格：列宽固定，长文本换行而不是挤成一字一行 */
+    '.qce-log-table{table-layout:fixed}',
+    '.qce-log-table td{vertical-align:top;line-height:1.6}',
+    '.qce-log-table td .qcc-diff-old,.qce-log-table td .qcc-diff-new{display:inline;white-space:normal}',
+    '.qce-adv .qcc-card-sum{white-space:normal;line-height:1.75}'
+  ].join('');
+  var style = document.createElement('style');
+  style.setAttribute('data-qcc', 'knowledge');
+  style.textContent = CSS;
+  document.head.appendChild(style);
 
   if (typeof console !== 'undefined') console.log('[qc-center] knowledge module loaded');
 })();

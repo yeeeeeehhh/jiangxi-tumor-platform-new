@@ -439,8 +439,11 @@
         return w ? '<col style="width:' + esc(w) + '">' : '<col>';
       }).join('') + '</colgroup>';
     }
-    /* fit 模式加 min-width：窄容器下横向滚动，而不是把列宽压到内容重叠 */
-    var style = (fit && fit.minWidth) ? ' style="min-width:' + fit.minWidth + 'px"' : '';
+    /* fit 模式加 min-width：窄容器下横向滚动，而不是把列宽压到内容重叠。
+       opt.minWidth：手工列宽（opt.widths 用 px）时的自然宽度合计，同样用于
+       窄容器兜底横向滚动 —— 否则 table 的 width:100% 会把 px 列压成省略号。 */
+    var minW = opt.minWidth || (fit && fit.minWidth) || 0;
+    var style = minW ? ' style="min-width:' + minW + 'px"' : '';
     return '<div class="qc-tw"><table class="qc-tbl' + (opt.compact ? ' compact' : '') +
       (colgroup ? ' fixed' : '') + '"' + style + '>' + colgroup + '<thead><tr>' +
       th + '</tr></thead><tbody>' + body + '</tbody></table></div>';

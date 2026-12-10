@@ -6,13 +6,13 @@
  *      分期依据, 淋巴结转移数, 远处转移部位, 诊断日期, 评估日期, 评估人,
  *      质控状态, 责任人}
  *      → N1 logicCheck / N2 scoreOf / N3 findRecords / N4 pendingRows
- *        N5 comboCheck / N6 markReaudit + 写操作自动降级
+ *        N5 comboCheck / N6 写操作自动降级 + 错误自动纠正 + 通知留痕
  *   2) 分期佐证材料索引 {佐证ID, 分期ID, 类型(影像|病理), 报告号, 报告类型,
  *      上传时间, 内容摘要, 摘要来源}
  *      → Z1/Z2 bindEvidence / Z3 updateSummary / Z4 evidenceTimeCheck
  *        Z5 missingEvidence / Z6 evidencesOf / Z7 removeEvidence / Z8 evidenceRows
  *   3) TNM分期模板配置 {模板ID, 名称, 癌种, 版本, AJCC版本, T/N/M规则,
- *      佐证时间窗, 状态} + 模板执行日志
+ *      T/N/M规则, 状态} + 模板执行日志
  *      → M1 saveTemplate / M2-4 tRules|nRules|mRules / M5 toggleTemplate
  *        M6 tplLogs·tplLogReport / M7 templateById / M8 templateRows
  *
@@ -44,7 +44,7 @@
   }
 
   /* ==================== localStorage ==================== */
-  var SCHEMA = 1;
+  var SCHEMA = 4;   /* 4：模板新增分期体系/生效年度/适用指标（服务 NQ-01/NQ-03）；3：病案号 mrn */
   var K = {
     meta: 'jx.tq.meta.v1', records: 'jx.tq.records.v1', evidences: 'jx.tq.evidences.v1',
     templates: 'jx.tq.templates.v1', logs: 'jx.tq.logs.v1', tpllogs: 'jx.tq.tpllogs.v1'
@@ -73,7 +73,7 @@
   /* ==================== 种子：TNM分期主记录（14 条，覆盖三类状态与各类埋点） ==================== */
   function mkRecord(r) {
     return {
-      id: r.id, patientId: r.patientId, visitId: r.visitId, cancerType: r.cancerType,
+      id: r.id, patientId: r.patientId, visitId: r.visitId, mrn: r.mrn || '', cancerType: r.cancerType,
       tnmCode: r.tnmCode, ajccVersion: r.ajccVersion || '第8版', basisType: r.basisType || '临床',
       lymphNodes: r.lymphNodes == null ? '' : r.lymphNodes, metastasis: r.metastasis || '',
       diagDate: r.diagDate, assessedAt: r.assessedAt, assessor: r.assessor,
@@ -82,21 +82,21 @@
   }
   var seedRecords = [
     /* 标准记录：逻辑/编码/依据全通过（复校可通过） */
-    { id: 'TNM-20260928-01', patientId: 'P-31001', visitId: 'V-31001-01', cancerType: '肺', tnmCode: 'cT1bN0M0', basisType: '病理', lymphNodes: 0, diagDate: '2026-09-28', assessedAt: '2026-10-12', assessor: '影像科·刘医师' },
+    { id: 'TNM-20260928-01', mrn: 'MRN9949040', patientId: 'P-31001', visitId: 'V-31001-01', cancerType: '肺', tnmCode: 'cT1bN0M0', basisType: '病理', lymphNodes: 0, diagDate: '2026-09-28', assessedAt: '2026-10-12', assessor: '影像科·刘医师' },
     /* L1 错误：N1 阳性但未填淋巴结转移数（用户点名示例）→ 已标记需重新审核 */
-    { id: 'TNM-20261015-01', patientId: 'P-31002', visitId: 'V-31002-01', cancerType: '乳腺', tnmCode: 'pT2N1M0', basisType: '影像+病理', lymphNodes: '', diagDate: '2026-10-02', assessedAt: '2026-10-15', assessor: '病理科·黄医师', status: '需重新审核', responsible: '李主任' },
+    { id: 'TNM-20261015-01', mrn: 'MRN6987172', patientId: 'P-31002', visitId: 'V-31002-01', cancerType: '乳腺', tnmCode: 'pT2N1M0', basisType: '影像+病理', lymphNodes: '', diagDate: '2026-10-02', assessedAt: '2026-10-15', assessor: '病理科·黄医师', status: '需重新审核', responsible: '李主任' },
     /* L2 错误（M1 无转移部位）+ L5 提示（临床依据无影像佐证）+ Z5 缺失预警 */
-    { id: 'TNM-20261018-01', patientId: 'P-31003', visitId: 'V-31003-01', cancerType: '结直肠', tnmCode: 'cT3N2aM1', basisType: '临床', lymphNodes: 3, diagDate: '2026-10-05', assessedAt: '2026-10-18', assessor: '肿瘤内科·周医师' },
+    { id: 'TNM-20261018-01', mrn: 'MRN2835072', patientId: 'P-31003', visitId: 'V-31003-01', cancerType: '结直肠', tnmCode: 'cT3N2aM1', basisType: '临床', lymphNodes: 3, diagDate: '2026-10-05', assessedAt: '2026-10-18', assessor: '肿瘤内科·周医师' },
     /* N5 无效编码：T7 不可能存在 */
-    { id: 'TNM-20260902-01', patientId: 'P-31004', visitId: 'V-31004-01', cancerType: '胃', tnmCode: 'cT7N1M0', basisType: '病理', lymphNodes: 2, diagDate: '2026-08-20', assessedAt: '2026-09-02', assessor: '病理科·陈医师' },
+    { id: 'TNM-20260902-01', mrn: 'MRN7618256', patientId: 'P-31004', visitId: 'V-31004-01', cancerType: '胃', tnmCode: 'cT7N1M0', basisType: '病理', lymphNodes: 2, diagDate: '2026-08-20', assessedAt: '2026-09-02', assessor: '病理科·陈医师' },
     /* Z4 时间倒置（病理上传早于诊断 40 天，超窗）+ AJCC 版本不一致（第7版 vs 模板第8版） */
-    { id: 'TNM-20260915-01', patientId: 'P-31005', visitId: 'V-31005-01', cancerType: '肝', tnmCode: 'pT2aN0M0', ajccVersion: '第7版', basisType: '病理', lymphNodes: 0, diagDate: '2026-09-10', assessedAt: '2026-09-15', assessor: '病理科·吴医师' },
+    { id: 'TNM-20260915-01', mrn: 'MRN4773184', patientId: 'P-31005', visitId: 'V-31005-01', cancerType: '肝', tnmCode: 'pT2aN0M0', ajccVersion: '第7版', basisType: '病理', lymphNodes: 0, diagDate: '2026-09-10', assessedAt: '2026-09-15', assessor: '病理科·吴医师' },
     /* 标准记录（已校验通过） */
-    { id: 'TNM-20261020-01', patientId: 'P-31006', visitId: 'V-31006-01', cancerType: '宫颈', tnmCode: 'cT2bN1M0', basisType: '病理', lymphNodes: 2, diagDate: '2026-10-08', assessedAt: '2026-10-20', assessor: '影像科·郑医师', status: '校验通过' },
+    { id: 'TNM-20261020-01', mrn: 'MRN1243018', patientId: 'P-31006', visitId: 'V-31006-01', cancerType: '宫颈', tnmCode: 'cT2bN1M0', basisType: '病理', lymphNodes: 2, diagDate: '2026-10-08', assessedAt: '2026-10-20', assessor: '影像科·郑医师', status: '校验通过' },
     /* L6 警告：评估日期早于诊断日期 */
     { id: 'TNM-20261006-01', patientId: 'P-31007', visitId: 'V-31007-01', cancerType: '肺', tnmCode: 'cT4N2M0', basisType: '影像+病理', lymphNodes: 4, diagDate: '2026-10-18', assessedAt: '2026-10-06', assessor: '影像科·刘医师' },
     /* 标准记录（已校验通过）+ 佐证重复绑定（EV-0013 与 EV-0011 同报告号，Z7 删除演示） */
-    { id: 'TNM-20261025-01', patientId: 'P-31008', visitId: 'V-31008-01', cancerType: '乳腺', tnmCode: 'pT1cN0M1', basisType: '影像+病理', lymphNodes: 0, metastasis: '骨转移（L2 椎体）', diagDate: '2026-10-13', assessedAt: '2026-10-25', assessor: '病理科·孙医师', status: '校验通过' },
+    { id: 'TNM-20261025-01', mrn: 'MRN8626382', patientId: 'P-31008', visitId: 'V-31008-01', cancerType: '乳腺', tnmCode: 'pT1cN0M1', basisType: '影像+病理', lymphNodes: 0, metastasis: '骨转移（L2 椎体）', diagDate: '2026-10-13', assessedAt: '2026-10-25', assessor: '病理科·孙医师', status: '校验通过' },
     /* L4 警告（病理依据无病理佐证）+ AJCC 版本不一致（第7版）+ Z5 缺失预警 */
     { id: 'TNM-20261030-01', patientId: 'P-31009', visitId: 'V-31009-01', cancerType: '结直肠', tnmCode: 'cT2N3M0', ajccVersion: '第7版', basisType: '病理', lymphNodes: 6, diagDate: '2026-10-17', assessedAt: '2026-10-30', assessor: '肿瘤内科·刘医师' },
     /* L1 错误：N1 阳性但淋巴结转移数记录为 0 → 已标记需重新审核 */
@@ -106,7 +106,7 @@
     /* N5 缺分项：组合码缺 M 分项（cT2N0）+ L5 提示 + Z5 */
     { id: 'TNM-20261105-01', patientId: 'P-31012', visitId: 'V-31012-01', cancerType: '宫颈', tnmCode: 'cT2N0', basisType: '临床', diagDate: '2026-10-25', assessedAt: '2026-11-05', assessor: '妇科·周医师' },
     /* 同一患者第二条分期（N3 按患者ID查询返回多条）→ 已标记需重新审核 */
-    { id: 'TNM-20261022-01', patientId: 'P-31001', visitId: 'V-31001-02', cancerType: '肺', tnmCode: 'pT3N0M0', basisType: '病理', lymphNodes: 0, diagDate: '2026-10-10', assessedAt: '2026-10-22', assessor: '病理科·刘医师', status: '需重新审核', responsible: '李主任' },
+    { id: 'TNM-20261022-01', mrn: 'MRN4403696', patientId: 'P-31001', visitId: 'V-31001-02', cancerType: '肺', tnmCode: 'pT3N0M0', basisType: '病理', lymphNodes: 0, diagDate: '2026-10-10', assessedAt: '2026-10-22', assessor: '病理科·刘医师', status: '需重新审核', responsible: '李主任' },
     /* Z4 超窗（影像上传早于诊断 240 天）+ AJCC 版本不一致（第7版） */
     { id: 'TNM-20261028-01', patientId: 'P-31002', visitId: 'V-31002-02', cancerType: '乳腺', tnmCode: 'cT2N0M0', ajccVersion: '第7版', basisType: '临床', lymphNodes: 0, diagDate: '2026-10-28', assessedAt: '2026-11-02', assessor: '肿瘤内科·黄医师' }
   ];
@@ -115,8 +115,27 @@
   function mkEvidence(r) {
     return {
       id: r.id, tnmId: r.tnmId, type: r.type, reportNo: r.reportNo, reportType: r.reportType,
-      uploadAt: r.uploadAt, summary: r.summary || '', summarySource: r.summarySource || (r.summary ? '人工补录' : '系统同步')
+      uploadAt: r.uploadAt, summary: r.summary || '', summarySource: r.summarySource || (r.summary ? '人工补录' : '系统同步'),
+      file: r.file || ''
     };
+  }
+  /* 演示用「报告原件」（真实系统应存 PACS/LIS 的 PDF/图片地址，这里生成内嵌示例页） */
+  function demoOriginal(e) {
+    var title = e.type === '影像' ? '影像检查报告' : '病理检查报告';
+    var body = String(e.summary || '（未同步摘要）');
+    var lines = [], i;
+    for (i = 0; i < body.length && lines.length < 4; i += 30) lines.push(body.slice(i, i + 30));
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="760" height="520"><rect width="100%" height="100%" fill="#ffffff"/>' +
+      '<rect x="20" y="20" width="720" height="480" fill="none" stroke="#d7dee8" stroke-width="1"/>' +
+      '<text x="44" y="70" font-size="21" font-family="Microsoft YaHei,sans-serif" fill="#1f2937">' + esc(title) + '（原件示例）</text>' +
+      '<text x="44" y="104" font-size="14" font-family="Microsoft YaHei,sans-serif" fill="#475569">报告号：' + esc(e.reportNo) + '　　报告类型：' + esc(e.reportType || '—') + '</text>' +
+      '<text x="44" y="130" font-size="14" font-family="Microsoft YaHei,sans-serif" fill="#475569">报告日期：' + esc(e.uploadAt) + '　　佐证ID：' + esc(e.id) + '</text>' +
+      '<line x1="44" y1="150" x2="716" y2="150" stroke="#eef2f7" stroke-width="1"/>' +
+      lines.map(function (l, k) {
+        return '<text x="44" y="' + (192 + k * 30) + '" font-size="14" font-family="Microsoft YaHei,sans-serif" fill="#334155">' + esc(l) + '</text>';
+      }).join('') +
+      '<text x="44" y="474" font-size="12" font-family="Microsoft YaHei,sans-serif" fill="#94a3b8">演示数据生成的示例原件，接入 PACS/LIS 后此处显示真实报告扫描件</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
   }
   var seedEvidences = [
     { id: 'EV-0001', tnmId: 'TNM-20260928-01', type: '影像', reportNo: 'YX-20260925-0001', reportType: 'CT', uploadAt: '2026-09-25', summary: '胸部CT平扫+增强：左肺上叶 1.2cm 毛玻璃结节，未见淋巴结肿大及远处转移' },
@@ -148,10 +167,10 @@
     return {
       id: r.id, name: r.name, cancerType: r.cancerType, version: r.version || 1,
       ajccVersion: r.ajccVersion || '第8版', state: r.state || '停用',
+      system: r.system || 'TNM', years: r.years || '2026', indicators: r.indicators || ['NQ-01', 'NQ-03'],
       tRules: clone(r.tRules), nRules: clone(r.nRules), mRules: clone(r.mRules),
-      evidenceWindowDays: r.evidenceWindowDays || DEFAULT_WINDOW,
       editor: r.editor || '系统预置', createdAt: r.createdAt || '2026-06-01', updatedAt: r.updatedAt || '2026-06-01',
-      fromId: r.fromId || '', desc: r.desc || ''
+      desc: r.desc || ''
     };
   }
   var seedTemplates = [
@@ -241,7 +260,7 @@
         { code: 'M0', desc: '无远处转移' }, { code: 'M1', desc: '有远处转移' }
       ] },
     /* 旧版停用模板：M5 新旧版本切换演示（启用 v2 时自动停用 v1） */
-    { id: 'TQT-07', name: '肺癌TNM分期分册（旧版）', cancerType: '肺', version: 1, state: '停用', ajccVersion: '第7版', editor: '系统预置', updatedAt: '2026-09-01', desc: '第7版肺癌分期口径，已被 TQT-01 v2 取代，保留用于历史追溯。', fromId: '',
+    { id: 'TQT-07', name: '肺癌TNM分期分册（旧版）', cancerType: '肺', version: 1, state: '停用', ajccVersion: '第7版', editor: '系统预置', updatedAt: '2026-09-01', desc: '第7版肺癌分期口径，已被 TQT-01 v2 取代，保留用于历史追溯。',
       tRules: [
         { code: 'T1', desc: '肿瘤 ≤3cm（第7版口径）' }, { code: 'T2', desc: '肿瘤 >3cm 且 ≤7cm' },
         { code: 'T3', desc: '肿瘤 >7cm 或直接侵犯' }, { code: 'T4', desc: '侵犯纵隔结构' }
@@ -253,7 +272,7 @@
       mRules: [
         { code: 'M0', desc: '无远处转移' }, { code: 'M1', desc: '有远处转移' }
       ] },
-    { id: 'TQT-08', name: '乳腺癌TNM分期分册（旧版）', cancerType: '乳腺', version: 1, state: '停用', ajccVersion: '第7版', editor: '系统预置', updatedAt: '2026-08-20', desc: '第7版乳腺癌分期口径，已被 TQT-02 v2 取代。', fromId: '',
+    { id: 'TQT-08', name: '乳腺癌TNM分期分册（旧版）', cancerType: '乳腺', version: 1, state: '停用', ajccVersion: '第7版', editor: '系统预置', updatedAt: '2026-08-20', desc: '第7版乳腺癌分期口径，已被 TQT-02 v2 取代。',
       tRules: [
         { code: 'T1', desc: '肿瘤 ≤2cm（第7版口径）' }, { code: 'T2', desc: '肿瘤 >2cm 且 ≤5cm' },
         { code: 'T3', desc: '肿瘤 >5cm' }, { code: 'T4', desc: '侵及胸壁或皮肤' }
@@ -293,6 +312,8 @@
   function seedAll() {
     var records = seedRecords.map(mkRecord);
     var evidences = seedEvidences.map(mkEvidence);
+    /* 前 4 条带示例原件：演示「有原件就能直接看原件」 */
+    evidences.slice(0, 4).forEach(function (e) { e.file = demoOriginal(e); });
     var templates = seedTemplates.map(mkTemplate);
     var logs = [];
     records.forEach(function (r) {
@@ -313,6 +334,7 @@
     if (!MEM.records || !MEM.evidences || !MEM.templates || !MEM.logs || !MEM.tpllogs) { resetAll(); seedAll(); }
   }
   boot();
+  syncStatus();
   function recordsArr() { return MEM.records || (MEM.records = lsGet(K.records, [])); }
   function evidencesArr() { return MEM.evidences || (MEM.evidences = lsGet(K.evidences, [])); }
   function templatesArr() { return MEM.templates || (MEM.templates = lsGet(K.templates, [])); }
@@ -342,15 +364,25 @@
 
   /* ==================== 读取器 ==================== */
   function recordById(id) { return recordsArr().filter(function (x) { return x.id === id; })[0] || null; }
-  /* N3：按患者ID / 就诊事件ID / 分期ID 快速检索 */
+  /* 按病案号反查（供六大绩效明细等外部模块关联分期记录） */
+  function findByMrn(mrn) {
+    var m = String(mrn == null ? '' : mrn).trim().toUpperCase();
+    if (!m) return null;
+    return recordsArr().filter(function (x) { return String(x.mrn || '').toUpperCase() === m; })[0] || null;
+  }
+  /* N3：按患者ID / 就诊事件ID / 分期ID / 佐证报告号 快速检索
+     （2026-12-08 收敛佐证页签后，报告号检索能力并入工作台关键字，避免能力回退） */
   function findRecords(kw) {
     var k = String(kw == null ? '' : kw).trim().toUpperCase();
     var list = recordsArr();
     if (!k) return list;
     return list.filter(function (r) {
-      return String(r.patientId).toUpperCase().indexOf(k) >= 0
+      if (String(r.patientId).toUpperCase().indexOf(k) >= 0
         || String(r.visitId).toUpperCase().indexOf(k) >= 0
-        || String(r.id).toUpperCase().indexOf(k) >= 0;
+        || String(r.id).toUpperCase().indexOf(k) >= 0) return true;
+      return evidencesOf(r.id).some(function (e) {
+        return String(e.reportNo || '').toUpperCase().indexOf(k) >= 0;
+      });
     });
   }
   function evidencesOf(tnmId) { return evidencesArr().filter(function (e) { return e.tnmId === tnmId; }); }
@@ -380,7 +412,11 @@
   }
 
   /* ==================== N1 逻辑一致性（L1-L6） ==================== */
-  function logicCheck(rec) {
+  /* 逻辑一致性校验。
+     evsOverride：可选，外部传入的佐证数组（如「分期佐证材料索引」映射来的记录）。
+     传入时不再读全局佐证库 —— 居民指标结果详情页复用同一套规则，
+     但它的佐证是病例自己的材料索引，不在 TNM 模块的存储里。 */
+  function logicCheck(rec, evsOverride) {
     var out = [];
     if (!rec) return out;
     var p = parseTnm(rec.tnmCode);
@@ -399,7 +435,7 @@
       out.push({ code: 'L3', level: '警告', detail: 'M分期为 M0 但已填写远处转移部位「' + rec.metastasis + '」，需核实 M 分期' });
     }
     /* L4：病理依据但无病理佐证（警告） */
-    var evs = evidencesOf(rec.id);
+    var evs = evsOverride || evidencesOf(rec.id);
     var hasPath = evs.some(function (e) { return e.type === '病理'; });
     var hasImg = evs.some(function (e) { return e.type === '影像'; });
     if ((rec.basisType === '病理' || rec.basisType === '影像+病理') && !hasPath) {
@@ -461,8 +497,7 @@
   function evidenceTimeCheck(ev, rec) {
     if (!ev || !rec) return { level: '提示', detail: '参数缺失，无法核验' };
     if (!ev.uploadAt || !rec.diagDate) return { level: '提示', detail: '上传时间或诊断日期缺失，无法核验时间窗' };
-    var tpl = templateEnabledOf(rec.cancerType);
-    var win = tpl ? (Number(tpl.evidenceWindowDays) || DEFAULT_WINDOW) : DEFAULT_WINDOW;
+    var win = DEFAULT_WINDOW;
     var d = dayDiff(rec.diagDate, ev.uploadAt);
     if (d == null) return { level: '提示', detail: '日期格式异常，无法核验时间窗' };
     if (d < 0 && Math.abs(d) > win) {
@@ -505,7 +540,7 @@
     if (p.ok && p.mNo >= 1) f.push(['metastasis', '远处转移部位']);
     return f;
   }
-  function scoreOf(rec) {
+  function scoreOf(rec, evsOverride) {
     if (!rec) return { total: 0, grade: '—', items: [], penalty: { points: 0, details: [] } };
     var items = [];
     /* 1) 完整性 40：必填字段按依据联动 */
@@ -529,7 +564,7 @@
       fail: codeFail, note: structOk ? (wl ? wl.detail : '') : '结构校验未通过'
     });
     /* 3) 依据合理性 30：佐证类型齐 20 + 时间窗 10 */
-    var evs = evidencesOf(rec.id);
+    var evs = evsOverride || evidencesOf(rec.id);
     var req = requiredEvidenceTypes(rec.basisType);
     var typeGot = req.filter(function (t) { return evs.some(function (e) { return e.type === t; }); });
     var evFail = [];
@@ -547,7 +582,7 @@
       fail: evFail, note: '佐证 ' + typeGot.length + '/' + req.length + ' 类齐备' + (evs.length ? '，时间窗内 ' + timeOk + '/' + evs.length : '，暂无佐证')
     });
     /* 4) 逻辑扣分：错误 ×10、警告 ×3（提示不计），总分下限 0 */
-    var lg = logicCheck(rec);
+    var lg = logicCheck(rec, evsOverride);
     var penalty = { points: 0, details: [] };
     lg.forEach(function (x) {
       if (x.level === '错误') { penalty.points += 10; penalty.details.push('[错误] ' + x.detail); }
@@ -561,100 +596,32 @@
 
   /* ==================== 状态流转 ==================== */
   /* N6 自动化：任何写操作使已通过的记录降级为「需重新审核」 */
-  function downgradeIfPassed(tnmId) {
-    var list = recordsArr();
-    var rec = list.filter(function (x) { return x.id === tnmId; })[0];
-    if (rec && rec.status === '校验通过') {
-      rec.status = '需重新审核';
-      setRecords(list);
-      return true;
-    }
-    return false;
+  /* 责任人取记录责任人，缺省回退评估人/质控员（用于自动通知留痕） */
+  function ownerOf(rec) {
+    if (rec && rec.responsible && String(rec.responsible).trim()) return String(rec.responsible).trim();
+    if (rec && rec.assessor && String(rec.assessor).trim()) return String(rec.assessor).trim();
+    return '病案质控员';
   }
-  /* 单条复校：N1+N5 全量校验 → 无错误级问题则「校验通过」，否则「需重新审核」 */
-  function validateRecord(id) {
-    var list = recordsArr();
-    var rec = list.filter(function (x) { return x.id === id; })[0];
-    if (!rec) return { ok: false, msg: 'TNM分期记录不存在', issues: [] };
-    var issues = logicCheck(rec).concat(comboCheck(rec).items.map(function (it) {
-      return { code: 'C-' + it.rule, level: it.level, detail: it.detail };
-    }));
-    var errs = issues.filter(function (x) { return x.level === '错误'; });
-    var tpl = templateEnabledOf(rec.cancerType);
-    tplLog(tpl ? tpl.id : '', '校验', errs.length === 0, (tpl ? tpl.name + '：' : '') + '校验 ' + rec.id + ' ' + (errs.length ? '发现 ' + errs.length + ' 项错误' : '无错误级问题'));
-    rec = list.filter(function (x) { return x.id === id; })[0];
-    if (errs.length === 0) rec.status = '校验通过';
-    else if (rec.status !== '需重新审核') rec.status = '需重新审核';
-    setRecords(list);
-    opLog('复校', id, errs.length === 0 ? '校验通过（无错误级问题，警告 ' + issues.filter(function (x) { return x.level === '警告'; }).length + ' 项）' : '发现 ' + errs.length + ' 项错误，标记需重新审核');
-    return { ok: errs.length === 0, status: rec.status, issues: issues };
-  }
-  /* 批量逻辑一致性校验（N1 工具栏：仅清点展示，不改状态） */
-  function batchLogicCheck() {
-    var rows = [];
-    var errCount = 0, warnCount = 0;
-    recordsArr().forEach(function (r) {
-      var is = logicCheck(r);
-      if (is.length) {
-        rows.push({ record: r, issues: is });
-        errCount += is.filter(function (x) { return x.level === '错误'; }).length;
-        warnCount += is.filter(function (x) { return x.level === '警告'; }).length;
+  /* 系统自动质控：无错误级 → 校验通过；有错误级 → 需重新审核并通知责任人；
+     随数据自动执行：启动对账 + 每次写操作后各跑一次。 */
+  function recordIssuesOf(rec) { return logicCheck(rec).concat(comboCheck(rec).items); }
+  function syncStatus() {
+    var list = recordsArr(), changed = 0;
+    list.forEach(function (rec) {
+      var issues = recordIssuesOf(rec);
+      var errs = issues.filter(function (x) { return x.level === '错误'; }).length;
+      if (errs > 0) {
+        if (rec.status === '校验通过') {
+          rec.status = '需重新审核'; changed++;
+          opLog('自动标记需重新审核', rec.id, '校验发现 ' + errs + ' 项错误级问题，系统自动置为需重新审核；已通知责任人 ' + ownerOf(rec));
+        }
+      } else if (rec.status !== '校验通过') {
+        rec.status = '校验通过'; changed++;
+        opLog('自动校验通过', rec.id, '校验未发现错误级问题，系统自动置为校验通过');
       }
     });
-    opLog('执行一致性校验', '', '涉及 ' + rows.length + ' 条分期记录：错误 ' + errCount + ' 项 / 警告 ' + warnCount + ' 项');
-    return { rows: rows, errCount: errCount, warnCount: warnCount, total: recordsArr().length };
-  }
-  /* 批量组合码校验（N5 工具栏：按启用模板归集执行日志） */
-  function batchComboCheck() {
-    var rows = [];
-    var invalid = 0, nonstd = 0;
-    var byTpl = {};
-    recordsArr().forEach(function (r) {
-      var cb = comboCheck(r);
-      var hasErr = cb.items.some(function (x) { return x.level === '错误'; });
-      var hasWarn = cb.items.some(function (x) { return x.level === '警告'; });
-      if (hasErr || hasWarn) {
-        rows.push({ record: r, items: cb.items.filter(function (x) { return x.level === '错误' || x.level === '警告'; }) });
-        if (hasErr) invalid++;
-        else nonstd++;
-      }
-      var tpl = templateEnabledOf(r.cancerType);
-      var key = tpl ? tpl.id : '_none';
-      if (!byTpl[key]) byTpl[key] = { tpl: tpl, count: 0, bad: 0 };
-      byTpl[key].count++;
-      if (hasErr) byTpl[key].bad++;
-    });
-    Object.keys(byTpl).forEach(function (key) {
-      var g = byTpl[key];
-      tplLog(key === '_none' ? '' : key, '校验', g.bad === 0,
-        (g.tpl ? g.tpl.name + '：' : '无启用模板：') + '组合码校验 ' + g.count + ' 条' + (g.bad ? '，无效 ' + g.bad + ' 条' : '，无无效编码'));
-    });
-    opLog('执行组合码校验', '', '共 ' + recordsArr().length + ' 条：无效 ' + invalid + ' 条 / 不规范或版本告警 ' + nonstd + ' 条');
-    return { rows: rows, invalid: invalid, nonstd: nonstd, total: recordsArr().length };
-  }
-  /* 批量评分（N2 工具栏：按启用模板归集执行日志） */
-  function scoreBatch() {
-    var rows = [];
-    var sum = 0;
-    var byTpl = {};
-    recordsArr().forEach(function (r) {
-      var s = scoreOf(r);
-      sum += s.total;
-      rows.push({ record: r, score: s });
-      var tpl = templateEnabledOf(r.cancerType);
-      var key = tpl ? tpl.id : '_none';
-      if (!byTpl[key]) byTpl[key] = { tpl: tpl, sum: 0, count: 0, bad: 0 };
-      byTpl[key].sum += s.total; byTpl[key].count++;
-      if (s.total < 60) byTpl[key].bad++;
-    });
-    var avg = rows.length ? Math.round(sum / rows.length * 10) / 10 : 0;
-    Object.keys(byTpl).forEach(function (key) {
-      var g = byTpl[key];
-      tplLog(key === '_none' ? '' : key, '评分', g.bad === 0,
-        (g.tpl ? g.tpl.name + '：' : '无启用模板：') + '评分 ' + g.count + ' 条，平均 ' + (Math.round(g.sum / g.count * 10) / 10) + ' 分' + (g.bad ? '，差级 ' + g.bad + ' 条' : ''));
-    });
-    opLog('执行批量评分', '', '共 ' + rows.length + ' 条，平均 ' + avg + ' 分');
-    return { rows: rows, avg: avg };
+    if (changed) setRecords(list);
+    return changed;
   }
 
   /* ==================== 字段修正（详情页「修正分期记录」） ==================== */
@@ -680,24 +647,14 @@
       if (String(rec[f] == null ? '' : rec[f]) !== String(nv)) { changed.push(FIELD_CN[f] || f); rec[f] = nv; }
     }
     if (!changed.length) return { ok: false, msg: '未检测到字段变更' };
-    var downgraded = downgradeIfPassed(id);
+    var prevSt = rec.status;
     setRecords(list);
-    opLog('修正分期记录', id, '变更字段：' + changed.join('、') + (downgraded ? '；记录降级为需重新审核' : ''));
-    return { ok: true, msg: '已保存修正（' + changed.join('、') + '）' + (downgraded ? '，已自动降级为「需重新审核」' : ''), changed: changed };
+    syncStatus();
+    var nowSt = recordById(id).status;
+    opLog('上游回写分期记录', id, '变更字段：' + changed.join('、') + (nowSt !== prevSt ? '；状态自动更新为「' + nowSt + '」' : ''));
+    return { ok: true, msg: '已保存（' + changed.join('、') + '）' + (nowSt !== prevSt ? '，状态自动更新为「' + nowSt + '」' : ''), changed: changed };
   }
 
-  /* ==================== N6 标记需重新审核 ==================== */
-  function markReaudit(id, responsible, reason) {
-    var list = recordsArr();
-    var rec = list.filter(function (x) { return x.id === id; })[0];
-    if (!rec) return { ok: false, msg: 'TNM分期记录不存在' };
-    if (!responsible || !String(responsible).trim()) return { ok: false, msg: '请填写责任人' };
-    rec.status = '需重新审核';
-    rec.responsible = String(responsible).trim();
-    setRecords(list);
-    opLog('标记需重新审核', id, '责任人 ' + rec.responsible + (reason ? '；' + reason : ''));
-    return { ok: true, msg: '已标记为「需重新审核」，已通知责任人 ' + rec.responsible };
-  }
 
   /* ==================== 佐证材料操作（页签②） ==================== */
   /* Z1/Z2 绑定影像 / 病理报告（reportNo 同分期内唯一，重复拒绝） */
@@ -718,11 +675,14 @@
     var ev = {
       id: 'EV-' + String(maxNo + 1).padStart(4, '0'), tnmId: o.tnmId, type: o.type,
       reportNo: String(o.reportNo).trim(), reportType: o.reportType, uploadAt: o.uploadAt,
-      summary: summary, summarySource: summary ? '人工补录' : '系统同步'
+      summary: summary, summarySource: summary ? '人工补录' : '系统同步',
+      file: o.file ? String(o.file).trim() : ''
     };
     evs.push(ev); setEvidences(evs);
-    var downgraded = downgradeIfPassed(o.tnmId);
-    opLog('绑定' + o.type + '佐证', o.tnmId, ev.reportNo + '（' + ev.reportType + '，' + ev.uploadAt + '）' + (downgraded ? '；记录降级为需重新审核' : ''));
+    var prevSt = rec.status;
+    syncStatus();
+    var nowSt = recordById(o.tnmId).status;
+    opLog('绑定' + o.type + '佐证', o.tnmId, ev.reportNo + '（' + ev.reportType + '，' + ev.uploadAt + '）' + (nowSt !== prevSt ? '；状态自动更新为「' + nowSt + '」' : ''));
     var tc = evidenceTimeCheck(ev, rec);
     return { ok: true, msg: o.type + '报告 ' + ev.reportNo + ' 已绑定为分期佐证（' + ev.id + '）', ev: ev, timeCheck: tc };
   }
@@ -734,61 +694,111 @@
     if (!summary || !String(summary).trim()) return { ok: false, msg: '请填写补录的内容摘要' };
     ev.summary = String(summary).trim();
     ev.summarySource = '人工补录';
+    var prevSt = recordById(ev.tnmId) ? recordById(ev.tnmId).status : '';
     setEvidences(evs);
-    var downgraded = downgradeIfPassed(ev.tnmId);
-    opLog('补录佐证摘要', ev.tnmId, ev.reportNo + '（人工补录，' + now() + '）' + (downgraded ? '；记录降级为需重新审核' : ''));
+    syncStatus();
+    var nowSt = recordById(ev.tnmId) ? recordById(ev.tnmId).status : '';
+    opLog('补录佐证摘要', ev.tnmId, ev.reportNo + '（人工补录，' + now() + '）' + (nowSt !== prevSt ? '；状态自动更新为「' + nowSt + '」' : ''));
     return { ok: true, msg: '已补录摘要：' + ev.reportNo };
   }
   /* Z7 删除无效或重复佐证（管理员操作，留痕） */
+  /* Z6 关联/更新佐证原件（PACS/LIS 的 PDF 或图片地址；空字符串=解除） */
+  function setEvidenceFile(id, file) {
+    var evs = evidencesArr();
+    var ev = evs.filter(function (e) { return e.id === id; })[0];
+    if (!ev) return { ok: false, msg: '佐证材料不存在' };
+    var f = file == null ? '' : String(file).trim();
+    if (f && !/^(https?:\/\/|data:|file:|\/|[A-Za-z]:[\\/])/.test(f)) return { ok: false, msg: '原件地址须为 http(s)、file: 或本机路径' };
+    ev.file = f;
+    setEvidences(evs);
+    opLog(f ? '关联佐证原件' : '解除佐证原件', ev.tnmId, ev.reportNo + (f ? '（' + (f.length > 60 ? f.slice(0, 60) + '…' : f) + '）' : '（已解除）'));
+    return { ok: true, msg: f ? '已关联原件：' + ev.reportNo : '已解除原件关联：' + ev.reportNo, ev: ev };
+  }
   function removeEvidence(id, reason) {
     var evs = evidencesArr();
     var idx = evs.findIndex(function (e) { return e.id === id; });
     if (idx < 0) return { ok: false, msg: '佐证材料不存在' };
     var old = evs[idx];
     evs.splice(idx, 1); setEvidences(evs);
-    var downgraded = downgradeIfPassed(old.tnmId);
-    opLog('删除佐证链接', old.tnmId, old.id + ' ' + old.reportNo + '（' + (reason || '无效/重复佐证') + '）' + (downgraded ? '；记录降级为需重新审核' : ''));
+    var prevSt = recordById(old.tnmId) ? recordById(old.tnmId).status : '';
+    syncStatus();
+    var nowSt = recordById(old.tnmId) ? recordById(old.tnmId).status : '';
+    opLog('删除佐证链接', old.tnmId, old.id + ' ' + old.reportNo + '（' + (reason || '无效/重复佐证') + '）' + (nowSt !== prevSt ? '；状态自动更新为「' + nowSt + '」' : ''));
     return { ok: true, msg: '佐证 ' + old.reportNo + ' 已删除' };
   }
 
   /* ==================== 模板配置操作（页签③） ==================== */
   /* M1-M4 保存/新建模板：tRules/nRules/mRules 即 T/N/M 分期计算规则 */
+  /* 编码格式闸：T(is|0-4+子码) / N(0-3+子码) / M(0-1+子码) */
+  var SEG_CODE_RE = { tRules: /^T(?:is|[0-4][a-h]?)$/i, nRules: /^N[0-3][a-c]?$/i, mRules: /^M[01][a-c]?$/i };
+  /* 模板启用后会影响哪些既有记录：返回编码不在新白名单内的记录数 */
+  function templateImpact(tpl) {
+    if (!tpl) return 0;
+    var has = function (rules, code) { return (rules || []).some(function (x) { return String(x.code).toUpperCase() === code; }); };
+    return recordsArr().filter(function (r) {
+      if (r.cancerType !== tpl.cancerType) return false;
+      var p = parseTnm(r.tnmCode);
+      if (!p.ok) return true;
+      return !has(tpl.tRules, ('T' + p.t).toUpperCase()) || !has(tpl.nRules, ('N' + p.n).toUpperCase()) || !has(tpl.mRules, ('M' + p.m).toUpperCase());
+    }).length;
+  }
   function saveTemplate(tpl) {
     if (!tpl.name || !String(tpl.name).trim()) return { ok: false, msg: '请填写模板名称' };
     if (CANCERS.indexOf(tpl.cancerType) < 0) return { ok: false, msg: '请选择癌种' };
     if (AJCC_VERSIONS.indexOf(tpl.ajccVersion) < 0) return { ok: false, msg: '请选择 AJCC 版本' };
-    var w = Number(tpl.evidenceWindowDays);
-    if (!(w >= 1 && w <= 365)) return { ok: false, msg: '佐证时间窗须为 1-365 天' };
     var segs = [['tRules', 'T'], ['nRules', 'N'], ['mRules', 'M']];
     var names = { tRules: 'T 分期规则', nRules: 'N 分期规则', mRules: 'M 分期规则' };
+    /* TNM 体系逐段校验编码形态；CNLC/FIGO 等体系的分期码不是 T/N/M，
+       只校验"编码/说明非空 + 段内不重复"，并要求整体至少 1 行 */
+    var isTnm = !tpl.system || tpl.system === 'TNM';
+    var totalRules = 0;
     for (var i = 0; i < segs.length; i++) {
       var rules = tpl[segs[i][0]] || [];
-      if (!rules.length) return { ok: false, msg: names[segs[i][0]] + '至少需要 1 行（编码 + 判定逻辑）' };
+      totalRules += rules.length;
+      if (isTnm && !rules.length) return { ok: false, msg: names[segs[i][0]] + '至少需要 1 行（编码 + 判定逻辑）' };
+      var seen = {};
       for (var j = 0; j < rules.length; j++) {
-        if (!rules[j].code || !String(rules[j].code).trim()) return { ok: false, msg: names[segs[i][0]] + '第 ' + (j + 1) + ' 行编码缺失' };
+        var code = String(rules[j].code == null ? '' : rules[j].code).trim().toUpperCase();
+        if (!code) return { ok: false, msg: names[segs[i][0]] + '第 ' + (j + 1) + ' 行编码缺失' };
         if (!rules[j].desc || !String(rules[j].desc).trim()) return { ok: false, msg: names[segs[i][0]] + '第 ' + (j + 1) + ' 行判定逻辑缺失' };
-        if (String(rules[j].code).trim().charAt(0) !== segs[i][1]) return { ok: false, msg: names[segs[i][0]] + '编码应以 ' + segs[i][1] + ' 开头（如 ' + segs[i][1] + '1a）' };
+        if (isTnm && code.charAt(0) !== segs[i][1]) return { ok: false, msg: names[segs[i][0]] + '编码应以 ' + segs[i][1] + ' 开头（如 ' + segs[i][1] + '1a）' };
+        if (isTnm && !SEG_CODE_RE[segs[i][0]].test(code)) return { ok: false, msg: names[segs[i][0]] + '编码「' + code + '」不合规范（T: Tis/T0-T4+子码，N: N0-N3+子码，M: M0/M1+子码）' };
+        if (seen[code]) return { ok: false, msg: names[segs[i][0]] + '编码「' + code + '」重复定义，请合并为一行' };
+        seen[code] = 1;
       }
     }
+    if (!isTnm && !totalRules) return { ok: false, msg: '该分期体系至少需要 1 行分期要素（编码 + 判定逻辑）' };
     var list = templatesArr();
+    /* 版本冲突：同癌种不允许出现相同版本号的两个模板 */
+    var sameVer = list.filter(function (t) {
+      return t.id !== tpl.id && t.cancerType === tpl.cancerType && Number(t.version) === (Number(tpl.version) || 1);
+    })[0];
+    if (sameVer) return { ok: false, msg: '同癌种已存在 v' + sameVer.version + ' 模板（' + sameVer.id + '），新版本请递增版本号' };
     if (tpl.id) {
       var old = list.filter(function (t) { return t.id === tpl.id; })[0];
       if (!old) return { ok: false, msg: '模板不存在' };
+      var wasOn = old.state === '启用';
       old.name = String(tpl.name).trim(); old.cancerType = tpl.cancerType; old.version = Number(tpl.version) || 1;
       old.ajccVersion = tpl.ajccVersion; old.tRules = clone(tpl.tRules); old.nRules = clone(tpl.nRules); old.mRules = clone(tpl.mRules);
-      old.evidenceWindowDays = w; old.updatedAt = today(); old.desc = tpl.desc || old.desc;
+      if (tpl.system) old.system = tpl.system;
+      if (tpl.years) old.years = String(tpl.years);
+      if (tpl.indicators) old.indicators = tpl.indicators.slice();
+      old.updatedAt = today(); old.desc = tpl.desc || old.desc;
       setTemplates(list);
+      var imp = wasOn ? templateImpact(old) : 0;
+      if (wasOn) syncStatus();
       tplLog(old.id, '编辑', true, old.name + ' v' + old.version + ' 配置已保存（' + old.tRules.length + '/' + old.nRules.length + '/' + old.mRules.length + ' 规则行）');
-      opLog('编辑TNM模板', '', old.id + ' · ' + old.name + ' v' + old.version);
-      return { ok: true, msg: '模板已保存（' + old.id + '）' };
+      opLog('编辑TNM模板', '', old.id + ' · ' + old.name + ' v' + old.version + (imp ? '；' + imp + ' 条记录编码不在新白名单内，已标记为不规范编码待复核' : ''));
+      return { ok: true, msg: '模板已保存（' + old.id + '）' + (imp ? '；影响 ' + imp + ' 条记录编码，已标记待复核' : ''), impact: imp };
     }
     var maxNo = 0;
     list.forEach(function (t) { var n = parseInt(String(t.id).replace('TQT-', ''), 10); if (n > maxNo) maxNo = n; });
     var nv = {
       id: 'TQT-' + String(maxNo + 1).padStart(2, '0'), name: String(tpl.name).trim(), cancerType: tpl.cancerType,
       version: Number(tpl.version) || 1, ajccVersion: tpl.ajccVersion, state: '停用',
+      system: tpl.system || 'TNM', years: tpl.years ? String(tpl.years) : '2026', indicators: tpl.indicators || ['NQ-01', 'NQ-03'],
       tRules: clone(tpl.tRules), nRules: clone(tpl.nRules), mRules: clone(tpl.mRules),
-      evidenceWindowDays: w, editor: ACTOR, createdAt: today(), updatedAt: today(), fromId: '', desc: tpl.desc || ''
+      editor: ACTOR, createdAt: today(), updatedAt: today(), desc: tpl.desc || ''
     };
     list.push(nv); setTemplates(list);
     tplLog(nv.id, '编辑', true, nv.name + ' v' + nv.version + ' 新建（默认停用）');
@@ -810,28 +820,11 @@
     t.state = '启用'; t.updatedAt = today();
     others.forEach(function (x) { x.state = '停用'; x.updatedAt = today(); });
     setTemplates(list);
+    var imp = templateImpact(t);
     tplLog(id, '启停', true, t.name + ' v' + t.version + ' 启用' + (others.length ? '（自动停用 ' + others.map(function (x) { return x.id; }).join('/') + '）' : ''));
-    opLog('启用TNM模板', '', id + ' · ' + t.name + ' v' + t.version + (others.length ? '（同癌种旧版 ' + others.map(function (x) { return x.id + ' v' + x.version; }).join('/') + ' 自动停用）' : ''));
-    return { ok: true, msg: t.name + ' 已启用' + (others.length ? '（同癌种旧版已自动停用）' : ''), state: t.state };
+    opLog('启用TNM模板', '', id + ' · ' + t.name + ' v' + t.version + (others.length ? '（同癌种旧版 ' + others.map(function (x) { return x.id + ' v' + x.version; }).join('/') + ' 自动停用）' : '') + (imp ? '；' + imp + ' 条记录编码不在新白名单内，已标记为不规范编码待复核' : ''));
+    return { ok: true, msg: t.name + ' 已启用' + (others.length ? '（同癌种旧版已自动停用）' : '') + (imp ? '；' + imp + ' 条历史记录编码不在新白名单内，已标记为不规范编码待复核' : ''), state: t.state, impact: imp };
   }
-  /* M5 辅助：复制生成新版本（默认停用，核对后启用完成过渡） */
-  function copyTemplate(id) {
-    var list = templatesArr();
-    var src = list.filter(function (t) { return t.id === id; })[0];
-    if (!src) return { ok: false, msg: '模板不存在' };
-    var maxNo = 0;
-    list.forEach(function (t) { var n = parseInt(String(t.id).replace('TQT-', ''), 10); if (n > maxNo) maxNo = n; });
-    var nv = clone(src);
-    nv.id = 'TQT-' + String(maxNo + 1).padStart(2, '0');
-    nv.name = src.name.replace(/（旧版）$/, '').replace(/ V\d+$/, '');
-    nv.version = Number(src.version) + 1;
-    nv.state = '停用'; nv.fromId = src.id; nv.editor = ACTOR; nv.updatedAt = today();
-    list.push(nv); setTemplates(list);
-    tplLog(nv.id, '编辑', true, '复制 ' + src.id + ' v' + src.version + ' 生成 v' + nv.version + '（默认停用）');
-    opLog('复制TNM模板', '', src.id + ' → ' + nv.id + '（v' + nv.version + '，默认停用）');
-    return { ok: true, msg: '已生成 ' + nv.id + '（v' + nv.version + '），核对规则后启用即完成版本过渡', tpl: nv };
-  }
-
   /* ==================== M6 模板执行日志报表 ==================== */
   function tplLogReport() {
     var logs = tplLogsArr();
@@ -903,7 +896,6 @@
     var out = rows.map(function (r) { return r.map(csvCell).join(','); }).join('\n');
     download(name + '.csv', '\ufeff' + headers.map(csvCell).join(',') + '\n' + out);
   }
-  function exportJson(name, obj) { download(name + '.json', JSON.stringify(obj, null, 2), 'application/json;charset=utf-8'); }
   /* N4：待质控数据（状态 ≠ 校验通过） */
   function pendingRows() {
     return recordsArr().filter(function (r) { return r.status !== '校验通过'; }).map(function (r) {
@@ -921,7 +913,8 @@
       var r = recordById(e.tnmId);
       var tc = r ? evidenceTimeCheck(e, r) : { level: '提示', detail: '分期记录缺失' };
       return [e.id, e.tnmId, r ? r.patientId : '', r ? r.visitId : '', e.type, e.reportNo, e.reportType,
-        e.uploadAt, r ? r.diagDate : '', tc.level + (tc.detail ? '（' + tc.detail + '）' : ''), e.summary, e.summarySource];
+        e.uploadAt, r ? r.diagDate : '', tc.level + (tc.detail ? '（' + tc.detail + '）' : ''), e.summary, e.summarySource,
+        e.file ? (/^data:/.test(e.file) ? '内嵌原件' : e.file) : '无'];
     });
   }
   /* M8：模板配置清单 */
@@ -931,7 +924,7 @@
         t.tRules.map(function (x) { return x.code; }).join(' '), t.tRules.length + ' 行',
         t.nRules.map(function (x) { return x.code; }).join(' '), t.nRules.length + ' 行',
         t.mRules.map(function (x) { return x.code; }).join(' '), t.mRules.length + ' 行',
-        t.evidenceWindowDays, t.editor, t.updatedAt, t.desc];
+        t.editor, t.updatedAt, t.desc];
     });
   }
 
@@ -942,21 +935,21 @@
     QC_STATES: QC_STATES, TPL_STATES: TPL_STATES, EVIDENCE_TYPES: EVIDENCE_TYPES,
     REPORT_TYPES: REPORT_TYPES, TNM_RE: TNM_RE, DEFAULT_WINDOW: DEFAULT_WINDOW,
     FIELD_CN: FIELD_CN, ACTOR: ACTOR,
-    records: recordsArr, recordById: recordById, findRecords: findRecords,
+    records: recordsArr, recordById: recordById, findByMrn: findByMrn, findRecords: findRecords,
     evidences: evidencesArr, evidencesOf: evidencesOf, evidenceById: evidenceById,
     templates: templatesArr, templateById: templateById, templatesOfCancer: templatesOfCancer, templateEnabledOf: templateEnabledOf,
     logs: logsArr, tplLogs: tplLogsArr, tplLogReport: tplLogReport,
     parseTnm: parseTnm, logicCheck: logicCheck, comboCheck: comboCheck,
     evidenceTimeCheck: evidenceTimeCheck, requiredEvidenceTypes: requiredEvidenceTypes,
     requiredFields: requiredFields, scoreOf: scoreOf,
-    validateRecord: validateRecord, batchLogicCheck: batchLogicCheck,
-    batchComboCheck: batchComboCheck, scoreBatch: scoreBatch,
-    markReaudit: markReaudit, saveRecord: saveRecord,
+    syncStatus: syncStatus,
+    saveRecord: saveRecord,
     bindEvidence: bindEvidence, updateSummary: updateSummary, removeEvidence: removeEvidence,
+    setEvidenceFile: setEvidenceFile,
     missingEvidence: missingEvidence,
-    saveTemplate: saveTemplate, toggleTemplate: toggleTemplate, copyTemplate: copyTemplate,
+    saveTemplate: saveTemplate, toggleTemplate: toggleTemplate,
     stats: stats,
-    exportCsv: exportCsv, exportJson: exportJson,
+    exportCsv: exportCsv,
     pendingRows: pendingRows, evidenceRows: evidenceRows, templateRows: templateRows,
     reset: function () { resetAll(); seedAll(); },
     esc: esc, now: now, today: today, addDays: addDays, dayDiff: dayDiff, clone: clone

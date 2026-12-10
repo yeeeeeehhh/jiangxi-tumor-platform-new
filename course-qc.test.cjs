@@ -50,7 +50,7 @@ global.qcUI = {
   btn: (t, action, cls) => '<button class="btn ' + (cls || '') + '" data-qc="' + action + '">' + t + '</button>',
   head: (title, sub, layer, layerName, acts) => '<div class="qc-head">' + title + (sub ? '|' + sub : '') + (acts || '') + '</div>',
   kpis: (items, cols) => '<div class="qc-kpis">' + items.map(x => '<div class="qc-kpi">' + x.l + ':' + x.v + (x.unit || '') + (x.m || '') + '</div>').join('') + '</div>',
-  card: (title, body) => '<div class="qc-card">' + (title ? '<div class="hd">' + title + '</div>' : '') + '<div class="bd">' + body + '</div></div>',
+  card: (title, body, sub, tools) => '<div class="qc-card">' + (title ? '<div class="hd">' + title + (sub ? '<span class="sub">' + sub + '</span>' : '') + (tools ? '<span class="tools">' + tools + '</span>' : '') + '</div>' : '') + '<div class="bd">' + body + '</div></div>',
   table: (headers, rows, opt) => {
     opt = opt || {};
     const head = '<tr>' + headers.map(h => '<th>' + String(h).replace(/^#/, '') + '</th>').join('') + '</tr>';
@@ -94,28 +94,35 @@ const D = window.DCQD, Q = window.DCQ;
 ok(!!D, '注册 window.DCQD 数据层出口');
 ok(!!Q && !!Q.renderPageId && !!Q.openCase && !!Q.refresh, '注册 window.DCQ 渲染层出口');
 ok(D.courses().length === 12, '专病病程记录种子 12 条');
-ok(D.templates().length === 5, '病程模板种子 5 条（含同癌种两版本）');
+ok(D.templates().length === 11, '病程模板 11 条（10 癌种 + 肺癌旧版过渡，均可编辑/复制）');
+/* 完整性口径 = 病案首页 CDR_6001 + inpatient_operation 中与质控相关的 12 项 */
+ok(D.CORE_FIELDS.length === 11, '完整性校验关键字段 11 项（病案首页真实可取的字段）');
+ok(!D.CORE_FIELDS.some(function(f){return f[0]==='primaryFeature';}), '不再校验「原发灶特征」（接口规范病案首页无此节点）');
+ok(['surgery','operDate','anesMode','healingGrade','therapy','complication','pathDiag','dischargeDiag','leaveWay']
+  .every(function(k){ return D.CORE_FIELDS.some(function(f){ return f[0] === k; }); }),
+  '关键字段覆盖需求点名的手术方式 / 治疗方案 / 并发症，以及病案首页手术与转归字段');
+ok(!!D.BA_SOURCE && Object.keys(D.BA_SOURCE).length === 8, '病案首页字段标注来源节点（8 项）');
+ok(D.BA_SOURCE.anesMode === 'inpatient_operation.anes_mode_name', '麻醉方式取自病案首页手术子表');
+ok(D.ANES_MODES.indexOf('全身麻醉') >= 0 && D.HEALING_GRADES.indexOf('甲级愈合') >= 0 && D.LEAVE_WAYS.indexOf('医嘱离院') >= 0,
+  '麻醉方式 / 切口愈合等级 / 离院方式 按规范字典给出可选值');
 ok(D.links().length === 11, '关联索引种子 11 条（含无效关联与各类矛盾）');
-ok(D.tnm().length === 14 && D.paths().length === 10 && D.meds().length === 10, '关联实体种子齐全（TNM14 / 病理10 / 用药10）');
+ok(D.tnm().length === 14 && D.paths().length === 10 && D.meds().length === 9, '关联实体种子齐全（TNM14 / 病理10 / 用药9）');
 ok(D.courses().every(c => c.score > 0), '启动即为全部病程计算质量评分');
-
-/* 功能点覆盖：21 项分布 3 页签 */
-const fpKeys = Object.keys(Q.FP_MAP);
-const fpCount = fpKeys.reduce((s, k) => s + Q.FP_MAP[k].length, 0);
-ok(fpKeys.join(',') === '病程记录,模板配置,关联索引' && fpCount === 21, '功能点覆盖对照共 21 项，分布 3 页签（6+7+8）');
-ok(Q.FP_MAP['病程记录'].length === 6 && Q.FP_MAP['模板配置'].length === 7 && Q.FP_MAP['关联索引'].length === 8, '三张信息表功能点数量与需求一致（6/7/8）');
+ok(Q.state.tab === '病程记录', '页面默认页签为病程记录');
 
 /* ==================== B. 完整性 / 并发症 / 评分 ==================== */
 const c4 = D.courseById('DC-20260915-0004');
 const cp4 = D.completeness(c4);
-ok(cp4.miss.indexOf('原发灶特征') >= 0 && cp4.miss.indexOf('放化疗方案') >= 0 && cp4.miss.length === 2, '功能点D1 完整性校验：DC-0004 检出原发灶特征与放化疗方案缺失');
-ok(D.scoreOf(c4).total < D.scoreOf(D.courseById('DC-20260812-0001')).total, '功能点D2 质量评分：字段缺失病程得分低于完整病程');
+ok(cp4.coreMiss.indexOf('麻醉方式') >= 0 && cp4.coreMiss.indexOf('切口愈合等级') >= 0 && cp4.coreMiss.indexOf('病理诊断名称') >= 0,
+  '功能点D1 完整性校验：DC-0004 检出麻醉方式 / 切口愈合等级 / 病理诊断名称缺失（病案首页口径）');
+ok(cp4.dynMiss.length === 0, '功能点D1 扩展字段已清空，dynMiss 不再产生（切缘改由病理报告提供）');
+ok(D.scoreOf(c4).total < D.scoreOf(D.courseById('DC-20260812-0001')).total, '功能点D2 字段缺失病程得分低于完整病程');
 ok(D.scoreOf(D.courseById('DC-20260812-0001')).total >= 85, '功能点D2 完整病程（DC-0001）评分达到优秀区间');
 
 const comp5 = D.validateComplication(D.courseById('DC-20260928-0005'));
-ok(comp5.level === '矛盾' && /未手术/.test(comp5.reason), '功能点D5 并发症合理性：未手术却记录吻合口瘘判定为矛盾');
+ok(comp5.level === '矛盾' && /未手术/.test(comp5.reason), '功能点D5 未手术却记录吻合口瘘判定为矛盾');
 ok(D.validateComplication(D.courseById('DC-20260812-0001')).level === '正常', '功能点D5 并发症「无」判定正常');
-ok(D.validateComplication(D.courseById('DC-20261012-0008')).level === '警告', '功能点D5 非常见并发症「不明原因发热」给出警告');
+ok(D.validateComplication(D.courseById('DC-20261012-0008')).level === '警告', '功能点D5 非常见并发症给出警告');
 
 const tl1 = D.timeliness(D.courseById('DC-20260812-0001'));
 const tl7 = D.timeliness(D.courseById('DC-20261008-0007'));
@@ -129,7 +136,7 @@ const ci5 = D.consistencyIssues(D.links().find(l => l.id === 'DCL-005'));
 ok(ci5.some(x => x.level === '矛盾' && /患者ID/.test(x.detail)), '功能点R4 一致性校验：DCL-005 检出患者ID不一致');
 const ci6 = D.consistencyIssues(D.links().find(l => l.id === 'DCL-006'));
 ok(ci6.some(x => /v1/.test(x.detail) && /更新版本/.test(x.detail)) && ci6.some(x => /用药记录/.test(x.detail) && /未开始/.test(x.detail)),
-  '功能点R4 一致性校验：DCL-006 检出 TNM 分期版本过期 + 用药状态矛盾');
+  '功能点R4 一致性校验：DCL-006 检出 TNM 版本过期 + 用药状态矛盾');
 const ci10 = D.consistencyIssues(D.links().find(l => l.id === 'DCL-010'));
 ok(ci10.some(x => /晚于病程记录时间/.test(x.detail)), '功能点R4 一致性校验：DCL-010 检出病理报告晚于病程记录');
 ok(D.consistencyIssues(D.links().find(l => l.id === 'DCL-001')).length === 0, '功能点R4 全关联病程（DCL-001）一致性通过');
@@ -139,155 +146,169 @@ ok(miss.some(m => m.courseId === 'DC-20260902-0003' && m.missing.indexOf('TNM分
 ok(miss.some(m => m.courseId === 'DC-20261015-0009' && m.missing.indexOf('用药记录') >= 0), '功能点R5 缺失预警：DC-0009 方案已开始但缺用药记录');
 const miss10 = miss.find(m => m.courseId === 'DC-20261021-0010');
 ok(miss10 && miss10.missing.length === 3, '功能点R5 缺失预警：DC-0010 三类关联全部缺失');
-ok(miss.some(m => m.courseId === 'DC-20261012-0008' && m.missing.indexOf('病理报告') >= 0), '功能点R5 缺失预警：DC-0008 无效关联导致缺病理报告');
 
 /* ==================== D. 业务闭环 ==================== */
-const rc = D.runChecks();
-ok(rc.courses === 12 && rc.avg > 0 && rc.compMiss >= 1 && rc.compConflict >= 1, '功能点D1/D2/D5 批量校验引擎统计完整（12 份，含缺失与并发症异常）');
+const rc = D.reconcileAll();
+ok(rc.courses === 12 && rc.avg > 0, '功能点D1/D2/D5 自动校验引擎统计完整（12 份）');
 
-const r1 = D.markReaudit('DC-20260812-0001', '关键字段缺失需补录');
-ok(r1.ok && D.courseById('DC-20260812-0001').qcState === '需重新审核' && D.courseById('DC-20260812-0001').reauditNote, '功能点D6 标记需重新审核并记录原因');
-const rr1 = D.resolveReaudit('DC-20260812-0001');
-ok(rr1.ok && D.courseById('DC-20260812-0001').qcState === '校验通过', '功能点D6 完成重新审核：无阻断问题自动回到校验通过');
+/* 模板：多模板可编辑 / 可复制 / 可停用可删除；不提供新增入口（无 saveTemplate 新建语义） */
+const tplList = D.templates();
+ok(tplList.every(t => typeof t.id === 'string' && t.id.indexOf('DCT-') === 0), '模板均有稳定 ID（DCT-*）');
+ok(tplList.every(t => Array.isArray(t.dynamicFields) && Array.isArray(t.hiddenFields || [])),
+  '每个模板都带 字段显示（hiddenFields）/ 动态字段（dynamicFields）/ 默认值（defaults）三块配置');
 
-/* 模板：新建 / 启停 / 复制 / 删除 */
-const tsave = D.saveTemplate({ name: '肝癌术后病程模板', cancerTypes: ['肝'], version: 1, state: '停用', dynamicFields: [{ show: '肝功能分级', condField: '手术方式', op: '等于', value: '局部切除' }], defaults: { therapy: '未开始' }, desc: '测试模板' });
-ok(tsave.ok && D.templates().some(t => t.name === '肝癌术后病程模板' && t.id === 'DCT-06'), '功能点T1 新建癌种专属模板（自动编号 DCT-06）');
-ok(D.saveTemplate({ name: '', cancerTypes: [] }).ok === false, '功能点T1 模板名称/癌种范围为空时拒绝保存');
+const editRes = D.saveTemplate({ id: 'DCT-01', name: '肺癌根治术后病程模板', cancerTypes: ['肺'], version: 3, state: '启用',
+  hiddenFields: ['recordTime'], dynamicFields: [],
+  defaults: { therapy: '未开始', complication: '无' }, desc: '测试编辑' });
+ok(editRes.ok && D.tplById('DCT-01').hiddenFields.indexOf('recordTime') >= 0, '模板可编辑：字段显示开关落库');
+ok(D.saveTemplate({ id: 'DCT-01', name: '', cancerTypes: [] }).ok === false, '模板名称为空时拒绝保存');
 
-const st1 = D.toggleTemplate('DCT-06');
-ok(st1 === '启用' && D.templates().find(t => t.id === 'DCT-06').state === '启用', '功能点T4 启用模板');
-const delOn = D.deleteTemplate('DCT-06');
-ok(delOn.ok === false, '功能点T4 启用中的模板拒绝删除');
-D.toggleTemplate('DCT-06');
-ok(D.deleteTemplate('DCT-06').ok === true, '功能点T4 停用后可删除模板');
+const badDyn = D.saveTemplate({ id: 'DCT-01', name: 'x', cancerTypes: ['肺'], dynamicFields: [{ show: '不存在的字段', condField: '手术方式', op: '等于', value: 'x' }] });
+ok(badDyn.ok === false && badDyn.errors.length >= 1, '未接入病程表单的动态字段被拒绝保存');
 
 const cp = D.copyTemplate('DCT-01');
-ok(cp.ok && cp.tpl.version === 4 && cp.tpl.state === '停用' && cp.tpl.fromId === 'DCT-01' && D.templates().length === 6,
-  '功能点T7 复制现有模板生成新版本（v3→v4，默认停用，记录复制来源）');
-const t1 = D.templates().find(t => t.id === 'DCT-01');
-ok(t1.dynamicFields.length === 2 && t1.dynamicFields[0].show === '切缘状态' && t1.defaults.therapy === '未开始',
-  '功能点T2/T3 模板动态字段与默认值规则完整');
+ok(cp.ok && cp.tpl.version === 4 && cp.tpl.state === '停用' && D.templates().length === 12,
+  '模板可复制：生成 v4 新版本，默认停用（' + (cp.tpl ? cp.tpl.id : '') + '）');
+const newId = cp.tpl.id;
+const st1 = D.toggleTemplate(newId);
+ok(st1 && st1.state === '启用' && D.tplById(newId).state === '启用', '功能点T4 新版本可启用');
+ok(D.deleteTemplate(newId).ok === false, '功能点T4 启用中的模板拒绝删除');
+D.toggleTemplate(newId);
+ok(D.deleteTemplate(newId).ok === true, '功能点T4 停用后可删除模板');
 
-/* 病程：新增（模板默认值）/ 修正 */
-const addRes = D.saveCourse({ patientId: 'P-31100', patientName: '测试患者', cancerType: '肺', primaryFeature: '右肺上叶 1.8cm 结节', surgery: '根治性切除', therapy: '', complication: '', operDate: '2026-11-10', recorder: '测试医生', tplId: 'DCT-01' });
-ok(addRes.ok && addRes.course.therapy === '未开始' && addRes.course.complication === '无', '功能点T3 新增病程时应用模板默认值规则（方案未开始/并发症无）');
-const newId = addRes.course.id;
-const editRes = D.saveCourse({ id: newId, patientId: 'P-31100', patientName: '测试患者', cancerType: '肺', primaryFeature: '右肺上叶 1.8cm 结节', surgery: '根治性切除', therapy: '术后辅助化疗', complication: '无', operDate: '2026-11-10', recorder: '测试医生' });
-ok(editRes.ok && D.courseById(newId).logs[0].action === '修正病程记录', '功能点D1 修正病程记录并写入留痕');
-
-/* 关联：绑定 / 跨患者拒绝 / 解绑 / 删除 / 标记无效 */
-const bindBad = D.bindLink('DC-20260812-0001', 'tnmId', 'TNM-20260911-01');
-ok(bindBad.ok === false && /患者ID不一致/.test(bindBad.msg), '功能点R1 跨患者绑定被拒绝（患者ID一致性前置校验）');
-const bindOk = D.bindLink('DC-20261021-0010', 'tnmId', 'TNM-20261017-01');
-ok(bindOk.ok && D.linkOf('DC-20261021-0010').tnmId === 'TNM-20261017-01', '功能点R1 绑定 TNM 分期记录');
-D.bindLink('DC-20261021-0010', 'pathId', '');
-ok(D.linkOf('DC-20261021-0010').pathId === '', '功能点R2 未选记录时拒绝绑定病理报告');
-const bindPath = D.bindLink('DC-20261015-0009', 'pathId', 'BL-20261013-0067');
-ok(bindPath.ok && D.linkOf('DC-20261015-0009').pathId === 'BL-20261013-0067', '功能点R2 绑定病理报告（同患者记录）');
-const bindMed = D.bindLink('DC-20261015-0009', 'medId', 'MED-20261018-06');
-ok(bindMed.ok && D.linkOf('DC-20261015-0009').medId === 'MED-20261018-06', '功能点R3 绑定用药记录');
-
-const ub = D.unbindLink('DC-20261015-0009', 'medId');
-ok(ub.ok && !D.linkOf('DC-20261015-0009').medId, '功能点R6/R7 解除用药记录关联');
-const markInv = D.markLinkInvalid('DCL-011', '人工判定无效');
-ok(markInv.ok && D.links().find(l => l.id === 'DCL-011').state === '无效', '功能点R7 标记关联为无效');
-const delLink = D.removeLink('DCL-011', '重复关联');
-ok(delLink.ok && !D.links().some(l => l.id === 'DCL-011') && D.links().length === 11, '功能点R7 删除无效关联关系并留痕');
+/* 隐藏字段不参与完整性：DC-0004 隐藏原发灶特征后不再报该缺失 */
+D.saveTemplate({ id: 'DCT-01', name: '肺癌根治术后病程模板', cancerTypes: ['肺'], version: 3, state: '启用',
+  hiddenFields: ['anesMode'], dynamicFields: [],
+  defaults: { therapy: '未开始', complication: '无' } });
+const hidC4 = D.completeness(D.courseById('DC-20260915-0004'));
+ok(hidC4.coreMiss.indexOf('麻醉方式') < 0 && hidC4.hidden.indexOf('麻醉方式') >= 0, '隐藏字段不再计入完整性缺失');
+D.saveTemplate({ id: 'DCT-01', name: '肺癌根治术后病程模板', cancerTypes: ['肺'], version: 3, state: '启用',
+  hiddenFields: [], dynamicFields: [], defaults: { therapy: '未开始', complication: '无' } });
+D.saveTemplate({ id: 'DCT-01', name: '肺癌根治术后病程模板', cancerTypes: ['肺'], version: 3, state: '启用',
+  hiddenFields: [], dynamicFields: [
+    { show: '切缘状态', condField: '手术方式', op: '等于', value: '根治性切除' },
+    { show: '术后恢复情况', condField: '术后30天并发症', op: '不等于', value: '无' }],
+  defaults: { therapy: '未开始', complication: '无' } });
+ok(D.tplById('DCT-01').hiddenFields.length === 0, '模板配置可还原（隐藏列表清空）');
 
 /* ==================== E. 渲染：三页签 + 详情页 + 路由 ==================== */
 window.renderPage('dcq-workbench');
-ok(pc.innerHTML.indexOf('专病病程质控') >= 0 && pc.innerHTML.indexOf('病程记录') >= 0 && pc.innerHTML.indexOf('模板配置') >= 0 && pc.innerHTML.indexOf('关联索引') >= 0, '页面渲染：标题与三页签齐全');
-ok(/完整性校验/.test(pc.innerHTML) && /批量质量评分/.test(pc.innerHTML) && /并发症合理性校验/.test(pc.innerHTML) &&
-   /导出待质控数据/.test(pc.innerHTML) && /详情/.test(pc.innerHTML) && /标记重审/.test(pc.innerHTML) && /新增病程记录/.test(pc.innerHTML),
-  '页签① 病程记录：功能点 D1~D6 入口齐全');
-ok(/待质控病程/.test(pc.innerHTML) && /平均质量评分/.test(pc.innerHTML) && /完整性缺失/.test(pc.innerHTML), '页签① KPI 卡齐全');
+ok(pc.innerHTML.indexOf('专病病程质控') >= 0 && pc.innerHTML.indexOf('病程记录') >= 0 && pc.innerHTML.indexOf('模板配置') >= 0, '页面渲染：标题与两页签齐全');
+ok(!/关联索引<\/button>/.test(pc.innerHTML), '页签③「关联索引」已移除（关联管理并入病程详情页）');
+ok(/判定原因<\/th>/.test(pc.innerHTML) && /质控状态<\/th>/.test(pc.innerHTML), '页签① 判定原因与质控状态列存在');
+ok(/导出待质控数据/.test(pc.innerHTML) && /详情/.test(pc.innerHTML), '页签① 入口齐全（详情查询 + 导出待质控）');
+ok(!/新增病程记录/.test(pc.innerHTML), '页签① 不提供「新增病程记录」');
 
 click('dcq:tab:模板配置');
-ok(pc.innerHTML.indexOf('病程模板配置') >= 0 && /新建模板/.test(pc.innerHTML) && /导出配置清单/.test(pc.innerHTML) &&
-   /复制新版本/.test(pc.innerHTML) && /动态字段配置/.test(pc.innerHTML) && /默认值规则/.test(pc.innerHTML) && /data-dcqtpl=/.test(pc.innerHTML),
-  '页签② 模板配置：功能点 T1~T7 入口齐全（含启停开关）');
+ok(pc.innerHTML.indexOf('病程模板配置') >= 0 && /导出配置清单/.test(pc.innerHTML) && /编辑/.test(pc.innerHTML) &&
+   /复制新版/.test(pc.innerHTML) && /规则校验<\/th>/.test(pc.innerHTML) && /data-dcqtpl=/.test(pc.innerHTML),
+  '页签② 模板页：编辑 / 复制新版 / 启停 / 规则校验齐全');
+ok(!/字段显示<\/th>/.test(pc.innerHTML) && !/字段联动规则<\/th>/.test(pc.innerHTML) && !/默认展示内容<\/th>/.test(pc.innerHTML),
+  '页签② 列表不再显示 字段显示 / 字段联动规则 / 默认展示内容 三列');
+ok(!/新建模板/.test(pc.innerHTML) && !/data-qc="dcq:tpl:add"/.test(pc.innerHTML), '页签② 已移除「+ 新建模板」按钮');
+ok(!/data-qc="dcq:tpl:detail:/.test(pc.innerHTML) && !/>详情</.test(pc.innerHTML), '页签② 已移除「详情」链接');
+ok(!/检查规则有效性<\/button>/.test(pc.innerHTML), '页签② 不再单设「检查规则有效性」按钮');
 
-click('dcq:tab:关联索引');
-ok(pc.innerHTML.indexOf('病程关联数据索引') >= 0 && /绑定TNM分期/.test(pc.innerHTML) && /绑定病理报告/.test(pc.innerHTML) && /绑定用药记录/.test(pc.innerHTML) &&
-   /一致性校验/.test(pc.innerHTML) && /缺失预警/.test(pc.innerHTML) && /导出映射清单/.test(pc.innerHTML) && /查看/.test(pc.innerHTML) && /删除/.test(pc.innerHTML),
-  '页签③ 关联索引：功能点 R1~R8 入口齐全');
-ok(/关联数据缺失预警清单/.test(pc.innerHTML), '页签③ 页面常驻缺失预警清单卡');
+/* 关联索引页签已删除：入口不存在，点它也只是留在当前页签 */
 
 window.renderPage('dcq-case|DC-20260812-0001');
-ok(pc.innerHTML.indexOf('专病病程记录详情') >= 0 && /病程质量评分/.test(pc.innerHTML) && /评分构成明细/.test(pc.innerHTML) &&
-   /校验问题清单/.test(pc.innerHTML) && /该病程的全部关联数据/.test(pc.innerHTML) && /病程操作日志与留痕/.test(pc.innerHTML),
-  '详情页 dcq-case|：基本信息 + 评分卡 + 问题清单 + 关联卡 + 日志');
+ok(pc.innerHTML.indexOf('专病病程记录详情') >= 0 && /质量评分/.test(pc.innerHTML) && /质控审核/.test(pc.innerHTML) &&
+   /该病程的全部关联数据/.test(pc.innerHTML) && /病程操作日志与留痕/.test(pc.innerHTML),
+  '详情页 dcq-case|：字段表 + 质控审核 + 关联卡 + 日志');
+ok(!/校验问题清单/.test(pc.innerHTML), '问题清单已并入「质控审核」卡，不再单设一张卡');
+ok(/TNM 分期<\/th>/.test(pc.innerHTML) && /分期版本<\/th>/.test(pc.innerHTML), '详情页字段表含 TNM 分期 / 分期版本');
+ok(/cT1bN0M0/.test(pc.innerHTML) && /IA 期/.test(pc.innerHTML), 'TNM 分期取值来自关联分期记录');
+ok(/病理诊断佐证/.test(pc.innerHTML), '详情页字段表展示「病理诊断佐证」（取自病案首页病理诊断）');
+ok(/data-qc="dcq:linkfield:del:tnmId:DC-20260812-0001"/.test(pc.innerHTML), '关联卡已关联数据带「删除」按钮');
+ok(/data-qc="dcq:linkfield:export:DC-20260812-0001"/.test(pc.innerHTML), '关联卡提供「导出 Excel」');
 
 window.renderPage('dcq-case|DC-NOT-EXIST');
 ok(/病程记录不存在/.test(pc.innerHTML), '详情页：不存在的病程ID给出空态提示');
 
-/* 事件：弹窗与动作 */
-click('dcq:tab:病程记录');
-click('dcq:reaudit:DC-20260928-0005');
-ok(lastModal && /标记需重新审核/.test(lastModal.title), '功能点D6 打开标记重审弹窗');
-elVals = { 'dcqf-rr-reason': '并发症记录与手术方式矛盾', 'dcqf-rr-note': '核实手术记录' };
-click('dcq:reaudit:do:DC-20260928-0005');
-ok(D.courseById('DC-20260928-0005').qcState === '需重新审核' && /核实手术记录/.test(D.courseById('DC-20260928-0005').reauditNote),
-  '功能点D6 弹窗提交后写入重审原因与通知留痕');
-click('dcq:resolve:DC-20260928-0005');
-ok(D.courseById('DC-20260928-0005').qcState === '待质控', '功能点D6 完成审核：仍有矛盾问题则退回待质控');
+/* ==================== F. 弹窗与动作 ==================== */
+click('dcq:tab:模板配置');
+lastModal = null;
+click('dcq:tpl:edit:DCT-01');
+ok(lastModal && /编辑癌种专属病程模板/.test(lastModal.title) && /DCT-01/.test(lastModal.title), '模板「编辑」弹窗打开');
+ok(/data-dcq-vis/.test(lastModal.body) && /data-dcq-dyn-show/.test(lastModal.body) && /data-dcq-def-field/.test(lastModal.body) && /data-dcq-def-text/.test(lastModal.body),
+  '编辑弹窗三块配置齐全：字段显示 / 字段联动 / 默认展示内容');
+ok(/data-qc="dcq:tpl:defadd"/.test(lastModal.body), '默认展示内容支持「+ 添加默认展示规则」');
+ok(/data-qc="dcq:tpl:defdel:/.test(lastModal.body), '默认展示内容每条规则可删除');
+ok(/data-qc="dcq:tpl:dynadd"/.test(lastModal.body), '编辑弹窗支持「+ 添加动态字段规则」');
+ok(/id="dcqf-t-name"/.test(lastModal.body) && /class="dcq-tc"/.test(lastModal.body), '编辑弹窗仍可改模板名称与癌种范围');
+global.qcUI.closeModal();
 
-click('dcq:check:complete');
-ok(lastModal && /完整性校验结果/.test(lastModal.title) && /原发灶特征/.test(lastModal.body), '功能点D1 完整性校验弹窗输出缺失字段清单');
-click('dcq:check:comp');
-ok(lastModal && /并发症合理性校验/.test(lastModal.title) && /未手术/.test(lastModal.body), '功能点D5 并发症校验弹窗输出矛盾清单');
-click('dcq:consistency');
-ok(lastModal && /一致性校验/.test(lastModal.title) && /患者ID/.test(lastModal.body), '功能点R4 一致性校验弹窗输出矛盾详情');
-click('dcq:missing');
-ok(lastModal && /缺失预警清单/.test(lastModal.title), '功能点R5 缺失预警弹窗');
+lastModal = null;
 click('dcq:tpl:add');
-ok(lastModal && /癌种专属病程模板/.test(lastModal.title), '功能点T1 新建模板弹窗');
-click('dcq:bind:tnmId:DC-20260812-0001');
-ok(lastModal && /绑定TNM分期记录/.test(lastModal.title) && /data-dcq-bind-course/.test(lastModal.body), '功能点R1 详情页绑定期望弹窗（病程切换联动）');
-click('dcq:links:view:DC-20260812-0001');
-ok(lastModal && /该病程的全部关联数据/.test(lastModal.title), '功能点R6 查询某病程的全部关联数据');
-click('dcq:link:del:DCL-001');
-ok(lastModal && /删除无效的关联关系/.test(lastModal.title), '功能点R7 删除关联弹窗');
+ok(lastModal === null, '不提供「新建模板」动作（点击无弹窗）');
+lastModal = null;
 click('dcq:tpl:detail:DCT-01');
-ok(lastModal && /模板详细配置/.test(lastModal.title) && /切缘状态/.test(lastModal.body), '功能点T5 查询模板详细配置');
-click('dcq:fp');
-ok(lastModal && /功能点覆盖对照/.test(lastModal.title) && /21/.test(lastModal.title), '功能点覆盖对照弹窗（21 项）');
+ok(lastModal === null, '不提供「模板详情」弹窗');
+
+/* R6/R7 改为在详情页关联卡内完成：条目级「删除」（二次确认）+「+ 添加」 */
+window.renderPage('dcq-case|DC-20260812-0001');
+ok(/该病程的全部关联数据/.test(pc.innerHTML) && /dcq:linkfield:del:tnmId/.test(pc.innerHTML),
+  '功能点R6/R7 关联数据在详情页关联卡内展示与删除');
+click('dcq:linkfield:del:tnmId:DC-20260812-0001');
+ok(!!lastModal && /二次确认/.test(lastModal.title), '功能点R7 删除走二次确认弹窗');
+global.qcUI.closeModal();
 
 /* 模板启停开关 change 事件 */
-const beforeState = D.templates().find(t => t.id === 'DCT-02').state;
+const beforeState = D.tplById('DCT-02').state;
 change({ 'data-dcqtpl': 'DCT-02' }, '');
-ok(D.templates().find(t => t.id === 'DCT-02').state !== beforeState, '功能点T4 列表开关切换模板启用状态');
+ok(D.tplById('DCT-02').state !== beforeState, '功能点T4 列表开关切换模板启用状态');
+change({ 'data-dcqtpl': 'DCT-02' }, '');
+ok(D.tplById('DCT-02').state === beforeState, '模板状态可切回');
 
-/* 导出：Blob 桩捕获 CSV 内容，createElement 桩捕获下载文件名 */
+/* 导出 */
 blobLog = []; createdEls = [];
 click('dcq:tab:病程记录');
 click('dcq:export:pending');
 const dl1 = createdEls.length ? createdEls[createdEls.length - 1].download : '';
-ok(dl1 === '待质控病程数据.csv' && blobLog.length > 0 && blobLog[blobLog.length - 1].indexOf('\ufeff') === 0 &&
-   blobLog[blobLog.length - 1].indexOf('病程ID') >= 0 && blobLog[blobLog.length - 1].indexOf('DC-') >= 0,
-  '功能点D4 批量导出待质控病程数据（CSV，含 BOM 与病程数据）');
+ok(dl1 === '待质控病程数据.csv' && blobLog.length > 0 && blobLog[blobLog.length - 1].indexOf('病程ID') >= 0,
+  '功能点D4 导出待质控病程数据（CSV）');
 blobLog = []; createdEls = [];
 click('dcq:tab:模板配置');
 click('dcq:export:tpl');
 const dl2 = createdEls.length ? createdEls[createdEls.length - 1].download : '';
-ok(dl2 === '病程模板配置清单.csv' && blobLog.length > 0 && blobLog[blobLog.length - 1].indexOf('模板名称') >= 0 && blobLog[blobLog.length - 1].indexOf('DCT-01') >= 0,
-  '功能点T6 导出病程模板配置清单（CSV）');
+ok(dl2 === '病程模板配置清单.csv' && blobLog[blobLog.length - 1].indexOf('DCT-01') >= 0,
+  '功能点T6 导出模板配置清单（CSV）');
 blobLog = []; createdEls = [];
-click('dcq:tab:关联索引');
-click('dcq:export:links');
+click('dcq:linkfield:export:DC-20260812-0001');
 const dl3 = createdEls.length ? createdEls[createdEls.length - 1].download : '';
-ok(dl3 === '病程关联数据映射清单.csv' && blobLog.length > 0 && blobLog[blobLog.length - 1].indexOf('TNM分期ID') >= 0 && blobLog[blobLog.length - 1].indexOf('DCL-001') >= 0,
-  '功能点R8 导出病程关联数据映射清单（CSV）');
+ok(/^病程关联数据_.*\.xls$/.test(dl3) && blobLog[blobLog.length - 1].indexOf('TNM分期记录') >= 0,
+  '功能点R8 详情页关联卡导出 Excel（.xls，含三类关联）');
 
 /* 路由回退 */
 fallbackLog.length = 0;
 window.renderPage('dashboard');
 ok(fallbackLog.length === 1 && fallbackLog[0] === 'dashboard', '非本模块页面 id 回退给原 renderPage（链式接管）');
 
+/* ==================== G. 闭环专项 ==================== */
+D.reset();
+D.reconcileAll();
+const fbC5 = D.courseById('DC-20260928-0005');
+ok(fbC5.qcState === '需重新审核' && fbC5.reauditNote && fbC5.reauditAt, '功能点D6 系统自动标记「需重新审核」并留痕');
+
+const fbC1 = D.courseById('DC-20260812-0001');
+const cp1 = D.completeness(fbC1);
+ok(cp1.dynMiss.length === 0 && cp1.tpl && cp1.tpl.id === 'DCT-01', '闭环F6 已填齐动态字段的病程不再报缺失');
+const tv1 = D.templateView(fbC1);
+ok(D.EXTRA_FIELDS.length === 0, '闭环F6 已无可配置的扩展字段（虚构字段全部移除）');
+
+const before8 = D.links().length;
+const del8 = D.removeLink(D.linkOf('DC-20261015-0009').id, '测试删除');
+ok(del8.ok && /复校/.test(del8.msg), '闭环F8 删除关联后立即复校');
+D.autoBindAll();
+ok(D.linkOf('DC-20261015-0009'), '闭环F8 删除后系统按患者ID自动重建关联');
+
+window.renderPage('dcq-case|DC-20260812-0001');
+click('dcq:back');
+ok(/专病病程记录台账/.test(pc.innerHTML), '闭环F10 从详情页返回台账');
+
 /* 重置演示数据 */
 D.reset();
-ok(D.courses().length === 12 && D.templates().length === 5 && D.links().length === 11, '重置演示数据恢复初始种子');
+ok(D.courses().length === 12 && D.templates().length === 11 && D.links().length === 11, '重置演示数据恢复初始种子');
 
 console.log('\n结果：' + pass + ' 通过，' + fail + ' 失败');
 process.exit(fail ? 1 : 0);

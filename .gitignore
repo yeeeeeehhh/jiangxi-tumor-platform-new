@@ -28,6 +28,12 @@
 # 文档历史快照（非 .bak 后缀，下面的 *.bak* 规则盖不住）
 *.GOOD-*
 *.keep-current-*
+# 手工快照/坏件备份（带日期后缀）
+*.final-*
+*.broken-*
+*.removed
+*.orig
+*.rej
 
 # ==== 调试、探针、截图、补丁脚本等临时文件（下划线前缀一律排除）====
 /_*
@@ -47,11 +53,13 @@ node_modules/
 /death-monitor/dist/**
 !/death-monitor/dist/assets/
 !/death-monitor/dist/assets/**
+!/death-monitor/dist/index.html
 /tumor-monitor/*
 !/tumor-monitor/dist/
 /tumor-monitor/dist/**
 !/tumor-monitor/dist/assets/
 !/tumor-monitor/dist/assets/**
+!/tumor-monitor/dist/index.html
 # 截图/符号等调试产物（下划线前缀 + 根级 png/syms）
 /*.png
 /*.syms

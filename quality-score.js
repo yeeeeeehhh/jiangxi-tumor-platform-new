@@ -152,7 +152,7 @@
     return '<span class="qs-cell" style="color:' + scoreColor(q.score) + ';font-weight:600">' + q.score + '</span>';
   }
 
-  /* 编辑表单顶部：分数 + 逐条问题清单（不写等级字样） */
+  /* 编辑表单顶部：分数 + 逐条问题清单（不写等级字样）+ 质控日志入口 */
   function qsEntryScoreBanner(card) {
     var q = scoreCard(card);
     var list = q.issues.length
@@ -164,7 +164,85 @@
     return '<div class="qs-banner">'
       + '<div class="qs-banner-score"><span class="qs-score-num" style="color:' + scoreColor(q.score) + '">' + q.score + '</span><span class="qs-score-unit">分</span></div>'
       + list
+      + '<button type="button" class="qs-log-btn" onclick="qcLogOpen()" title="查看本卡的上传、修改时间与质量问题记录">质控日志</button>'
       + '</div>';
+  }
+
+  /* ---------- 质控日志：上传时间 / 修改时间 / 命中问题 ----------
+     数据全部取自当前卡对象，不新增业务字段：
+       uploadTime  解析入库时间（HIS 临时表行、批量导入行有；手工卡缺失显示「—」）
+       reviewTime  最近一次审核/修改时刻（hisMarkReviewed 写入，未改过则为空）
+       reviewer    最近一次修改人（账号 ID）
+       error       解析/校验阶段写入的原始原因串（分号分隔）
+       qcResult    本次评分命中的规则清单（scoreHis/qcScoreCell 写回） */
+  function qcLogOf(card) {
+    var c = card || {};
+    /* 一律现场重算，保证与横幅上显示的那个分数、那份问题清单完全一致
+       （编辑态 editCardData 是副本，带入了 phone / regionPath 等字段，
+        沿用 r.qcResult 的旧分会出现横幅 53 分、日志 56 分这种自相矛盾） */
+    var q = scoreCard(c);
+    var raw = [];
+    String(c.error || '').split(/[；;]/).forEach(function (s) { s = s.trim(); if (s) raw.push(s); });
+    return {
+      id: c.id !== undefined && c.id !== null ? String(c.id) : '',
+      name: c.name || '',
+      uploadTime: c.uploadTime || '',
+      modifyTime: c.reviewTime || '',
+      operator: c.reviewer || '',
+      score: q.score,
+      status: c.validation || q.status,
+      issues: q.issues || [],
+      raw: raw
+    };
+  }
+
+  function qcLogEsc(v) {
+    return String(v === undefined || v === null || v === '' ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  /* 打开弹窗：默认读当前编辑中的卡（window.editCardData），也可传对象 */
+  function qcLogOpen(card) {
+    var c = card || window.editCardData || null;
+    if (!c) { if (typeof toast === 'function') toast('当前没有可查看的报告卡', 'error'); return; }
+    var L = qcLogOf(c);
+    var close = 'qcLogClose()';
+    var rows = [
+      ['上传时间', L.uploadTime || '—'],
+      ['修改时间', L.modifyTime || '—（本次尚未保存）'],
+      ['修改人', L.operator || '—'],
+      ['当前质量分', L.score + ' 分（校验状态：' + (L.status || '—') + '）']
+    ];
+    /* 只列「日志错误」= 解析/校验阶段写进 r.error 的原文。
+       质量分命中规则清单不在此重复展示（横幅上已有，且与原始错误口径不同，
+       并列会出现「ICD10 编号为空 / ICD10 编码缺失」这类同一件事写两遍的效果）。 */
+    var rawHtml = L.raw.length
+      ? '<ul class="qclog-list">' + L.raw.map(function (t) {
+          return '<li>' + qcLogEsc(t) + '</li>';
+        }).join('') + '</ul>'
+      : '<div class="qclog-none">无解析阶段错误记录</div>';
+    var old = document.querySelector('.qclog-overlay');
+    if (old) old.remove();
+    var box = document.createElement('div');
+    box.className = 'qclog-overlay';
+    box.innerHTML = '<div class="qclog-box">'
+      + '<div class="qclog-head"><span>质控日志</span><span class="qclog-close" onclick="' + close + '">×</span></div>'
+      + '<div class="qclog-body">'
+      + '<div class="qclog-title">报告卡 ' + qcLogEsc(L.id || '—') + (L.name ? '　' + qcLogEsc(L.name) : '') + '</div>'
+      + '<table class="qclog-meta">' + rows.map(function (r) {
+          return '<tr><th>' + r[0] + '</th><td>' + qcLogEsc(r[1]) + '</td></tr>';
+        }).join('') + '</table>'
+      + '<div class="qclog-sub">日志错误（' + L.raw.length + ' 条）</div>' + rawHtml
+      + '</div>'
+      + '<div class="qclog-foot"><button type="button" class="btn btn-ghost btn-sm" onclick="' + close + '">关闭</button></div>'
+      + '</div>';
+    box.addEventListener('click', function (e) { if (e.target === box) box.remove(); });
+    document.body.appendChild(box);
+  }
+
+  function qcLogClose() {
+    var el = document.querySelector('.qclog-overlay');
+    if (el) el.remove();
   }
 
   /* 上报门禁：分数 ≤ 80 或存在阻断项即拦截 */
@@ -180,13 +258,32 @@
   var st = document.createElement('style');
   st.textContent = [
     '.qs-cell{white-space:nowrap}',
-    '.qs-banner{border:1px solid #d1e3f8;background:#f5f9ff;border-radius:8px;padding:12px 16px;margin-bottom:14px}',
+    '.qs-banner{border:1px solid #d1e3f8;background:#f5f9ff;border-radius:8px;padding:12px 16px;margin-bottom:14px;position:relative;padding-right:112px}',
     '.qs-banner-score{display:flex;align-items:baseline;gap:4px;margin-bottom:8px}',
     '.qs-score-num{font-size:28px;font-weight:700;line-height:1}',
     '.qs-score-unit{color:#667085;font-size:13px}',
     '.qs-issue-list{margin:0;padding-left:18px;font-size:13px;color:#344054;line-height:1.9}',
     '.qs-issue-basis{color:#98a2b3;font-size:12px;margin-left:8px}',
-    '.qs-issue-none{font-size:13px;color:#16a34a}'
+    '.qs-issue-none{font-size:13px;color:#16a34a}',
+    /* 质控日志入口：贴在横幅右侧，与分数/问题清单同一视觉块 */
+    '.qs-log-btn{position:absolute;right:16px;top:14px;height:30px;padding:0 12px;border:1px solid #b6cbe6;background:#fff;color:#1d64c8;border-radius:4px;font-size:13px;cursor:pointer}',
+    '.qs-log-btn:hover{background:#eaf2ff;border-color:#1d64c8}',
+    /* 质控日志弹窗 */
+    '.qclog-overlay{position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:220;display:flex;align-items:center;justify-content:center;padding:20px}',
+    '.qclog-box{background:#fff;border-radius:8px;width:640px;max-width:100%;max-height:82vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.3)}',
+    '.qclog-head{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid #e4e7ec;font-size:15px;font-weight:600;color:#1f2937}',
+    '.qclog-close{cursor:pointer;color:#94a3b8;font-size:20px;line-height:1}',
+    '.qclog-close:hover{color:#475569}',
+    '.qclog-body{padding:16px 18px;overflow:auto;flex:1}',
+    '.qclog-title{font-size:13px;color:#475569;margin-bottom:10px}',
+    '.qclog-meta{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:16px}',
+    '.qclog-meta th{width:96px;text-align:left;color:#64748b;font-weight:500;padding:6px 8px 6px 0;vertical-align:top;white-space:nowrap}',
+    '.qclog-meta td{padding:6px 0;color:#1f2937;word-break:break-all}',
+    '.qclog-sub{font-size:13px;font-weight:600;color:#344054;margin:16px 0 6px}',
+    '.qclog-list{margin:0;padding-left:18px;font-size:13px;color:#344054;line-height:1.9}',
+    '.qclog-basis{color:#98a2b3;font-size:12px;margin-left:8px}',
+    '.qclog-none{font-size:13px;color:#16a34a}',
+    '.qclog-foot{display:flex;justify-content:flex-end;padding:10px 18px;border-top:1px solid #e4e7ec;background:#f8fafc}'
   ].join('');
   document.head.appendChild(st);
 
@@ -203,6 +300,9 @@
   window.qsEntryScoreBanner = qsEntryScoreBanner;
   window.qualityGate = qualityGate;
   window.qsSeed = seed;
+  window.qcLogOf = qcLogOf;
+  window.qcLogOpen = qcLogOpen;
+  window.qcLogClose = qcLogClose;
 
   try { seed(); } catch (e) { /* 静默：评分失败不影响页面其他功能 */ }
 })();

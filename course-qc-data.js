@@ -2,7 +2,7 @@
  * course-qc-data.js — 专病病程质控 · 数据层（window.DCQD）
  *
  * 对照《专病病程质控》3 张信息表 / 21 个功能点：
- *   1) 专病病程记录 {病程ID, 患者ID, 癌种类型, 原发灶特征, 手术方式, 放化疗方案,
+ *   1) 专病病程记录 {病程ID, 患者ID, 癌种类型, 手术方式, 手术日期, 麻醉方式, 切口愈合等级,
  *      术后30天并发症, 记录时间, 记录人}（另含手术日期，支撑 30 天窗口校验）
  *   2) 病程模板配置 {模板ID, 模板名称, 癌种适用范围, 动态字段配置, 默认值规则}
  *   3) 病程关联数据索引 {关联TNM分期ID, 关联病理ID, 关联用药记录ID}
@@ -18,14 +18,11 @@
   function dateStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function now() { var d = new Date(); return dateStr(d) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
   function today() { return dateStr(new Date()); }
-  function addDays(ds, n) { var d = new Date(String(ds).replace(/-/g, '/') + ' 00:00:00'); d.setDate(d.getDate() + n); return dateStr(d); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function seedOf(s) { var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
-  function rnd01(s) { return (seedOf(s) % 1000) / 1000; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   /* 日期差（天）：b - a */
   function dayDiff(a, b) {
@@ -37,7 +34,7 @@
   }
 
   /* ==================== localStorage ==================== */
-  var SCHEMA = 1;
+  var SCHEMA = 3; /* v3：癌种目录与六大绩效质控对齐（6 → 10 个癌种，模板同步补齐） */
   var K = {
     meta: 'jx.dcq.meta.v1', courses: 'jx.dcq.courses.v1', templates: 'jx.dcq.templates.v1',
     links: 'jx.dcq.links.v1', tnm: 'jx.dcq.tnm.v1', paths: 'jx.dcq.paths.v1',
@@ -47,7 +44,14 @@
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 静默降级内存态 */ } }
 
   /* ==================== 枚举 ==================== */
-  var CANCERS = ['肺', '乳腺', '结直肠', '胃', '肝', '宫颈'];
+  /* 癌种口径与「六大绩效质控」共用同一份目录（qc-data.js 的 CANCERS，10 个癌种）。
+     本模块按简称展示（肺 / 乳腺 / …），正好是绩效质控的 short 字段，一一对应。
+     直接从 qcSpine 取，避免两处硬编码再次漂移；测试环境没有 qcSpine 时退回同一份字面量。 */
+  var CANCERS = (function () {
+    var spine = (typeof window !== 'undefined' && window.qcSpine && window.qcSpine.CANCERS) || null;
+    if (spine && spine.length) return spine.map(function (c) { return c.short; });
+    return ['乳腺', '肺', '肝', '宫颈', '胃', '结直肠', '食管', '甲状腺', '前列腺', '肾'];
+  })();
   /* 与病理信息质控（pathology-qc-data.js）保持同一手术方式口径，便于交叉比对 */
   var SURGERY = ['根治性切除', '扩大根治切除', '姑息性切除', '局部切除', '活检', '未手术'];
   var THERAPY = ['未开始', '术前新辅助化疗', '术后辅助化疗', '同步放化疗', '单纯放疗', '靶向治疗', '免疫治疗', '不适用'];
@@ -55,32 +59,263 @@
   var TPL_STATES = ['启用', '停用'];
   var LINK_STATES = ['有效', '无效'];
   var FIELD_CN = {
-    cancerType: '癌种类型', primaryFeature: '原发灶特征', surgery: '手术方式',
+    cancerType: '癌种类型', surgery: '手术方式',
     therapy: '放化疗方案', complication: '术后30天并发症', recorder: '记录人',
-    operDate: '手术日期', recordTime: '记录时间'
+    operDate: '手术日期', recordTime: '记录时间',
+    anesMode: '麻醉方式', healingGrade: '切口愈合等级',
+    pathDiag: '病理诊断名称', dischargeDiag: '出院主要诊断', leaveWay: '离院方式'
   };
+  var BA_SOURCE = {
+    surgery: 'inpatient_operation.surgical_operation_name',
+    operDate: 'inpatient_operation.surgical_operation_time',
+    complication: 'inpatient_record_home.complication_name',
+    anesMode: 'inpatient_operation.anes_mode_name',
+    healingGrade: 'inpatient_operation.healing_grade_name',
+    pathDiag: 'inpatient_record_home.pathology_disease_name',
+    dischargeDiag: 'inpatient_record_home.discharge_diagnosis_name',
+    leaveWay: 'inpatient_record_home.leave_hospital_way_name'
+  };
+  /* 扩展字段的取值口径（动态字段表单用下拉，避免自由文本导致质量评分口径漂移） */
+  /* 扩展字段口径已清空：
+     原 margin / hilarHandling / stoma / anastomosis / axillaryLymph / pelvicLymph / recovery
+     七个字段在《江西省全民健康信息平台数据接口规范 V3.1》病案首页（CDR_6001 / inpatient_operation）
+     与病理相关表中都没有对应节点，属于演示期虚构字段，正式场景无法取数，故全部移除。
+ 切缘状态改由「关联的病理报告 margin」只读展示（见详情页病理切缘行），不再手工填写。 */
+  var EXTRA_OPTIONS = {};
+  /* 可纳入模板的扩展字段（动态字段可配置的「显示字段」全集）：
+     只放有明确取值口径的字段，这样动态字段填写与默认值都能用下拉，不必手打 */
+  var EXTRA_FIELDS = [];
+ /* 扩展字段已清空，EXTRA_REQUIRED 保持空数组（无「条件命中即必填」的扩展字段）。
+     其余扩展字段属于补充登记，条件命中后出现在表单但不强制计入完整性（避免整类病例被刷成缺失）。 */
+  var EXTRA_REQUIRED = [];
+  /* 动态显示规则的操作符：
+     等于 / 不等于 —— 与字段的某个可选值比较；
+     为空 / 不为空 —— 只判断该字段有没有填，不需要任何取值
+     这四种足够表达「A 为空则 B 不显示」「A 显示则 B 显示」这类联动。 */
+  var OPS = ['等于', '不等于', '为空', '不为空'];
+  /* 需要「条件值」的操作符（为空 / 不为空 不需要选值） */
+  var OPS_NEED_VALUE = ['等于', '不等于'];
+  /* 动态规则作用的对象：显示（条件满足时出现）或隐藏（条件满足时消失） */
+  var RULE_ACTIONS = ['显示', '隐藏'];
+  /* 各字段的可选值集合：条件值下拉、默认值下拉、动态字段填写下拉共用同一份口径
+     （COMPLICATION_STD 在下方定义，这里用 builtinOptions 惰性取用，避免声明顺序耦合） */
+  var ANES_MODES = ['全身麻醉', '椎管内麻醉', '局部麻醉', '神经阻滞麻醉', '复合麻醉', '无'];
+  var HEALING_GRADES = ['甲级愈合', '乙级愈合', '丙级愈合', '其他', '非手术切口'];
+  var LEAVE_WAYS = ['医嘱离院', '医嘱转院', '医嘱转社区/乡镇卫生院', '非医嘱离院', '死亡', '其他'];
+  var FIELD_OPTIONS = {
+    cancerType: CANCERS,
+    surgery: SURGERY,
+    therapy: THERAPY,
+    margin: EXTRA_OPTIONS.margin,
+    hilarHandling: EXTRA_OPTIONS.hilarHandling,
+    stoma: EXTRA_OPTIONS.stoma,
+    anastomosis: EXTRA_OPTIONS.anastomosis,
+    anesMode: ANES_MODES, healingGrade: HEALING_GRADES, leaveWay: LEAVE_WAYS,
+    axillaryLymph: EXTRA_OPTIONS.axillaryLymph,
+    pelvicLymph: EXTRA_OPTIONS.pelvicLymph,
+    recovery: EXTRA_OPTIONS.recovery
+  };
+  /* 条件可以引用的字段：只列有枚举取值的字段（各字段的条件值都能下拉选，规则才配得下去） */
+  var COND_FIELDS = ['cancerType', 'surgery', 'therapy', 'complication']
+    .concat(EXTRA_FIELDS).map(function (k) { return FIELD_CN[k]; });
+  /* 默认展示内容可配置的字段：字段没有数据时，页面上默认显示什么
+     （不是回填数据，只影响展示；有枚举取值的字段才配得下取值） */
+  var DEFAULT_FIELDS = ['id', 'patientId', 'patientName', 'cancerType', 'surgery', 'operDate',
+    'therapy', 'complication', 'recordTime', 'recorder', 'primaryFeature'].concat(EXTRA_FIELDS);
+  /* 模板可控制「是否显示」的字段：
+     ① 详情页「病程记录」卡片里的 15 个字段（病程ID / 患者ID / 患者姓名 / 癌种类型 / TNM分期 / 分期版本 /
+ 手术方式 / 手术日期 / 麻醉方式 / 切口愈合等级 / 放化疗方案 / 术后30天并发症 / 病理诊断名称 /
+ 出院主要诊断 / 离院方式 / 记录时间 / 记录人 / 质量评分 / 质控状态）
+ 当前无扩展字段（原演示字段在接口规范中无对应节点，已移除）。 */
+  var TPL_CORE_FIELDS = ['id', 'patientId', 'patientName', 'cancerType', 'tnm', 'tnmVersion',
+    'surgery', 'operDate', 'anesMode', 'healingGrade', 'therapy', 'complication',
+    'pathDiag', 'dischargeDiag', 'leaveWay', 'recordTime', 'recorder', 'score', 'qcState'];
+  var TPL_FIELDS = TPL_CORE_FIELDS.concat(EXTRA_FIELDS);
+  /* 字段键 → 详情页上的中文名（TPL_FIELDS 里既有病程字段键，也有只用于展示的系统字段键） */
+  var TPL_FIELD_CN = {
+    id: '病程ID', patientId: '患者ID', patientName: '患者姓名',
+    tnm: 'TNM 分期', tnmVersion: '分期版本', score: '质量评分', qcState: '质控状态'
+  };
+  function tplFieldLabel(k) { return TPL_FIELD_CN[k] || FIELD_CN[k] || k; }
+  /* 质控状态流转（单向闭环，不允许跳步） */
+  var QC_FLOW = { '待质控': ['需重新审核', '校验通过'], '需重新审核': ['待质控', '校验通过'], '校验通过': ['需重新审核'] };
   var ACTOR = '病程质控员（演示账号）';
 
-  /* 各癌种术后 30 天常见并发症白名单（演示口径，依据临床常见模式整理） */
+  /* 各癌种术后 30 天常见并发症白名单（演示口径，依据临床常见模式整理）。
+     覆盖面与癌种目录一致：十个癌种都要有白名单，否则新增癌种的并发症判定
+     会全部落到「不在常见模式内」的警告里。 */
   var COMPLICATION_STD = {
     '肺': ['肺部感染', '胸腔积液', '气胸', '支气管胸膜瘘', '肺不张', '呼吸衰竭', '心律失常', '切口感染'],
     '乳腺': ['皮下积液', '皮瓣坏死', '上肢淋巴水肿', '腋窝血肿', '切口感染', '皮下血肿'],
     '结直肠': ['吻合口瘘', '肠梗阻', '切口感染', '吻合口出血', '腹腔感染', '腹泻'],
     '胃': ['吻合口瘘', '倾倒综合征', '腹腔感染', '吻合口狭窄', '胃排空障碍', '反流性食管炎'],
     '肝': ['腹腔出血', '肝功能衰竭', '胆瘘', '腹水', '胸腔积液', '切口感染'],
-    '宫颈': ['尿潴留', '淋巴囊肿', '输尿管损伤', '下肢淋巴水肿', '膀胱阴道瘘', '切口感染']
+    '宫颈': ['尿潴留', '淋巴囊肿', '输尿管损伤', '下肢淋巴水肿', '膀胱阴道瘘', '切口感染'],
+    '食管': ['吻合口瘘', '肺部感染', '胸腔积液', '乳糜胸', '喉返神经损伤', '心律失常', '切口感染'],
+    '甲状腺': ['喉返神经损伤', '甲状旁腺功能减退', '术后出血', '切口感染', '声音嘶哑', '皮下积液'],
+    '前列腺': ['尿失禁', '尿道狭窄', '膀胱颈挛缩', '淋巴囊肿', '下肢静脉血栓', '切口感染'],
+    '肾': ['腹腔出血', '尿瘘', '肾功能不全', '胸腔积液', '切口感染', '下肢静脉血栓']
   };
   var CORE_FIELDS = [
-    ['cancerType', '癌种类型'], ['primaryFeature', '原发灶特征'], ['surgery', '手术方式'],
-    ['therapy', '放化疗方案'], ['complication', '术后30天并发症'], ['recorder', '记录人']
+    ['cancerType', '癌种类型'],
+    ['surgery', '手术方式'], ['operDate', '手术日期'], ['anesMode', '麻醉方式'], ['healingGrade', '切口愈合等级'],
+    ['therapy', '放化疗方案'], ['complication', '术后30天并发症'],
+    ['pathDiag', '病理诊断名称'], ['dischargeDiag', '出院主要诊断'], ['leaveWay', '离院方式'],
+    ['recorder', '记录人']
   ];
+  /* 并发症可选值：各癌种白名单去重（「无」置首），条件值与默认值都从这里选 */
+  var ALL_COMPLICATIONS = (function () {
+    var out = ['无'], seen = { '无': 1 };
+    Object.keys(COMPLICATION_STD).forEach(function (c) {
+      COMPLICATION_STD[c].forEach(function (x) { if (!seen[x]) { seen[x] = 1; out.push(x); } });
+    });
+    return out;
+  })();
+  FIELD_OPTIONS.complication = ALL_COMPLICATIONS;
+  /* 某字段的可选值（无枚举口径的字段返回空数组，UI 据此决定用下拉还是文本框） */
+  function optionsOf(key) { return FIELD_OPTIONS[key] || []; }
+  /* 中文标签 → 病程字段键（动态字段条件求值用） */
+  function fieldKeyOf(label) {
+    var keys = Object.keys(FIELD_CN);
+    for (var i = 0; i < keys.length; i++) if (FIELD_CN[keys[i]] === label) return keys[i];
+    return '';
+  }
+  /* 模板是否隐藏某标准字段（hiddenFields 为空 = 全部显示） */
+  function fieldHidden(tpl, key) {
+    return !!(tpl && tpl.hiddenFields && tpl.hiddenFields.indexOf(key) >= 0);
+  }
 
+  /* ==================== 模板规则：匹配 / 动态字段 / 默认值 ==================== */
+  function tplById(id) { return templatesArr().filter(function (t) { return t.id === id; })[0] || null; }
+  /* 病程当前适用的启用模板：显式指定 → 该病程当初套用的 → 按癌种取最新的启用模板 */
+  function templateFor(cOrCancer, tplId) {
+    var id = tplId || (cOrCancer && cOrCancer.tplId) || '';
+    if (id) {
+      var t = tplById(id);
+      if (t && t.state === '启用') return t;
+    }
+    var cancer = cOrCancer && cOrCancer.cancerType ? cOrCancer.cancerType : (typeof cOrCancer === 'string' ? cOrCancer : '');
+    if (!cancer) return null;
+    var list = templatesOfCancer(cancer);
+    if (!list.length) return null;
+    return list.sort(function (a, b) { return Number(b.version) - Number(a.version); })[0];
+  }
+  /* 规则求值：cond 字段的值 满足 op / value 时返回 true。
+     为空 / 不为空 只看该字段有没有填，不需要条件值（这就是「某值为空则另一个不显示」的表达方式）。 */
+  function ruleHit(rule, ctx) {
+    ctx = ctx || {};
+    /* condField 可能存「中文字段名」或「字段键」，两种都兼容 */
+    var key = fieldKeyOf(rule.condField) || (FIELD_CN[rule.condField] ? rule.condField : '');
+    var actual = key ? String(ctx[key] == null ? '' : ctx[key]).trim() : '';
+    if (rule.op === '为空') return !actual;
+    if (rule.op === '不为空') return !!actual;
+    if (!actual) return false;                     /* 字段为空时 等于/不等于 一律不成立 */
+    var v = String(rule.value == null ? '' : rule.value).trim();
+    if (rule.op === '不等于') return actual !== v;
+    return actual === v;
+  }
+  /* 规则里「被控制显示/隐藏的那个字段」的键 */
+  function ruleTargetKey(d) {
+    if (!d) return '';
+    var k = fieldKeyOf(d.show);
+    return k || (FIELD_CN[d.show] ? d.show : '');
+  }
+  /* 字段在当前病程下是否显示：模板的「字段显示」开关 + 动态规则共同决定。
+     · 扩展字段：必须被某条「显示」规则命中才出现（扩展字段本来就靠规则引入）
+     · 核心字段：模板勾了显示、且没有被「隐藏」规则命中 → 显示 */
+  function fieldVisibleInCourse(c, tpl, key) {
+    tpl = tpl || templateFor(c);
+    if (!key) return false;
+    if (fieldHidden(tpl, key)) return false;
+    var rules = (tpl && tpl.dynamicFields) || [];
+    var mine = rules.filter(function (d) { return ruleTargetKey(d) === key; });
+    if (EXTRA_FIELDS.indexOf(key) >= 0) {
+      /* 扩展字段：任一条「显示」规则命中即出现 */
+      return mine.some(function (d) { return (d.action || '显示') === '显示' && ruleHit(d, c); });
+    }
+    /* 核心字段：命中「隐藏」规则就不显示，否则按模板开关显示 */
+    var hiddenByRule = mine.some(function (d) { return d.action === '隐藏' && ruleHit(d, c); });
+    return !hiddenByRule;
+  }
+  /* 返回该病程应当显示的动态字段 [{key,label,rule,required}]，
+     供详情页把「因规则出现的字段」并进字段表。 */
+  function activeDynamicFields(c, tpl) {
+    tpl = tpl || templateFor(c);
+    if (!tpl || !tpl.dynamicFields || !tpl.dynamicFields.length) return [];
+    var seen = {}, out = [];
+    tpl.dynamicFields.forEach(function (d) {
+      var key = ruleTargetKey(d);
+      if (!key || seen[key]) return;
+      if (!fieldVisibleInCourse(c, tpl, key)) return;
+      seen[key] = 1;
+      out.push({ key: key, label: tplFieldLabel(key), rule: d, required: EXTRA_REQUIRED.indexOf(key) >= 0 });
+    });
+    return out;
+  }
+  /* 模板配置的「默认展示内容」：字段没有数据时页面显示什么。
+     结构从早期的 {字段: 值} 对象升级为规则数组 [{field, text}]，与界面上的「添加/删除规则」一一对应。
+     兼容旧数据：对象形态会被读成规则数组。
+     注意这不是回填数据——病程字段值本身不会被改写，只影响详情页/表单的展示。 */
+  function defaultRules(tpl) {
+    var d = tpl && tpl.defaults;
+    if (!d) return [];
+    if (Array.isArray(d)) {
+      return d.filter(function (r) { return r && r.field; }).map(function (r) {
+        return { field: String(r.field), text: r.text == null ? '' : String(r.text) };
+      });
+    }
+    /* 旧形态：{ therapy: '未开始', ... } */
+    return Object.keys(d).map(function (k) { return { field: k, text: d[k] == null ? '' : String(d[k]) }; });
+  }
+  /* 取某字段配置的默认展示文本（同字段多条时取第一条非空） */
+  function defaultOf(tpl, key) {
+    var hit = defaultRules(tpl).filter(function (r) { return r.field === key; })[0];
+    return hit ? String(hit.text || '') : '';
+  }
+  /* 取字段的展示文本：有值就显示值；没有值时用模板配置的默认展示内容；
+     两者都没有才返回空字符串（由调用方决定显示「缺失」还是空白）。 */
+  function displayValue(c, tpl, key) {
+    tpl = tpl || (c ? templateFor(c) : null);
+    var v = c ? c[key] : '';
+    if (v != null && String(v).trim() !== '') return { text: String(v), isDefault: false };
+    var d = defaultOf(tpl, key);
+    if (d) return { text: d, isDefault: true };
+    return { text: '', isDefault: false };
+  }
+  /* 兼容旧调用名：返回「哪些字段空着、将展示成什么」的清单，不修改记录 */
+  function applyDefaults(rec, tpl) {
+    var out = [];
+    defaultRules(tpl).forEach(function (r) {
+      if (fieldHidden(tpl, r.field)) return;
+      var empty = rec[r.field] == null || String(rec[r.field]).trim() === '';
+      if (empty && r.text) out.push(tplFieldLabel(r.field) + '（空→展示「' + r.text + '」）');
+    });
+    return out;
+  }
   /* ==================== 病程完整性 / 并发症 / 评分 ==================== */
-  function completeness(c) {
-    var filled = CORE_FIELDS.filter(function (f) { return c[f[0]] != null && String(c[f[0]]).trim() !== ''; }).length;
+  /* 完整性口径：可见的核心字段（被模板隐藏的不算）+ 需计入完整性的动态字段。
+ 动态字段全部来自标准字段（EXTRA_FIELDS 已清空），命中即出现在字段表并参与显示控制。
+     coreMiss / dynMiss 分开返回，UI 才能分别提示「核心字段缺失」与「模板动态字段缺失」。 */
+  function completeness(c, tpl) {
+    var full = tpl === undefined;
+    tpl = full ? templateFor(c) : tpl;
+    function keyOk(k) { return c[k] != null && String(c[k]).trim() !== ''; }
+    /* 核心字段是否计入：模板勾了显示，且没有被「隐藏」规则命中 */
+    var shownCore = CORE_FIELDS.filter(function (f) { return fieldVisibleInCourse(c, tpl, f[0]); });
+    var core = shownCore.filter(function (f) { return keyOk(f[0]); });
+ /* 动态字段：EXTRA_FIELDS 为空，dynList 恒为空（保留结构以兼容模板规则） */
+    var dynList = activeDynamicFields(c, tpl).filter(function (f) { return f.required; });
+    var dynOk = dynList.filter(function (f) { return keyOk(f.key); });
+    var total = shownCore.length + dynList.length, filled = core.length + dynOk.length;
     return {
-      filled: filled, total: CORE_FIELDS.length, pct: Math.round(filled / CORE_FIELDS.length * 1000) / 10,
-      miss: CORE_FIELDS.filter(function (f) { return c[f[0]] == null || String(c[f[0]]).trim() === ''; }).map(function (f) { return f[1]; })
+      filled: filled, total: total, pct: total ? Math.round(filled / total * 1000) / 10 : 100,
+      miss: shownCore.filter(function (f) { return !keyOk(f[0]); }).map(function (f) { return f[1]; })
+        .concat(dynList.filter(function (f) { return dynOk.indexOf(f) < 0; }).map(function (f) { return f.label; })),
+      coreMiss: shownCore.filter(function (f) { return !keyOk(f[0]); }).map(function (f) { return f[1]; }),
+      dynMiss: dynList.filter(function (f) { return dynOk.indexOf(f) < 0; }).map(function (f) { return f.label; }),
+      hidden: CORE_FIELDS.filter(function (f) { return fieldHidden(tpl, f[0]) || !fieldVisibleInCourse(c, tpl, f[0]); })
+        .map(function (f) { return f[1]; }),
+      tpl: tpl
     };
   }
   /* 术后并发症合理性：
@@ -123,7 +358,7 @@
     var items = [];
     var comp = completeness(c);
     items.push({
-      name: '字段完整性', got: Math.round(comp.filled / comp.total * 40), full: 40,
+      name: '字段完整性', got: comp.total ? Math.round(comp.filled / comp.total * 40) : 40, full: 40,
       fail: comp.miss.map(function (x) { return x + '缺失'; }),
       note: comp.filled + '/' + comp.total + ' 个关键字段（' + comp.pct + '%）'
     });
@@ -190,8 +425,8 @@
     if (link.medId) {
       var m = medById(link.medId);
       chk('med', m, '用药记录');
-      if (m && String(c.therapy).indexOf('未开始') >= 0 && m.status !== '未开始') {
-        out.push({ kind: 'med', level: '矛盾', detail: '病程方案为「未开始」，但关联用药记录「' + m.id + '」状态为「' + m.status + '」（' + m.regimen + '）' });
+      if (m && String(c.therapy).indexOf('未开始') >= 0) {
+        out.push({ kind: 'med', level: '矛盾', detail: '病程方案为「未开始」，但存在关联用药记录「' + m.id + '」（' + m.drugName + '，用药 ' + m.days + ' 天）' });
       }
     }
     return out;
@@ -211,149 +446,219 @@
       if (c.therapy && c.therapy.indexOf('未开始') < 0 && c.therapy !== '不适用' && !hasM) miss.push('用药记录');
       if (miss.length) out.push({
         courseId: c.id, patientId: c.patientId, patientName: c.patientName, cancerType: c.cancerType,
-        missing: miss, badLinks: linksArr().filter(function (x) { return x.courseId === c.id && x.state === '无效'; }).length
+        missing: miss
       });
     });
     return out;
   }
 
-  /* 病程全量问题清单：完整性 + 并发症 + 及时性 + 关联一致性/缺失 */
+  /* 病程全量问题清单：完整性 + 动态字段 + 并发症 + 及时性 + 关联一致性/缺失
+     每条问题带 fix 字段，指向能直接修好它的动作（闭环用）：
+       fix = 'edit'    → 修正病程表单（EMR 补录）
+       fix = 'bind'    → 在详情页「该病程的全部关联数据」里绑定对应数据（bind = tnm | path | med）
+       fix = 'link'    → 打开该病程的关联记录（更换/解绑） */
   function checkCourse(c) {
     var issues = [];
     var comp = completeness(c);
-    comp.miss.forEach(function (m) { issues.push({ type: '完整性', level: '缺失', detail: m + '缺失', suggest: '补录' + m }); });
+    comp.coreMiss.forEach(function (m) { issues.push({ type: '完整性', level: '缺失', detail: m + '缺失', suggest: '补录' + m, fix: 'edit' }); });
+    comp.dynMiss.forEach(function (m) { issues.push({ type: '动态字段', level: '缺失', detail: '模板动态字段「' + m + '」条件满足但未填写', suggest: '补录' + m, fix: 'edit' }); });
     var cv = validateComplication(c);
-    if (!cv.ok) issues.push({ type: '并发症合理性', level: cv.level, detail: cv.reason, suggest: cv.suggest });
+    if (!cv.ok) issues.push({ type: '并发症合理性', level: cv.level, detail: cv.reason, suggest: cv.suggest, fix: 'edit' });
     var tl = timeliness(c);
-    if (tl.days != null && tl.days > 7) issues.push({ type: '记录及时性', level: '警告', detail: tl.note, suggest: '术后 7 天内完成病程记录' });
-    if (tl.days == null && !c.operDate) issues.push({ type: '记录及时性', level: '警告', detail: '手术日期缺失，无法校验术后 30 天窗口', suggest: '补录手术日期' });
+    if (tl.days != null && tl.days > 7) issues.push({ type: '记录及时性', level: '警告', detail: tl.note, suggest: '术后 7 天内完成病程记录', fix: 'edit' });
+    if (tl.days == null && !c.operDate) issues.push({ type: '记录及时性', level: '警告', detail: '手术日期缺失，无法校验术后 30 天窗口', suggest: '补录手术日期', fix: 'edit' });
     var link = linkOf(c.id);
     if (link) consistencyIssues(link).forEach(function (x) {
-      issues.push({ type: '关联一致性', level: x.level, detail: x.detail, suggest: '核对并修正关联关系' });
+      issues.push({ type: '关联一致性', level: x.level, detail: x.detail, suggest: '核对并修正关联关系', fix: 'link', bind: x.kind });
     });
     missingLinks().filter(function (m) { return m.courseId === c.id; }).forEach(function (m) {
-      issues.push({ type: '关联缺失', level: '提示', detail: '缺少关键关联数据：' + m.missing.join('、'), suggest: '在「关联索引」页签补绑' });
+      issues.push({
+        type: '关联缺失', level: '提示', detail: '缺少关键关联数据：' + m.missing.join('、'), fix: 'bind',
+        bind: m.missing.indexOf('TNM分期') >= 0 ? 'tnm' : m.missing.indexOf('病理报告') >= 0 ? 'path' : 'med',
+        suggest: '在病程详情页「该病程的全部关联数据」中补绑'
+      });
     });
     return issues;
   }
 
   /* ==================== 种子：病程记录（12 条） ==================== */
-  /* 字段：id 病程ID / patientId / patientName / cancerType / primaryFeature 原发灶特征 /
+ /* 字段：id 病程ID / patientId / patientName / cancerType 癌种类型 / surgery 手术方式 /
      surgery 手术方式 / therapy 放化疗方案 / complication 术后30天并发症 / operDate 手术日期 /
-     recordTime 记录时间 / recorder 记录人 / qcState / reauditNote / score / logs */
+     recordTime 记录时间 / recorder 记录人 / tplId 套用的病程模板 / 扩展字段（margin 等）/
+     qcState 质控状态 / reaudit* 重审留痕 / score 质量评分
+     操作留痕只存一份（全局 logs 表，按 courseId 归属），不再在病程对象里冗余一份 */
   function mkCourse(r) {
-    return {
+    var c = {
       id: r.id, patientId: r.patientId, patientName: r.patientName, cancerType: r.cancerType,
-      primaryFeature: r.primaryFeature, surgery: r.surgery, therapy: r.therapy,
+      surgery: r.surgery, therapy: r.therapy,
       complication: r.complication, operDate: r.operDate, recordTime: r.recordTime,
-      recorder: r.recorder, qcState: r.qcState || '待质控', reauditNote: r.reauditNote || '',
-      score: null, logs: [{ at: r.recordTime, actor: r.recorder || '系统', action: '新建病程记录', note: '来源：EMR 病程模块（演示）' }]
+      anesMode: r.anesMode || '', healingGrade: r.healingGrade || '',
+      pathDiag: r.pathDiag || '', dischargeDiag: r.dischargeDiag || '', leaveWay: r.leaveWay || '',
+      recorder: r.recorder, tplId: r.tplId || '',
+      qcState: r.qcState || '待质控', reauditNote: r.reauditNote || '',
+      reauditAt: r.reauditAt || '', reauditBy: r.reauditBy || '',
+      score: null
     };
+    /* EXTRA_FIELDS 已清空：不再写入演示扩展字段 */
+    return c;
   }
   var seedCourses = [
-    /* 标准数据（逻辑全通过） */
-    { id: 'DC-20260812-0001', patientId: 'P-31001', patientName: '王建国', cancerType: '肺', primaryFeature: '左肺上叶 2.8cm 毛玻璃结节，胸膜牵拉', surgery: '根治性切除', therapy: '术后辅助化疗（TP 方案×4 周期）', complication: '无', operDate: '2026-08-10', recordTime: '2026-08-12 09:30', recorder: '王病程', qcState: '校验通过' },
-    { id: 'DC-20260819-0002', patientId: 'P-31002', patientName: '李秀英', cancerType: '乳腺', primaryFeature: '左乳外上象限 1.5cm 结节，质硬', surgery: '根治性切除', therapy: '未开始', complication: '皮下积液', operDate: '2026-08-17', recordTime: '2026-08-19 15:10', recorder: '李病程', qcState: '校验通过' },
-    { id: 'DC-20260902-0003', patientId: 'P-31003', patientName: '陈志强', cancerType: '结直肠', primaryFeature: '乙状结肠溃疡型肿块，侵占浆膜', surgery: '根治性切除', therapy: '术后辅助化疗（XELOX×6 周期）', complication: '吻合口瘘', operDate: '2026-08-30', recordTime: '2026-09-02 11:20', recorder: '陈病程', qcState: '校验通过' },
+ /* 标准数据（逻辑全通过）；其余病例故意留部分字段空 → 复校时提示缺失 */
+    { id: 'DC-20260812-0001', patientId: 'P-31001', patientName: '王建国', cancerType: '肺', surgery: '根治性切除', therapy: '术后辅助化疗（TP 方案×4 周期）', complication: '无', operDate: '2026-08-10', recordTime: '2026-08-12 09:30', recorder: '王病程', tplId: 'DCT-01', qcState: '校验通过', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '浸润性腺癌', dischargeDiag: '左肺上叶恶性肿瘤', leaveWay: '医嘱离院',},
+    { id: 'DC-20260819-0002', patientId: 'P-31002', patientName: '李秀英', cancerType: '乳腺', surgery: '根治性切除', therapy: '未开始', complication: '皮下积液', operDate: '2026-08-17', recordTime: '2026-08-19 15:10', recorder: '李病程', qcState: '校验通过', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '浸润性导管癌', dischargeDiag: '左乳恶性肿瘤', leaveWay: '医嘱离院',},
+    { id: 'DC-20260902-0003', patientId: 'P-31003', patientName: '陈志强', cancerType: '结直肠', surgery: '根治性切除', therapy: '术后辅助化疗（XELOX×6 周期）', complication: '吻合口瘘', operDate: '2026-08-30', recordTime: '2026-09-02 11:20', recorder: '陈病程', qcState: '校验通过', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '乙状结肠腺癌', dischargeDiag: '乙状结肠恶性肿瘤', leaveWay: '医嘱离院',},
     /* 字段缺失 */
-    { id: 'DC-20260915-0004', patientId: 'P-31004', patientName: '周敏', cancerType: '肺', primaryFeature: '', surgery: '根治性切除', therapy: '', complication: '无', operDate: '2026-09-13', recordTime: '2026-09-15 10:00', recorder: '周病程' },
+    { id: 'DC-20260915-0004', patientId: 'P-31004', patientName: '周敏', cancerType: '肺', surgery: '根治性切除', therapy: '', complication: '无', operDate: '2026-09-13', recordTime: '2026-09-15 10:00', recorder: '周病程', anesMode: '', healingGrade: '', pathDiag: '', dischargeDiag: '', leaveWay: '',},
     /* 并发症矛盾（未手术 + 术后并发症） */
-    { id: 'DC-20260928-0005', patientId: 'P-31005', patientName: '张伟', cancerType: '胃', primaryFeature: '胃窦部 4cm 溃疡型肿物', surgery: '未手术', therapy: '术前新辅助化疗（SOX×3 周期）', complication: '吻合口瘘', operDate: '', recordTime: '2026-09-28 09:40', recorder: '张病程', qcState: '需重新审核', reauditNote: '并发症与手术方式矛盾，需核实手术记录' },
+    { id: 'DC-20260928-0005', patientId: 'P-31005', patientName: '张伟', cancerType: '胃', surgery: '未手术', therapy: '术前新辅助化疗（SOX×3 周期）', complication: '吻合口瘘', operDate: '', recordTime: '2026-09-28 09:40', recorder: '张病程', qcState: '需重新审核', reauditNote: '并发症与手术方式矛盾，需核实手术记录', anesMode: '', healingGrade: '', pathDiag: '', dischargeDiag: '胃窦恶性肿瘤', leaveWay: '医嘱离院',},
     /* 关联矛盾：用药已开始但方案未开始 + TNM 版本过期 */
-    { id: 'DC-20261003-0006', patientId: 'P-31006', patientName: '冯刚', cancerType: '肝', primaryFeature: '右肝叶 5.5cm 肿块，门静脉侵犯可疑', surgery: '局部切除', therapy: '未开始', complication: '无', operDate: '2026-10-01', recordTime: '2026-10-03 14:20', recorder: '冯病程' },
+    { id: 'DC-20261003-0006', patientId: 'P-31006', patientName: '冯刚', cancerType: '肝', surgery: '局部切除', therapy: '未开始', complication: '无', operDate: '2026-10-01', recordTime: '2026-10-03 14:20', recorder: '冯病程', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '肝细胞癌', dischargeDiag: '', leaveWay: '医嘱离院',},
     /* 及时性差（手术后 20 天记录） */
-    { id: 'DC-20261008-0007', patientId: 'P-31007', patientName: '郑丽', cancerType: '乳腺', primaryFeature: '右乳内上象限 2cm 肿块，皮肤凹陷', surgery: '扩大根治切除', therapy: '术后辅助化疗（AC-T 方案）', complication: '无', operDate: '2026-09-18', recordTime: '2026-10-08 16:30', recorder: '郑病程' },
+    { id: 'DC-20261008-0007', patientId: 'P-31007', patientName: '郑丽', cancerType: '乳腺', surgery: '扩大根治切除', therapy: '术后辅助化疗（AC-T 方案）', complication: '无', operDate: '2026-09-18', recordTime: '2026-10-08 16:30', recorder: '郑病程', anesMode: '全身麻醉', healingGrade: '乙级愈合', pathDiag: '浸润性导管癌', dischargeDiag: '右乳恶性肿瘤', leaveWay: '医嘱离院',},
     /* 并发症不在常见模式 */
-    { id: 'DC-20261012-0008', patientId: 'P-31008', patientName: '曹阳', cancerType: '宫颈', primaryFeature: '宫颈后唇菜花型肿物', surgery: '根治性切除', therapy: '同步放化疗', complication: '不明原因发热', operDate: '2026-10-10', recordTime: '2026-10-12 08:50', recorder: '曹病程' },
+    { id: 'DC-20261012-0008', patientId: 'P-31008', patientName: '曹阳', cancerType: '宫颈', surgery: '根治性切除', therapy: '同步放化疗', complication: '不明原因发热', operDate: '2026-10-10', recordTime: '2026-10-12 08:50', recorder: '曹病程', anesMode: '椎管内麻醉', healingGrade: '乙级愈合', pathDiag: '宫颈鳞状细胞癌', dischargeDiag: '宫颈恶性肿瘤', leaveWay: '医嘱离院',},
     /* 缺用药关联（方案已开始但未绑用药） */
-    { id: 'DC-20261015-0009', patientId: 'P-31009', patientName: '谢芳', cancerType: '肺', primaryFeature: '左肺下叶 2.2cm 实性结节', surgery: '根治性切除', therapy: '术后辅助化疗（培美曲塞+铂类）', complication: '无', operDate: '2026-10-13', recordTime: '2026-10-15 10:30', recorder: '谢病程' },
+    { id: 'DC-20261015-0009', patientId: 'P-31009', patientName: '谢芳', cancerType: '肺', surgery: '根治性切除', therapy: '术后辅助化疗（培美曲塞+铂类）', complication: '无', operDate: '2026-10-13', recordTime: '2026-10-15 10:30', recorder: '谢病程', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '浸润性腺癌', dischargeDiag: '左肺下叶恶性肿瘤', leaveWay: '医嘱离院',},
     /* 缺并发症 + 缺记录人 */
-    { id: 'DC-20261021-0010', patientId: 'P-31010', patientName: '徐勇', cancerType: '结直肠', primaryFeature: '升结肠隆起型病变 3cm', surgery: '姑息性切除', therapy: '靶向治疗（贝伐珠单抗）', complication: '', operDate: '2026-10-19', recordTime: '2026-10-21 13:00', recorder: '' },
-    { id: 'DC-20261025-0011', patientId: 'P-31011', patientName: '高峰', cancerType: '胃', primaryFeature: '贲门部溃疡 3.5cm', surgery: '根治性切除', therapy: '术后辅助化疗（FOLFOX）', complication: '无', operDate: '2026-10-23', recordTime: '2026-10-25 09:15', recorder: '高病程', qcState: '校验通过' },
+    { id: 'DC-20261021-0010', patientId: 'P-31010', patientName: '徐勇', cancerType: '结直肠', surgery: '姑息性切除', therapy: '靶向治疗（贝伐珠单抗）', complication: '', operDate: '2026-10-19', recordTime: '2026-10-21 13:00', recorder: '', anesMode: '全身麻醉', healingGrade: '', pathDiag: '升结肠腺癌', dischargeDiag: '升结肠恶性肿瘤', leaveWay: '医嘱离院',},
+    { id: 'DC-20261025-0011', patientId: 'P-31011', patientName: '高峰', cancerType: '胃', surgery: '根治性切除', therapy: '术后辅助化疗（FOLFOX）', complication: '无', operDate: '2026-10-23', recordTime: '2026-10-25 09:15', recorder: '高病程', qcState: '校验通过', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '贲门腺癌', dischargeDiag: '贲门恶性肿瘤', leaveWay: '医嘱离院',},
     /* 缺手术日期 + 病理报告晚于记录（时序矛盾） */
-    { id: 'DC-20261028-0012', patientId: 'P-31012', patientName: '吕婷', cancerType: '肺', primaryFeature: '右肺中叶 2.5cm 结节', surgery: '活检', therapy: '未开始', complication: '无', operDate: '', recordTime: '2026-10-28 15:40', recorder: '吕病程' }
+    { id: 'DC-20261028-0012', patientId: 'P-31012', patientName: '吕婷', cancerType: '肺', surgery: '活检', therapy: '未开始', complication: '无', operDate: '', recordTime: '2026-10-28 15:40', recorder: '吕病程', anesMode: '局部麻醉', healingGrade: '非手术切口', pathDiag: '', dischargeDiag: '右肺中叶恶性肿瘤', leaveWay: '医嘱离院',}
   ];
 
-  /* ==================== 种子：病程模板（5 条，含同癌种两版本） ==================== */
+  /* ==================== 种子：病程模板（11 条，10 癌种全覆盖 + 肺癌旧版过渡） ==================== */
   /* 字段：id / name / cancerTypes 癌种适用范围 / version / state 启用状态 /
-     dynamicFields 动态字段配置 [{show,condField,op,value}] / defaults 默认值规则 {字段:默认值} */
+     dynamicFields 动态字段配置 [{show,condField,op,value}] / defaults 默认值规则 {字段:默认值} /
+     hiddenFields 隐藏的标准字段（空 = 全部显示） */
   var seedTemplates = [
     {
       id: 'DCT-01', name: '肺癌根治术后病程模板', cancerTypes: ['肺'], version: 3, state: '启用',
       dynamicFields: [
-        { show: '切缘状态', condField: '手术方式', op: '等于', value: '根治性切除' },
-        { show: '淋巴结清扫数', condField: '手术方式', op: '等于', value: '根治性切除' }
+        /* 根治性切除才需要看切口愈合等级；活检/未手术不适用 */
+        { show: '切口愈合等级', condField: '手术方式', op: '不等于', value: '活检', action: '显示' }
       ],
-      defaults: { therapy: '未开始', complication: '无' },
-      editor: '王模板', updatedAt: '2026-09-20', desc: '适用于肺癌根治性切除术后的病程记录，动态显示切缘与淋巴结字段。'
+      defaults: [ { field: 'therapy', text: '未开始' }, { field: 'complication', text: '无' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-20', desc: '适用于肺癌根治性切除术后的病程记录。'
     },
     {
       id: 'DCT-02', name: '肺癌姑息治疗病程模板', cancerTypes: ['肺'], version: 1, state: '启用',
-      dynamicFields: [{ show: '姑息治疗线数', condField: '手术方式', op: '等于', value: '姑息性切除' }],
-      defaults: { therapy: '未开始' },
-      editor: '王模板', updatedAt: '2026-08-15', desc: '适用于晚期肺癌姑息治疗与随访期病程记录。'
+      dynamicFields: [],
+      defaults: [ { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-08-15', desc: '适用于晚期肺癌姑息治疗与随访期病程记录。'
     },
     {
       id: 'DCT-03', name: '乳腺癌改良根治病程模板', cancerTypes: ['乳腺'], version: 2, state: '启用',
-      dynamicFields: [{ show: '腋窝淋巴结清扫数', condField: '手术方式', op: '包含', value: '根治' }],
-      defaults: { complication: '无', therapy: '未开始' },
-      editor: '李模板', updatedAt: '2026-09-28', desc: '适用于乳腺癌改良根治术，动态显示腋窝淋巴结清扫字段。'
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-28', desc: '适用于乳腺癌改良根治术后的病程记录。'
     },
     {
       id: 'DCT-04', name: '消化道肿瘤通用病程模板', cancerTypes: ['结直肠', '胃'], version: 1, state: '启用',
-      dynamicFields: [{ show: '吻合口情况', condField: '手术方式', op: '包含', value: '切除' }],
-      defaults: { complication: '无' },
-      editor: '陈模板', updatedAt: '2026-07-12', desc: '结直肠癌 / 胃癌通用，重点记录吻合口相关并发症。'
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' } ],
+      hiddenFields: [],
+      updatedAt: '2026-07-12', desc: '结直肠癌 / 胃癌通用病程模板。'
+    },
+    {
+      id: 'DCT-06', name: '肝癌切除术病程模板', cancerTypes: ['肝'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-07-20', desc: '肝癌切除术后专用病程模板。'
+    },
+    {
+      id: 'DCT-07', name: '宫颈癌根治术后病程模板', cancerTypes: ['宫颈'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-08-02', desc: '宫颈癌根治性切除术后专用病程模板。'
     },
     {
       id: 'DCT-05', name: '肺癌病程模板（旧版）', cancerTypes: ['肺'], version: 1, state: '停用',
-      dynamicFields: [{ show: '切缘状态', condField: '手术方式', op: '等于', value: '根治性切除' }],
-      defaults: { therapy: '未开始' },
-      editor: '系统预置', updatedAt: '2026-03-01', fromId: '', desc: '已被 DCT-01 v3 取代，保留用于历史病程追溯（停用状态）。'
+      dynamicFields: [],
+      defaults: [ { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-03-01', desc: '已被 DCT-01 v3 取代，保留用于历史病程追溯（停用状态）。'
+    },
+    /* 与六大绩效质控癌种目录对齐后新增的 4 个癌种模板：
+       癌种目录扩到 10 个，每个癌种都要有可套用的启用模板，否则该癌种的病程
+       取不到模板（字段显示 / 联动 / 默认值全部失效）。 */
+    {
+      id: 'DCT-08', name: '食管癌根治病程模板', cancerTypes: ['食管'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-05', desc: '食管癌根治性切除术后专用病程模板。'
+    },
+    {
+      id: 'DCT-09', name: '甲状腺癌手术病程模板', cancerTypes: ['甲状腺'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-05', desc: '甲状腺癌手术（含腺叶切除 / 全切）术后病程模板。'
+    },
+    {
+      id: 'DCT-10', name: '前列腺癌根治病程模板', cancerTypes: ['前列腺'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-05', desc: '前列腺癌根治性切除术后专用病程模板。'
+    },
+    {
+      id: 'DCT-11', name: '肾癌切除术病程模板', cancerTypes: ['肾'], version: 1, state: '启用',
+      dynamicFields: [],
+      defaults: [ { field: 'complication', text: '无' }, { field: 'therapy', text: '未开始' } ],
+      hiddenFields: [],
+      updatedAt: '2026-09-05', desc: '肾癌根治性 / 部分切除术后专用病程模板。'
     }
   ];
 
   /* ==================== 种子：关联实体（模拟外部系统） ==================== */
   /* TNM 分期记录：同一患者可有多个版本（用于"分期版本不一致"校验） */
   var seedTnm = [
-    { id: 'TNM-20260808-01', patientId: 'P-31001', tnm: 'cT1bN0M0', stage: 'IA', version: 1, assessedAt: '2026-08-08', assessor: '影像科·刘医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260816-01', patientId: 'P-31002', tnm: 'cT1N0M0', stage: 'IA', version: 1, assessedAt: '2026-08-16', assessor: '影像科·刘医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260828-01', patientId: 'P-31003', tnm: 'cT3N1M0', stage: 'IIIB', version: 1, assessedAt: '2026-08-28', assessor: '影像科·黄医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260911-01', patientId: 'P-31004', tnm: 'cT2N1M0', stage: 'IIA', version: 1, assessedAt: '2026-09-11', assessor: '影像科·黄医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260920-01', patientId: 'P-31005', tnm: 'cT3N0M0', stage: 'IIB', version: 1, assessedAt: '2026-09-20', assessor: '影像科·周医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260930-02', patientId: 'P-31005', tnm: 'cT4aN2M0', stage: 'IIIC', version: 2, assessedAt: '2026-09-30', assessor: '影像科·周医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260929-01', patientId: 'P-31006', tnm: 'cT2N0M0', stage: 'IB', version: 1, assessedAt: '2026-09-29', assessor: '影像科·刘医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261020-02', patientId: 'P-31006', tnm: 'cT3N1M0', stage: 'IIIA', version: 2, assessedAt: '2026-10-20', assessor: '影像科·刘医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20260916-01', patientId: 'P-31007', tnm: 'cT2N1M0', stage: 'IIB', version: 1, assessedAt: '2026-09-16', assessor: '影像科·黄医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261009-01', patientId: 'P-31008', tnm: 'cT2N0M0', stage: 'IB', version: 1, assessedAt: '2026-10-09', assessor: '影像科·周医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261012-01', patientId: 'P-31009', tnm: 'cT1aN0M0', stage: 'IA1', version: 1, assessedAt: '2026-10-12', assessor: '影像科·刘医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261017-01', patientId: 'P-31010', tnm: 'cT3N1M0', stage: 'IIIB', version: 1, assessedAt: '2026-10-17', assessor: '影像科·黄医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261021-01', patientId: 'P-31011', tnm: 'cT3N0M0', stage: 'IIB', version: 1, assessedAt: '2026-10-21', assessor: '影像科·周医师', source: '肿瘤登记系统' },
-    { id: 'TNM-20261026-01', patientId: 'P-31012', tnm: 'cT1bN0M0', stage: 'IA', version: 1, assessedAt: '2026-10-26', assessor: '影像科·刘医师', source: '肿瘤登记系统' }
+    { id: 'TNM-20260808-01', patientId: 'P-31001', tnm: 'cT1bN0M0', stage: 'IA', version: 1, assessedAt: '2026-08-08' },
+    { id: 'TNM-20260816-01', patientId: 'P-31002', tnm: 'cT1N0M0', stage: 'IA', version: 1, assessedAt: '2026-08-16' },
+    { id: 'TNM-20260828-01', patientId: 'P-31003', tnm: 'cT3N1M0', stage: 'IIIB', version: 1, assessedAt: '2026-08-28' },
+    { id: 'TNM-20260911-01', patientId: 'P-31004', tnm: 'cT2N1M0', stage: 'IIA', version: 1, assessedAt: '2026-09-11' },
+    { id: 'TNM-20260920-01', patientId: 'P-31005', tnm: 'cT3N0M0', stage: 'IIB', version: 1, assessedAt: '2026-09-20' },
+    { id: 'TNM-20260930-02', patientId: 'P-31005', tnm: 'cT4aN2M0', stage: 'IIIC', version: 2, assessedAt: '2026-09-30' },
+    { id: 'TNM-20260929-01', patientId: 'P-31006', tnm: 'cT2N0M0', stage: 'IB', version: 1, assessedAt: '2026-09-29' },
+    { id: 'TNM-20261020-02', patientId: 'P-31006', tnm: 'cT3N1M0', stage: 'IIIA', version: 2, assessedAt: '2026-10-20' },
+    { id: 'TNM-20260916-01', patientId: 'P-31007', tnm: 'cT2N1M0', stage: 'IIB', version: 1, assessedAt: '2026-09-16' },
+    { id: 'TNM-20261009-01', patientId: 'P-31008', tnm: 'cT2N0M0', stage: 'IB', version: 1, assessedAt: '2026-10-09' },
+    { id: 'TNM-20261012-01', patientId: 'P-31009', tnm: 'cT1aN0M0', stage: 'IA1', version: 1, assessedAt: '2026-10-12' },
+    { id: 'TNM-20261017-01', patientId: 'P-31010', tnm: 'cT3N1M0', stage: 'IIIB', version: 1, assessedAt: '2026-10-17' },
+    { id: 'TNM-20261021-01', patientId: 'P-31011', tnm: 'cT3N0M0', stage: 'IIB', version: 1, assessedAt: '2026-10-21' },
+    { id: 'TNM-20261026-01', patientId: 'P-31012', tnm: 'cT1bN0M0', stage: 'IA', version: 1, assessedAt: '2026-10-26' }
   ];
   var seedPaths = [
-    { id: 'BL-20260811-0031', patientId: 'P-31001', histo: '8140/3', histoName: '浸润性腺癌', margin: '阴性', reportAt: '2026-08-11', hospital: '江西省肿瘤医院' },
-    { id: 'BL-20260818-0044', patientId: 'P-31002', histo: '8500/3', histoName: '浸润性导管癌', margin: '阴性', reportAt: '2026-08-18', hospital: '南昌大学第二附属医院' },
-    { id: 'BL-20260901-0017', patientId: 'P-31003', histo: '8140/3', histoName: '腺癌', margin: '阴性', reportAt: '2026-09-01', hospital: '九江市第一人民医院' },
-    { id: 'BL-20260914-0062', patientId: 'P-31004', histo: '8070/3', histoName: '鳞状细胞癌', margin: '阳性', reportAt: '2026-09-14', hospital: '江西省肿瘤医院' },
-    { id: 'BL-20260820-0038', patientId: 'P-31006', histo: '8170/3', histoName: '肝细胞癌', margin: '阴性', reportAt: '2026-08-20', hospital: '南昌市第一人民医院' },
-    { id: 'BL-20260927-0028', patientId: 'P-31007', histo: '8500/3', histoName: '浸润性导管癌', margin: '阴性', reportAt: '2026-09-27', hospital: '上饶市人民医院' },
-    { id: 'BL-20261007-0059', patientId: 'P-31008', histo: '8070/3', histoName: '鳞状细胞癌', margin: '阴性', reportAt: '2026-10-07', hospital: '赣州市肿瘤医院' },
-    { id: 'BL-20261013-0067', patientId: 'P-31009', histo: '8140/3', histoName: '浸润性腺癌', margin: '阴性', reportAt: '2026-10-13', hospital: '江西省肿瘤医院' },
-    { id: 'BL-20261024-0052', patientId: 'P-31011', histo: '8140/3', histoName: '腺癌', margin: '阴性', reportAt: '2026-10-24', hospital: '宜春市人民医院' },
-    { id: 'BL-20261102-0071', patientId: 'P-31012', histo: '8140/3', histoName: '浸润性腺癌', margin: '阴性', reportAt: '2026-11-02', hospital: '江西省肿瘤医院' }
+    { id: 'BL-20260811-0031', patientId: 'P-31001', histo: '8140/3', histoName: '浸润性腺癌', reportAt: '2026-08-11' },
+    { id: 'BL-20260818-0044', patientId: 'P-31002', histo: '8500/3', histoName: '浸润性导管癌', reportAt: '2026-08-18' },
+    { id: 'BL-20260901-0017', patientId: 'P-31003', histo: '8140/3', histoName: '腺癌', reportAt: '2026-09-01' },
+    { id: 'BL-20260914-0062', patientId: 'P-31004', histo: '8070/3', histoName: '鳞状细胞癌', reportAt: '2026-09-14' },
+    { id: 'BL-20260820-0038', patientId: 'P-31006', histo: '8170/3', histoName: '肝细胞癌', reportAt: '2026-08-20' },
+    { id: 'BL-20260927-0028', patientId: 'P-31007', histo: '8500/3', histoName: '浸润性导管癌', reportAt: '2026-09-27' },
+    { id: 'BL-20261007-0059', patientId: 'P-31008', histo: '8070/3', histoName: '鳞状细胞癌', reportAt: '2026-10-07' },
+    { id: 'BL-20261013-0067', patientId: 'P-31009', histo: '8140/3', histoName: '浸润性腺癌', reportAt: '2026-10-13' },
+    { id: 'BL-20261024-0052', patientId: 'P-31011', histo: '8140/3', histoName: '腺癌', reportAt: '2026-10-24' },
+    { id: 'BL-20261102-0071', patientId: 'P-31012', histo: '8140/3', histoName: '浸润性腺癌', reportAt: '2026-11-02' }
   ];
+    /* 用药记录：字段口径对齐《江西省全民健康信息平台数据接口规范 V3.1》
+     治疗记录-用药（treatment_drug）：药物代码 / 药物名称 / 药物用法 / 药物使用天数 / 药物不良反应标志。
+     规范里没有「方案名 / 周期数 / 用药状态」节点，故不再保留这三个字段。 */
   var seedMeds = [
-    { id: 'MED-20260820-01', patientId: 'P-31001', regimen: 'TP 方案', drug: '紫杉醇 + 顺铂', cycles: 4, startAt: '2026-08-25', status: '进行中' },
-    { id: 'MED-20260905-02', patientId: 'P-31003', regimen: 'XELOX 方案', drug: '奥沙利铂 + 卡培他滨', cycles: 6, startAt: '2026-09-10', status: '进行中' },
-    { id: 'MED-20261005-03', patientId: 'P-31006', regimen: '靶向治疗', drug: '仑伐替尼', cycles: 0, startAt: '2026-10-05', status: '进行中' },
-    { id: 'MED-20260925-04', patientId: 'P-31007', regimen: 'AC-T 方案', drug: '多柔比星 + 环磷酰胺 / 紫杉醇', cycles: 8, startAt: '2026-10-01', status: '进行中' },
-    { id: 'MED-20261015-05', patientId: 'P-31008', regimen: '同步放化疗', drug: '顺铂 + 放疗 28 次', cycles: 1, startAt: '2026-10-14', status: '进行中' },
-    { id: 'MED-20260910-09', patientId: 'P-31005', regimen: 'SOX 方案', drug: '替吉奥 + 奥沙利铂', cycles: 3, startAt: '2026-09-05', status: '已完成' },
-    { id: 'MED-20261018-06', patientId: 'P-31009', regimen: '培美曲塞 + 铂类', drug: '培美曲塞二钠 + 卡铂', cycles: 4, startAt: '2026-10-18', status: '进行中' },
-    { id: 'MED-20261022-07', patientId: 'P-31010', regimen: '靶向治疗', drug: '贝伐珠单抗', cycles: 6, startAt: '2026-10-22', status: '进行中' },
-    { id: 'MED-20261028-08', patientId: 'P-31011', regimen: 'FOLFOX 方案', drug: '奥沙利铂 + 亚叶酸钙 + 5-FU', cycles: 6, startAt: '2026-10-26', status: '进行中' },
-    { id: 'MED-20260815-10', patientId: 'P-31002', regimen: '—', drug: '—', cycles: 0, startAt: '2026-08-20', status: '未开始' }
+    { id: 'MED-20260820-01', patientId: 'P-31001', drugName: '紫杉醇', usage: '静脉滴注', days: 3, adverse: false, startAt: '2026-08-20' },
+    { id: 'MED-20260905-02', patientId: 'P-31003', drugName: '奥沙利铂', usage: '静脉滴注', days: 2, adverse: true, startAt: '2026-09-05' },
+    { id: 'MED-20261005-03', patientId: 'P-31006', drugName: '仑伐替尼', usage: '口服', days: 14, adverse: false, startAt: '2026-10-05' },
+    { id: 'MED-20260925-04', patientId: 'P-31007', drugName: '多柔比星', usage: '静脉注射', days: 1, adverse: false, startAt: '2026-09-25' },
+    { id: 'MED-20261015-05', patientId: 'P-31008', drugName: '顺铂', usage: '静脉滴注', days: 5, adverse: true, startAt: '2026-10-15' },
+    { id: 'MED-20260910-09', patientId: 'P-31005', drugName: '替吉奥', usage: '口服', days: 14, adverse: false, startAt: '2026-09-10' },
+    { id: 'MED-20261018-06', patientId: 'P-31009', drugName: '培美曲塞二钠', usage: '静脉滴注', days: 1, adverse: false, startAt: '2026-10-18' },
+    { id: 'MED-20261022-07', patientId: 'P-31010', drugName: '贝伐珠单抗', usage: '静脉滴注', days: 1, adverse: false, startAt: '2026-10-22' },
+    { id: 'MED-20261028-08', patientId: 'P-31011', drugName: '奥沙利铂', usage: '静脉滴注', days: 2, adverse: false, startAt: '2026-10-28' }
   ];
 
   /* ==================== 种子：关联索引（10 条，含无效关联与各类矛盾） ==================== */
@@ -361,27 +666,28 @@
     return {
       id: r.id, courseId: r.courseId, tnmId: r.tnmId || '', pathId: r.pathId || '', medId: r.medId || '',
       state: r.state || '有效', invalidReason: r.invalidReason || '',
-      boundAt: r.boundAt || '2026-09-01 10:00', boundBy: r.boundBy || '系统'
+      /* 人工解绑过的字段：autoBind 不再自动补回来（否则用户删掉、下次进页又出现） */
+      skip: (r.skip || []).slice()
     };
   }
   var seedLinks = [
-    { id: 'DCL-001', courseId: 'DC-20260812-0001', tnmId: 'TNM-20260808-01', pathId: 'BL-20260811-0031', medId: 'MED-20260820-01', boundAt: '2026-08-12 10:00', boundBy: '王病程' },
-    { id: 'DCL-002', courseId: 'DC-20260819-0002', tnmId: 'TNM-20260816-01', pathId: 'BL-20260818-0044', boundAt: '2026-08-19 16:00', boundBy: '李病程' },
-    { id: 'DCL-003', courseId: 'DC-20260902-0003', pathId: 'BL-20260901-0017', medId: 'MED-20260905-02', boundAt: '2026-09-02 12:00', boundBy: '陈病程' },
-    { id: 'DCL-004', courseId: 'DC-20260915-0004', tnmId: 'TNM-20260911-01', boundAt: '2026-09-15 11:00', boundBy: '周病程' },
+    { id: 'DCL-001', courseId: 'DC-20260812-0001', tnmId: 'TNM-20260808-01', pathId: 'BL-20260811-0031', medId: 'MED-20260820-01' },
+    { id: 'DCL-002', courseId: 'DC-20260819-0002', tnmId: 'TNM-20260816-01', pathId: 'BL-20260818-0044' },
+    { id: 'DCL-003', courseId: 'DC-20260902-0003', pathId: 'BL-20260901-0017', medId: 'MED-20260905-02' },
+    { id: 'DCL-004', courseId: 'DC-20260915-0004', tnmId: 'TNM-20260911-01' },
     /* 患者ID 不一致：误绑了 P-31004 的 TNM 分期给 P-31005 */
-    { id: 'DCL-005', courseId: 'DC-20260928-0005', tnmId: 'TNM-20260911-01', medId: 'MED-20260910-09', boundAt: '2026-09-28 10:30', boundBy: '张病程' },
+    { id: 'DCL-005', courseId: 'DC-20260928-0005', tnmId: 'TNM-20260911-01', medId: 'MED-20260910-09' },
     /* TNM 版本过期（绑定 v1，已有 v2）+ 用药状态矛盾（方案未开始，用药进行中） */
-    { id: 'DCL-006', courseId: 'DC-20261003-0006', tnmId: 'TNM-20260929-01', pathId: 'BL-20260820-0038', medId: 'MED-20261005-03', boundAt: '2026-10-03 15:00', boundBy: '冯病程' },
-    { id: 'DCL-007', courseId: 'DC-20261008-0007', tnmId: 'TNM-20260916-01', pathId: 'BL-20260927-0028', medId: 'MED-20260925-04', boundAt: '2026-10-08 17:00', boundBy: '郑病程' },
+    { id: 'DCL-006', courseId: 'DC-20261003-0006', tnmId: 'TNM-20260929-01', pathId: 'BL-20260820-0038', medId: 'MED-20261005-03' },
+    { id: 'DCL-007', courseId: 'DC-20261008-0007', tnmId: 'TNM-20260916-01', pathId: 'BL-20260927-0028', medId: 'MED-20260925-04' },
     /* 无效关联：误绑定他人病理报告 */
-    { id: 'DCL-008', courseId: 'DC-20261012-0008', tnmId: 'TNM-20261009-01', pathId: 'BL-20261013-0067', state: '无效', invalidReason: '误绑定他人病理报告', boundAt: '2026-10-12 09:30', boundBy: '曹病程' },
+    { id: 'DCL-008', courseId: 'DC-20261012-0008', tnmId: 'TNM-20261009-01', pathId: 'BL-20261013-0067', state: '无效', invalidReason: '误绑定他人病理报告' },
     /* 缺用药关联（方案已开始，外部系统存在 MED-20261018-06 但未绑定） */
-    { id: 'DCL-009', courseId: 'DC-20261015-0009', tnmId: 'TNM-20261012-01', boundAt: '2026-10-15 11:30', boundBy: '谢病程' },
+    { id: 'DCL-009', courseId: 'DC-20261015-0009', tnmId: 'TNM-20261012-01' },
     /* 病理报告日期晚于病程记录（时序矛盾） */
-    { id: 'DCL-010', courseId: 'DC-20261028-0012', tnmId: 'TNM-20261026-01', pathId: 'BL-20261102-0071', boundAt: '2026-10-28 16:30', boundBy: '吕病程' },
+    { id: 'DCL-010', courseId: 'DC-20261028-0012', tnmId: 'TNM-20261026-01', pathId: 'BL-20261102-0071' },
     /* 全关联（TNM + 病理 + 用药，一致性通过） */
-    { id: 'DCL-011', courseId: 'DC-20261025-0011', tnmId: 'TNM-20261021-01', pathId: 'BL-20261024-0052', medId: 'MED-20261028-08', boundAt: '2026-10-25 10:00', boundBy: '高病程' }
+    { id: 'DCL-011', courseId: 'DC-20261025-0011', tnmId: 'TNM-20261021-01', pathId: 'BL-20261024-0052', medId: 'MED-20261028-08' }
   ];
 
   /* ==================== 存储读写 ==================== */
@@ -441,128 +747,185 @@
     saveCourses();
   }
 
-  /* ==================== 病程记录操作（页签①） ==================== */
-  /* 新增 / 编辑病程记录（新增时按所选模板应用默认值规则） */
-  function saveCourse(data) {
-    var courses = coursesArr();
-    if (data.id) {
-      var old = courses.filter(function (c) { return c.id === data.id; })[0];
-      if (!old) return { ok: false, msg: '病程记录不存在' };
-      var diff = [];
-      ['patientName', 'cancerType', 'primaryFeature', 'surgery', 'therapy', 'complication', 'operDate', 'recorder'].forEach(function (k) {
-        var nv = data[k] == null ? '' : String(data[k]);
-        if (String(old[k] == null ? '' : old[k]) !== nv) diff.push(FIELD_CN[k] + '：' + (old[k] || '空') + ' → ' + (nv || '空'));
-        old[k] = nv;
-      });
-      if (diff.length) old.logs.unshift({ at: now(), actor: ACTOR, action: '修正病程记录', note: diff.join('；') });
-      old.score = scoreOf(old).total;
-      setCourses(courses);
-      addLog(old.id, '修正病程记录', diff.join('；') || '无字段变化');
-      return { ok: true, msg: '病程记录已更新并重算质量评分' };
+  /* ==================== 闭环判定 ==================== */
+  /* 复校：按当前数据重算问题清单与评分，并按 D6 自动标记「需重新审核」：
+       · 发现字段缺失 / 逻辑矛盾 / 记录滞后（阻塞项）且状态还不是「需重新审核」→ 自动标记并通知记录人
+       · 阻塞项清零后状态不动，等责任人点「完成重新审核」确认闭环（人工确认，不自动放行）
+     这就是 D6 的「系统自动标记并通知」，不需要人工去点「标记重审」。 */
+  function reconcile(c, opt) {
+    opt = opt || {};
+    var issues = checkCourse(c);
+    var blocking = issues.filter(function (x) { return x.level === '矛盾' || x.level === '缺失'; });
+    var before = c.qcState, changed = false;
+    if (blocking.length) {
+      /* 已标记但通知信息不全（无时间/无责任人/无原因）也要补齐：
+         否则「需重新审核」只是一句状态，责任人收不到通知，闭环就断了 */
+      if (before !== '需重新审核') {
+        c.qcState = '需重新审核';
+        changed = true;
+      }
+      if (!c.reauditAt) { c.reauditAt = now(); changed = true; }
+      /* 通知责任人：记录人就是这条病程的责任人；未填时留空由页面提示补录 */
+      if (!c.reauditBy) { c.reauditBy = c.recorder || ''; changed = true; }
+      if (!c.reauditNote || !/阻塞问题|缺失|矛盾|滞后/.test(c.reauditNote)) {
+        c.reauditNote = '系统校验发现 ' + blocking.length + ' 项阻塞问题：' + blocking.slice(0, 2).map(function (x) { return x.detail; }).join('；');
+        changed = true;
+      }
     }
-    /* 新增：生成病程ID */
-    var maxNo = 0;
-    courses.forEach(function (c) { var n = parseInt(String(c.id).slice(-4), 10); if (n > maxNo) maxNo = n; });
-    var id = 'DC-' + today().replace(/-/g, '') + '-' + String(maxNo + 1).padStart(4, '0');
-    var tpl = data.tplId ? templatesArr().filter(function (t) { return t.id === data.tplId; })[0] : null;
-    var rec = mkCourse({
-      id: id, patientId: data.patientId, patientName: data.patientName, cancerType: data.cancerType,
-      primaryFeature: data.primaryFeature, surgery: data.surgery,
-      therapy: data.therapy || (tpl && tpl.defaults.therapy) || '',
-      complication: data.complication || (tpl && tpl.defaults.complication) || '',
-      operDate: data.operDate, recordTime: now(), recorder: data.recorder
-    });
-    rec.score = scoreOf(rec).total;
-    courses.push(rec); setCourses(courses);
-    addLog(id, '新建病程记录', '癌种：' + data.cancerType + '；模板：' + (tpl ? tpl.name : '无') + (tpl ? '（已应用默认值规则）' : ''));
-    return { ok: true, msg: '病程记录已创建（' + id + '）', course: rec };
-  }
-  /* 批量评分 / 完整性 + 并发症校验（D1/D2/D5 共用引擎） */
-  function runChecks() {
-    var courses = coursesArr();
-    var compMiss = 0, compConflict = 0, late = 0;
-    courses.forEach(function (c) {
-      c.score = scoreOf(c).total;
-      var cv = validateComplication(c);
-      if (!cv.ok && cv.level === '缺失') compMiss++;
-      if (cv.level === '矛盾' || cv.level === '警告') compConflict++;
-      var tl = timeliness(c);
-      if (tl.days != null && tl.days > 7) late++;
-    });
-    saveCourses();
-    addLog('', '执行病程质控校验', '完整性缺失 ' + compMiss + ' 项 · 并发症异常 ' + compConflict + ' 项 · 记录滞后 ' + late + ' 项');
-    return { courses: courses.length, compMiss: compMiss, compConflict: compConflict, late: late, avg: avgScore() };
-  }
-  function avgScore() {
-    var list = coursesArr();
-    return list.length ? Math.round(list.reduce(function (s, c) { return s + (c.score || 0); }, 0) / list.length * 10) / 10 : 0;
-  }
-  /* 标记需重新审核（D6）：写状态 + 原因 + 通知记录人 */
-  function markReaudit(id, reason) {
-    var c = courseById(id);
-    if (!c) return { ok: false, msg: '病程记录不存在' };
-    c.qcState = '需重新审核';
-    c.reauditNote = reason || '质控发现记录错误或信息不全，需重新审核';
-    saveCourses();
-    addLog(id, '标记需重新审核', c.reauditNote + '；已通知记录人 ' + (c.recorder || '（未填）'));
-    return { ok: true, msg: '已标记为「需重新审核」，并通知记录人 ' + (c.recorder || '') };
-  }
-  /* 完成重新审核：按问题清单自动回到 校验通过 / 待质控 */
-  function resolveReaudit(id) {
-    var c = courseById(id);
-    if (!c) return { ok: false, msg: '病程记录不存在' };
-    var issues = checkCourse(c).filter(function (x) { return x.level === '矛盾' || x.level === '缺失'; });
-    c.qcState = issues.length ? '待质控' : '校验通过';
-    c.reauditNote = '';
     c.score = scoreOf(c).total;
-    saveCourses();
-    addLog(id, '完成重新审核', issues.length ? '仍有 ' + issues.length + ' 项待整改，状态回到待质控' : '问题已闭环，状态更新为校验通过');
-    return { ok: true, msg: issues.length ? '审核完成：仍有 ' + issues.length + ' 项问题，已退回待质控' : '审核完成：问题已闭环，校验通过' };
+    return { issues: issues, blocking: blocking, changed: changed, from: before, to: c.qcState, tpl: completeness(c).tpl };
   }
-  function setState(id, st) {
-    var c = courseById(id);
-    if (!c) return { ok: false, msg: '病程记录不存在' };
-    var old = c.qcState; c.qcState = st; saveCourses();
-    addLog(id, '更新质控状态', old + ' → ' + st);
-    return { ok: true, msg: '质控状态已更新：' + st };
+
+  /* ==================== 病程记录操作（页签①） ==================== */
+  var EDITABLE = ['primaryFeature', 'surgery', 'therapy', 'complication', 'operDate', 'recorder'];
+
+  /* 进入页面时自动复校（不是按钮动作）：把评分、阻塞问题数、状态一致性刷新到最新。
+     校验是系统后台行为，用户不需要「点一下才开始校验」；返回汇总供页面提示。 */
+  function reconcileAll() {
+    var courses = coursesArr();
+    var downgraded = 0, changed = 0, avg = 0;
+    courses.forEach(function (c) {
+      var rec = reconcile(c);
+      if (rec.changed) downgraded++;
+      avg += c.score || 0;
+    });
+    saveCourses();
+    return {
+      courses: courses.length, downgraded: downgraded, changed: changed,
+      avg: courses.length ? Math.round(avg / courses.length * 10) / 10 : 0,
+      issues: courses.reduce(function (n, c) { return n + (c.issueCount || 0); }, 0)
+    };
+  }
+
+  /* D6 的标记由 reconcile 自动完成（系统发现错误即标记并通知责任人），不再提供人工标记入口 */
+  /* 某病程的「当前模板 + 动态字段显示状态」，详情页与表单共用 */
+  function templateView(c) {
+    var tpl = templateFor(c);
+    if (!tpl) return { tpl: null, fields: [], inactive: [] };
+    var fields = activeDynamicFields(c, tpl);
+    var inactive = (tpl.dynamicFields || []).filter(function (d) {
+      return !fields.some(function (f) { return f.rule === d; });
+    }).map(function (d) {
+      var key = fieldKeyOf(d.show);
+      return { label: d.show, rule: d, reason: EXTRA_FIELDS.indexOf(key) < 0 ? '该字段未接入病程表单（仅提示规则）' : '条件不满足（' + d.condField + d.op + '「' + d.value + '」）' };
+    });
+    return { tpl: tpl, fields: fields, inactive: inactive };
   }
 
   /* ==================== 模板配置操作（页签②） ==================== */
+  /* 模板规则校验：动态字段/默认值里出现未接入病程表单的字段时，保存即报错，
+     避免「规则配置了但永远不生效」这类假配置。 */
+  function validateTemplate(tpl) {
+    var errs = [];
+    if (!tpl.name || !String(tpl.name).trim()) errs.push({ field: 'name', msg: '请填写模板名称' });
+    if (!tpl.cancerTypes || !tpl.cancerTypes.length) errs.push({ field: 'cancerTypes', msg: '请至少选择一个癌种适用范围' });
+    var dup = {};
+    (tpl.dynamicFields || []).forEach(function (d, i) {
+      var key = ruleTargetKey(d);
+      var tag = '第 ' + (i + 1) + ' 条规则';
+      /* 被控制显示的字段必须在「字段显示」清单里，否则配了也不会生效 */
+      if (TPL_FIELDS.indexOf(key) < 0) errs.push({ field: 'dyn', msg: tag + '要显示的字段「' + d.show + '」不在模板字段清单内，可选：' + TPL_FIELDS.map(function (k) { return tplFieldLabel(k); }).join('、') });
+      if (OPS.indexOf(d.op) < 0) errs.push({ field: 'dyn', msg: tag + '的关系「' + d.op + '」不支持，可选：' + OPS.join(' / ') });
+      if (RULE_ACTIONS.indexOf(d.action || '显示') < 0) errs.push({ field: 'dyn', msg: tag + '的动作只能是 ' + RULE_ACTIONS.join(' / ') });
+      var ckey = fieldKeyOf(d.condField) || (FIELD_CN[d.condField] ? d.condField : '');
+      if (TPL_FIELDS.indexOf(ckey) < 0) errs.push({ field: 'dyn', msg: tag + '的条件字段「' + d.condField + '」不在模板字段清单内' });
+      /* 只有 等于/不等于 才需要条件值，且必须是该条件字段的合法取值 */
+      if (OPS_NEED_VALUE.indexOf(d.op) >= 0) {
+        var val = String(d.value == null ? '' : d.value).trim();
+        if (!val) errs.push({ field: 'dyn', msg: tag + '条件值未选择' });
+        else {
+          var allowed = ckey ? optionsOf(ckey) : [];
+          if (allowed.length && allowed.indexOf(val) < 0) {
+            errs.push({ field: 'dyn', msg: tag + '条件值「' + val + '」不是「' + d.condField + '」的可选值，可选：' + allowed.join(' / ') });
+          }
+        }
+      }
+      if (key) {
+        var sig = key + '|' + (d.action || '显示');
+        if (dup[sig]) errs.push({ field: 'dyn', msg: '字段「' + tplFieldLabel(key) + '」的同类规则重复配置' });
+        dup[sig] = 1;
+      }
+    });
+    /* 默认展示内容规则：字段必须在模板字段清单里，且同字段不重复 */
+    var defSeen = {};
+    defaultRules(tpl).forEach(function (r, i) {
+      /* 默认展示内容只针对「① 字段显示」里的字段：这些才是详情页上会呈现的标准字段 */
+      if (TPL_CORE_FIELDS.indexOf(r.field) < 0) {
+        errs.push({ field: 'def', msg: '第 ' + (i + 1) + ' 条默认展示规则的字段「' + r.field + '」不在字段显示清单内' });
+        return;
+      }
+      if (!String(r.text || '').trim()) errs.push({ field: 'def', msg: '第 ' + (i + 1) + ' 条默认展示规则（' + tplFieldLabel(r.field) + '）未填写展示内容' });
+      if (defSeen[r.field]) errs.push({ field: 'def', msg: '字段「' + tplFieldLabel(r.field) + '」的默认展示内容重复配置' });
+      defSeen[r.field] = 1;
+    });
+    (tpl.hiddenFields || []).forEach(function (k) {
+      if (TPL_FIELDS.indexOf(k) < 0) errs.push({ field: 'hide', msg: '隐藏字段「' + k + '」不在标准字段范围内' });
+    });
+    return errs;
+  }
+  /* 同一癌种同一时刻只允许一个启用版本：启用新版时自动停用同癌种其它启用模板 */
+  function supersedeSiblings(t) {
+    var closed = [];
+    templatesArr().forEach(function (o) {
+      if (o.id === t.id || o.state !== '启用') return;
+      var overlap = (o.cancerTypes || []).some(function (c) { return (t.cancerTypes || []).indexOf(c) >= 0; });
+      if (overlap) { o.state = '停用'; o.updatedAt = today(); closed.push(o.id); }
+    });
+    return closed;
+  }
   function saveTemplate(tpl) {
-    if (!tpl.name || !String(tpl.name).trim()) return { ok: false, msg: '请填写模板名称' };
-    if (!tpl.cancerTypes || !tpl.cancerTypes.length) return { ok: false, msg: '请至少选择一个癌种适用范围' };
+    var errs = validateTemplate(tpl);
+    if (errs.length) return { ok: false, msg: errs[0].msg, errors: errs, field: errs[0].field };
     var list = templatesArr();
     if (tpl.id) {
       var old = list.filter(function (t) { return t.id === tpl.id; })[0];
       if (!old) return { ok: false, msg: '模板不存在' };
       Object.keys(tpl).forEach(function (k) { old[k] = tpl[k]; });
+      /* 默认展示内容若挂在被隐藏字段上等于死配置（字段不出现），保存时剥掉 */
+      if (Array.isArray(old.defaults)) {
+        old.defaults = old.defaults.filter(function (r) { return r && r.field && !fieldHidden(old, r.field); });
+      }
       old.updatedAt = today();
+      var closed2 = old.state === '启用' ? supersedeSiblings(old) : [];
       setTemplates(list);
-      addLog('', '编辑病程模板', old.id + ' · ' + old.name);
-      return { ok: true, msg: '模板已保存（' + old.id + '）' };
+      addLog('', '编辑病程模板', old.id + ' · ' + old.name + (closed2.length ? '；同癌种旧版本自动停用：' + closed2.join('、') : ''));
+      return { ok: true, msg: '模板已保存（' + old.id + ' v' + old.version + '）' + (closed2.length ? '，同癌种旧版本已自动停用' : ''), closed: closed2 };
     }
     var maxNo = 0;
     list.forEach(function (t) { var n = parseInt(String(t.id).replace('DCT-', ''), 10); if (n > maxNo) maxNo = n; });
     tpl.id = 'DCT-' + String(maxNo + 1).padStart(2, '0');
     tpl.version = Number(tpl.version) || 1;
     tpl.state = tpl.state || '停用';
-    tpl.editor = ACTOR; tpl.updatedAt = today();
+    tpl.updatedAt = today();
+    var closed3 = tpl.state === '启用' ? supersedeSiblings(tpl) : [];
     list.push(tpl); setTemplates(list);
-    addLog('', '新建病程模板', tpl.id + ' · ' + tpl.name + '（' + (tpl.cancerTypes || []).join('/') + '）');
-    return { ok: true, msg: '模板已创建（' + tpl.id + '，默认停用）' };
+    addLog('', '新建病程模板', tpl.id + ' · ' + tpl.name + '（' + (tpl.cancerTypes || []).join('/') + '）' + (closed3.length ? '；同癌种旧版本自动停用：' + closed3.join('、') : ''));
+    return { ok: true, msg: '模板已创建（' + tpl.id + '，' + (tpl.state === '启用' ? '已启用' : '默认停用') + '）', tpl: tpl };
   }
   function toggleTemplate(id) {
     var t = templatesArr().filter(function (x) { return x.id === id; })[0];
     if (!t) return null;
-    t.state = t.state === '启用' ? '停用' : '启用';
+    var closed = [];
+    if (t.state === '停用') {
+      var errs = validateTemplate(t);
+      if (errs.length) return { error: errs[0].msg };
+      t.state = '启用';
+      closed = supersedeSiblings(t);
+    } else {
+      t.state = '停用';
+    }
     t.updatedAt = today(); saveTemplates();
-    addLog('', (t.state === '启用' ? '启用' : '停用') + '病程模板', id + ' · ' + t.name + ' v' + t.version);
-    return t.state;
+    addLog('', (t.state === '启用' ? '启用' : '停用') + '病程模板', id + ' · ' + t.name + ' v' + t.version + (closed.length ? '；同癌种旧版本自动停用：' + closed.join('、') : ''));
+    return { state: t.state, closed: closed };
   }
+  /* 模板一经启用于病程，停用不影响历史记录（记录自身留有 tplId，复校仍按其规则计算），
+     删除前必须确认没有病程引用。 */
   function deleteTemplate(id) {
     var list = templatesArr(), idx = list.findIndex(function (t) { return t.id === id; });
     if (idx < 0) return { ok: false, msg: '模板不存在' };
     if (list[idx].state === '启用') return { ok: false, msg: '启用中的模板不可删除，请先停用' };
+    var used = coursesArr().filter(function (c) { return c.tplId === id; });
+    if (used.length) return { ok: false, msg: '该模板已被 ' + used.length + ' 份病程引用，不可删除（保留用于历史复校）', used: used.map(function (c) { return c.id; }) };
     var old = list[idx]; list.splice(idx, 1); setTemplates(list);
     addLog('', '删除病程模板', old.id + ' · ' + old.name);
     return { ok: true, msg: '模板已删除' };
@@ -579,8 +942,7 @@
     nv.name = src.name.replace(/（旧版）$/, '').replace(/ V\d+$/, '') + ' V' + (Number(src.version) + 1);
     nv.version = Number(src.version) + 1;
     nv.state = '停用';
-    nv.fromId = src.id;
-    nv.editor = ACTOR; nv.updatedAt = today();
+    nv.updatedAt = today();
     list.push(nv); setTemplates(list);
     addLog('', '复制模板生成新版本', src.id + ' → ' + nv.id + '（v' + nv.version + '，默认停用，启用前请核对字段）');
     return { ok: true, msg: '已复制生成 ' + nv.id + '（v' + nv.version + '），请核对后启用', tpl: nv };
@@ -589,92 +951,389 @@
     return templatesArr().filter(function (t) { return t.state === '启用' && (t.cancerTypes || []).indexOf(cancer) >= 0; });
   }
 
-  /* ==================== 关联索引操作（页签③） ==================== */
-  /* 绑定 / 更换关联（R1-R3）。field: tnmId | pathId | medId */
-  function bindLink(courseId, field, value) {
+  /* ==================== 人工审核（质控闭环的出口） ====================
+     系统只负责「发现问题 → 自动标记需重新审核」（reconcile 里做）；「整改完成、复核通过」
+     必须由质控员确认，不能让系统自己放行。本组接口就是这个人工出口。
+
+     流转（QC_FLOW）：
+       待质控  -> 需重新审核 / 校验通过
+       需重新审核 -> 待质控 / 校验通过
+       校验通过 -> 需重新审核
+
+     关键约束：置「校验通过」前必须重新算一遍阻塞项，有阻塞就不许放行。 */
+  function blockedOf(c) {
+    return checkCourse(c).filter(function (x) { return x.level === '矛盾' || x.level === '缺失'; });
+  }
+  function reviewCourse(courseId, opt) {
+    opt = opt || {};
     var c = courseById(courseId);
     if (!c) return { ok: false, msg: '病程记录不存在' };
-    if (!value) return { ok: false, msg: '请选择要关联的记录' };
-    var label = { tnmId: 'TNM分期记录', pathId: '病理报告', medId: '用药记录' }[field] || field;
-    var ent = field === 'tnmId' ? tnmById(value) : field === 'pathId' ? pathById(value) : medById(value);
-    if (!ent) return { ok: false, msg: label + '不存在' };
-    if (ent.patientId !== c.patientId) return { ok: false, msg: '患者ID不一致：' + label + '属于 ' + ent.patientId + '，当前病程患者为 ' + c.patientId };
+    var target = opt.to || '校验通过';
+    var allow = (QC_FLOW[c.qcState] || []);
+    if (allow.indexOf(target) < 0) {
+      return { ok: false, msg: '当前状态「' + c.qcState + '」不能直接转为「' + target + '」' };
+    }
+    var blocking = blockedOf(c);
+    if (target === '校验通过' && blocking.length) {
+      return {
+        ok: false, blocking: blocking.length,
+        msg: '仍有 ' + blocking.length + ' 项阻塞问题（' + blocking.slice(0, 2).map(function (x) { return x.detail; }).join('；') + '），不能通过'
+      };
+    }
+    var note = String(opt.note || '').trim();
+    if (target === '校验通过' && !note) return { ok: false, msg: '请填写审核意见（作为通过依据）' };
+    var before = c.qcState;
+    c.qcState = target;
+    if (target === '校验通过') {
+      c.reauditNote = (c.reauditNote ? c.reauditNote + '；' : '') + '审核通过：' + note;
+      c.reauditAt = now();
+      c.reauditBy = opt.actor || ACTOR;
+    }
+    c.score = scoreOf(c).total;
+    saveCourses();
+    addLog(courseId, '人工审核：' + before + ' → ' + target,
+      note + (blocking.length ? '（仍存在 ' + blocking.length + ' 项阻塞问题）' : '（阻塞问题 0 项）'));
+    return { ok: true, from: before, to: target, score: c.score, msg: '已审核：' + before + ' → ' + target };
+  }
+  function rejectCourse(courseId, note) {
+    var c = courseById(courseId);
+    if (!c) return { ok: false, msg: '病程记录不存在' };
+    var txt = String(note || '').trim();
+    if (!txt) return { ok: false, msg: '请填写驳回原因' };
+    var before = c.qcState;
+    c.qcState = '需重新审核';
+    c.reauditNote = '人工驳回：' + txt;
+    c.reauditAt = now();
+    c.reauditBy = ACTOR;
+    saveCourses();
+    addLog(courseId, '人工驳回：' + before + ' → 需重新审核', txt);
+    return { ok: true, from: before, to: c.qcState, msg: '已驳回，退回需重新审核' };
+  }
+  function reviewActionsOf(c) {
+    if (!c) return [];
+    var blocking = blockedOf(c).length;
+    var acts = [];
+    if (c.qcState !== '校验通过') {
+      acts.push({
+        key: 'pass', label: blocking ? '完成审核（有 ' + blocking + ' 项阻塞）' : '审核通过',
+        enabled: blocking === 0, reason: blocking ? '仍有 ' + blocking + ' 项阻塞问题，整改后才能通过' : ''
+      });
+    }
+    if (c.qcState === '校验通过' || c.qcState === '需重新审核') {
+      acts.push({ key: 'reject', label: '驳回重审', enabled: true, reason: '' });
+    }
+    return acts;
+  }
+
+  /* ==================== 关联索引操作（页签③） ==================== */
+  var LINK_LABEL = { tnmId: 'TNM分期记录', pathId: '病理报告', medId: '用药记录' };
+  var LINK_FIELDS = ['tnmId', 'pathId', 'medId'];
+  /* 关联任何写操作后都复校一次：评分与质控状态必须跟着数据走，否则「绑完不用改状态」的假闭环 */
+  function recheckAfterLink(courseId, action, note) {
+    var c = courseById(courseId);
+    if (!c) return { changed: false };
+    var rec = reconcile(c);
+    saveCourses();
+    if (rec.changed) {
+      addLog(courseId, '复校自动标记为需重新审核', rec.to === '需重新审核' ? c.reauditNote : action + '：' + note);
+    } else {
+      addLog(courseId, '复校', action + '（评分 ' + c.score + '，阻塞问题 ' + rec.blocking.length + ' 项）');
+    }
+    return rec;
+  }
+  /* 自动绑定（R1/R2/R3 的实现口径）：
+     「接收并绑定当前病程与对应的 TNM / 病理 / 用药记录」是系统行为——
+     按患者ID从外部系统数据里匹配，同名患者只有一条时直接绑上，多条时取最新版本（TNM 取最高版本）。
+     不需要人工点「+ 绑定X」再选下拉；人工介入只保留 R7「删除误建的无效关联」。 */
+  function autoBind(courseId) {
+    var c = courseById(courseId);
+    if (!c) return { ok: false, msg: '病程记录不存在' };
     var links = linksArr();
     var link = links.filter(function (x) { return x.courseId === courseId; })[0];
     if (!link) {
       var maxNo = 0;
       links.forEach(function (x) { var n = parseInt(String(x.id).replace('DCL-', ''), 10); if (n > maxNo) maxNo = n; });
-      link = mkLink({ id: 'DCL-' + String(maxNo + 1).padStart(3, '0'), courseId: courseId, boundAt: now(), boundBy: ACTOR });
+      link = mkLink({ id: 'DCL-' + String(maxNo + 1).padStart(3, '0'), courseId: courseId });
       links.push(link);
     }
-    link[field] = value;
-    link.state = '有效'; link.invalidReason = ''; link.boundAt = now(); link.boundBy = ACTOR;
-    setLinks(links);
-    addLog(courseId, '绑定' + label, value);
-    var warn = consistencyIssues(link).filter(function (x) { return x.level === '矛盾'; });
-    return { ok: true, msg: label + '已绑定' + (warn.length ? '（注意：' + warn[0].detail + '）' : ''), link: link };
+    var picked = [];
+    /* 人工解绑过的字段不再自动补绑：否则用户在详情页删掉，下次进页又出现 */
+    var skip = link.skip || (link.skip = []);
+    function skipOf(f) { return skip.indexOf(f) >= 0; }
+    /* TNM：该患者最新版本（版本号最大） */
+    var tnms = tnmArr().filter(function (x) { return x.patientId === c.patientId; })
+      .sort(function (a, b) { return Number(b.version) - Number(a.version); });
+    if (!link.tnmId && !skipOf('tnmId') && tnms.length) { link.tnmId = tnms[0].id; picked.push('TNM分期 ' + tnms[0].id); }
+    /* 病理：该患者最新签发的报告 */
+    var paths = pathsArr().filter(function (x) { return x.patientId === c.patientId; })
+      .sort(function (a, b) { return String(b.reportAt).localeCompare(String(a.reportAt)); });
+    if (!link.pathId && !skipOf('pathId') && paths.length) { link.pathId = paths[0].id; picked.push('病理报告 ' + paths[0].id); }
+    /* 用药：该患者最近一条记录（进行中优先） */
+    var meds = medsArr().filter(function (x) { return x.patientId === c.patientId; })
+      .sort(function (a, b) { return String(b.startAt || '').localeCompare(String(a.startAt || '')); });
+    if (!link.medId && !skipOf('medId') && meds.length) { link.medId = meds[0].id; picked.push('用药记录 ' + meds[0].id); }
+    if (picked.length) {
+      link.state = '有效'; link.invalidReason = '';
+      setLinks(links);
+      addLog(courseId, '自动绑定关联数据', picked.join('；'));
+    }
+    return { ok: true, picked: picked, link: link };
   }
-  /* 解除某个字段的关联 */
-  function unbindLink(courseId, field) {
-    var link = linkOf(courseId);
-    if (!link) return { ok: false, msg: '该病程暂无有效关联记录' };
-    var label = { tnmId: 'TNM分期记录', pathId: '病理报告', medId: '用药记录' }[field] || field;
-    var old = link[field];
-    link[field] = '';
-    setLinks(linksArr());
-    addLog(courseId, '解除' + label + '关联', old || '');
-    return { ok: true, msg: label + '关联已解除' };
+  /* 全部病程自动绑定：进入页面时随复校一起跑，保证「关联关系」始终由系统维护 */
+  function autoBindAll() {
+    var picked = 0;
+    coursesArr().forEach(function (c) {
+      var r = autoBind(c.id);
+      if (r.picked && r.picked.length) picked += r.picked.length;
+    });
+    return { bound: picked };
   }
-  /* 删除无效的关联关系（R7）：整条移除并留痕 */
+
+  /* 删除关联关系（R7）：整条移除并留痕 */
   function removeLink(linkId, reason) {
     var links = linksArr(), idx = links.findIndex(function (x) { return x.id === linkId; });
     if (idx < 0) return { ok: false, msg: '关联记录不存在' };
     var old = links[idx];
     links.splice(idx, 1); setLinks(links);
     addLog(old.courseId, '删除关联关系', old.id + '（' + (reason || '无效关联') + '）');
-    return { ok: true, msg: '关联关系已删除' };
+    var rec = recheckAfterLink(old.courseId, '删除关联关系', old.id);
+    return { ok: true, recheck: rec, msg: '关联关系已删除；已复校（剩余 ' + rec.blocking.length + ' 项阻塞问题）' };
   }
-  function markLinkInvalid(linkId, reason) {
-    var links = linksArr(), link = links.filter(function (x) { return x.id === linkId; })[0];
-    if (!link) return { ok: false, msg: '关联记录不存在' };
-    link.state = '无效'; link.invalidReason = reason || '人工判定无效';
-    setLinks(links);
-    addLog(link.courseId, '标记关联无效', link.id + '：' + link.invalidReason);
-    return { ok: true, msg: '已标记为无效关联' };
+
+  /* ---------------------------------------------------------------- 单条关联的增删（详情页「该病程的全部关联数据」用）
+     与 R7 的区别：removeLink 删整条关联记录（三类一起消失）；
+     这里只解绑**其中一个字段**，其余两类保留 —— 详情页是按「TNM / 病理 / 用药」
+     一条一条操作的，删一条不该把另外两条也带走。 */
+
+  /* 该病程可选的关联对象（按患者ID过滤，排除已被占用的） */
+  function linkCandidates(courseId, field) {
+    var c = courseById(courseId);
+    if (!c || LINK_FIELDS.indexOf(field) < 0) return [];
+    var arr = field === 'tnmId' ? tnmArr() : field === 'pathId' ? pathsArr() : medsArr();
+    var list = arr.filter(function (x) { return x.patientId === c.patientId; });
+    if (field === 'tnmId') list = list.sort(function (a, b) { return Number(b.version) - Number(a.version); });
+    if (field === 'pathId') list = list.sort(function (a, b) { return String(b.reportAt).localeCompare(String(a.reportAt)); });
+    if (field === 'medId') list = list.sort(function (a, b) {
+      var ra = a.status === '进行中' ? 1 : 0, rb = b.status === '进行中' ? 1 : 0;
+      return rb - ra;
+    });
+    return list.map(function (x) {
+      return {
+        id: x.id,
+        label: field === 'tnmId' ? x.id + ' · ' + x.tnm + ' · ' + x.stage + ' 期 · v' + x.version
+          : field === 'pathId' ? x.id + ' · ' + x.histoName + '（' + x.histo + '）· ' + x.reportAt
+            : x.id + ' · ' + x.drugName + ' · ' + x.usage + ' · ' + x.days + ' 天' + (x.adverse ? ' · 有不良反应' : '')
+      };
+    });
+  }
+
+  /* 绑定/更换单个关联字段。传空 id 等于解绑该字段。
+     `manual` 为 true 时留痕写「人工绑定」，与系统自动绑定区分开。 */
+  function setLinkField(courseId, field, entId, opt) {
+    opt = opt || {};
+    var c = courseById(courseId);
+    if (!c) return { ok: false, msg: '病程记录不存在' };
+    if (LINK_FIELDS.indexOf(field) < 0) return { ok: false, msg: '不支持的关联类型' };
+    entId = String(entId || '').trim();
+    /* 只能绑该患者的记录：跨患者绑定会立刻被一致性校验判为矛盾，
+       在入口处拦住比事后报警更有用 */
+    if (entId) {
+      var cands = linkCandidates(courseId, field);
+      if (!cands.some(function (x) { return x.id === entId; })) {
+        return { ok: false, msg: '该记录不属于患者 ' + c.patientId + '，不可关联' };
+      }
+    }
+    var links = linksArr();
+    var link = links.filter(function (x) { return x.courseId === courseId; })[0];
+    if (!link) {
+      var maxNo = 0;
+      links.forEach(function (x) { var n = parseInt(String(x.id).replace('DCL-', ''), 10); if (n > maxNo) maxNo = n; });
+      link = mkLink({ id: 'DCL-' + String(maxNo + 1).padStart(3, '0'), courseId: courseId });
+      links.push(link);
+    }
+    var before = link[field] || '';
+    if (before === entId) return { ok: true, changed: false, msg: '关联未变化' };
+    link[field] = entId;
+    /* 人工解绑 → 记进 skip，autoBind 以后不再自动补回；
+       人工绑定 → 从 skip 移除，恢复系统自动绑定能力 */
+    link.skip = link.skip || [];
+    var si = link.skip.indexOf(field);
+    if (entId) { if (si >= 0) link.skip.splice(si, 1); }
+    else if (si < 0) link.skip.push(field);
+    /* 改动即恢复为有效关联：无效态只用于标记历史误绑，用户重新选择后应视为已修正 */
+    link.state = '有效'; link.invalidReason = '';
+    /* 三类全空时整条记录没有存在意义，直接移除，避免留下空壳 */
+    if (!link.tnmId && !link.pathId && !link.medId) {
+      links.splice(links.indexOf(link), 1); setLinks(links);
+    } else {
+      setLinks(links);
+    }
+    addLog(courseId, entId ? (opt.manual ? '人工绑定' + LINK_LABEL[field] : '绑定' + LINK_LABEL[field])
+      : '解绑' + LINK_LABEL[field],
+      (before ? before + ' → ' : '') + (entId || '（空）') + (opt.reason ? '；原因：' + opt.reason : ''));
+    var rec = recheckAfterLink(courseId, entId ? '绑定' + LINK_LABEL[field] : '解绑' + LINK_LABEL[field], entId || before);
+    return {
+      ok: true, changed: true, before: before, after: entId, recheck: rec,
+      msg: (entId ? '已关联 ' + LINK_LABEL[field] : '已解除 ' + LINK_LABEL[field] + ' 关联') +
+        '；已复校（剩余 ' + rec.blocking.length + ' 项阻塞问题）'
+    };
+  }
+  /* 手工补录关联实体（外部系统尚未同步时的唯一出路）
+     ——原实现里「没有候选记录」只能提示「请先去来源系统补录」，然后关掉弹窗，
+     用户在这个页面里根本走不下去。这里允许质控侧直接补录一条，补完立即绑定。
+
+     三类实体的字段与校验各不同，集中在 ENTITY_SPEC 里，避免散落在渲染层。 */
+  var TNM_STAGES = ['IA1', 'IA', 'IB', 'IIA', 'IIB', 'IIIA', 'IIIB', 'IIIC', 'IV'];
+  var PATH_MARGINS = ['阴性', '阳性', '不确定'];
+  var MED_STATUS = ['未开始', '进行中', '已完成', '已中止'];
+  var TNM_RE = /^[cp]t(is|[0-4][a-h]?)n([0-3][a-c]?)m([01][a-b]?)$/i;
+  var ENTITY_SPEC = {
+    tnmId: {
+      label: 'TNM分期记录', prefix: 'TNM',
+      arr: function () { return tnmArr(); }, save: function (v) { setTnm(v); },
+      fields: [
+        { key: 'tnm', label: 'TNM 组合码', type: 'text', ph: '如 cT1bN0M0（不写前缀按 c 处理）' },
+        { key: 'stage', label: '期别', type: 'select', options: TNM_STAGES },
+        { key: 'version', label: '版本号', type: 'number', ph: '1' },
+        { key: 'assessedAt', label: '评估日期', type: 'date' }
+      ],
+      validate: function (f) {
+        var errs = [];
+        var code = String(f.tnm || '').trim();
+        if (!code) errs.push('请填写 TNM 组合码');
+        else {
+          if (!/^[cp]/i.test(code)) code = 'c' + code;
+          if (!TNM_RE.test(code)) errs.push('TNM 组合码格式不正确，应形如 cT1bN0M0');
+        }
+        if (!String(f.stage || '').trim()) errs.push('请选择期别');
+        return errs;
+      },
+      make: function (pid, f) {
+        var code = String(f.tnm || '').trim();
+        if (!/^[cp]/i.test(code)) code = 'c' + code;
+        return {
+          patientId: pid, tnm: code, stage: String(f.stage || '').trim(),
+          version: Number(f.version) || 1, assessedAt: String(f.assessedAt || '').trim() || today()
+        };
+      },
+      summary: function (e) { return e.tnm + ' · ' + e.stage + ' 期 · v' + e.version; }
+    },
+    pathId: {
+      label: '病理报告', prefix: 'BL',
+      arr: function () { return pathsArr(); }, save: function (v) { setPaths(v); },
+      /* 字段 = 病案首页病理三项：pathology_id / pathology_disease_code / pathology_disease_name */
+      fields: [
+        { key: 'histoName', label: '病理诊断名称', type: 'text', ph: '如 浸润性腺癌' },
+        { key: 'histo', label: '病理诊断编码', type: 'text', ph: '如 8140/3（ICD-10，可留空）' },
+        { key: 'reportAt', label: '报告日期', type: 'date' }
+      ],
+      validate: function (f) {
+        var errs = [];
+        if (!String(f.histoName || '').trim()) errs.push('请填写病理诊断名称');
+        var h = String(f.histo || '').trim();
+        if (h && !/^\d{4}\/\d$/.test(h)) errs.push('病理诊断编码应形如 8140/3');
+        return errs;
+      },
+      make: function (pid, f) {
+        return {
+          patientId: pid, histo: String(f.histo || '').trim(),
+          histoName: String(f.histoName || '').trim(),
+          reportAt: String(f.reportAt || '').trim() || today()
+        };
+      },
+      summary: function (e) { return e.histoName + (e.histo ? '（' + e.histo + '）' : ''); }
+    },
+    medId: {
+      label: '用药记录', prefix: 'MED',
+      arr: function () { return medsArr(); }, save: function (v) { setMeds(v); },
+      /* 字段 = 治疗记录-用药（treatment_drug）：药物名称 / 药物用法 / 药物使用天数 / 药物不良反应标志 */
+      fields: [
+        { key: 'drugName', label: '药物名称', type: 'text', ph: '如 紫杉醇' },
+        { key: 'usage', label: '药物用法', type: 'text', ph: '如 静脉滴注 / 口服' },
+        { key: 'days', label: '用药天数', type: 'number', ph: '0' },
+        { key: 'adverse', label: '有无药物不良反应', type: 'select', options: ['无', '有'] }
+      ],
+      validate: function (f) {
+        var errs = [];
+        if (!String(f.drugName || '').trim()) errs.push('请填写药物名称');
+        if (!String(f.usage || '').trim()) errs.push('请填写药物用法');
+        return errs;
+      },
+      make: function (pid, f) {
+        return {
+          patientId: pid, drugName: String(f.drugName || '').trim(), usage: String(f.usage || '').trim(),
+          days: Number(f.days) || 0, adverse: String(f.adverse || '') === '有',
+          startAt: today()
+        };
+      },
+      summary: function (e) { return e.drugName + ' · ' + e.usage + ' · ' + e.days + ' 天' + (e.adverse ? ' · 有不良反应' : ''); }
+    }
+  };
+  function entitySpec(field) { return ENTITY_SPEC[field] || null; }
+  /* 生成新实体ID：同日前缀序号自增，避免与种子/历史记录撞号 */
+  function nextEntityId(field) {
+    var spec = ENTITY_SPEC[field];
+    var base = spec.prefix + '-' + today().replace(/-/g, '') + '-';
+    var max = 0;
+    spec.arr().forEach(function (x) {
+      var id = String(x.id || '');
+      if (id.indexOf(base) === 0) {
+        var n = parseInt(id.slice(base.length), 10);
+        if (n > max) max = n;
+      }
+    });
+    return base + String(max + 1).padStart(2, '0');
+  }
+  /* 补录一条实体（不绑定）：返回 { ok, ent } 或 { ok:false, errors } */
+  function createLinkEntity(field, patientId, fields) {
+    var spec = ENTITY_SPEC[field];
+    if (!spec) return { ok: false, errors: ['不支持的关联类型'] };
+    var pid = String(patientId || '').trim();
+    if (!pid) return { ok: false, errors: ['缺少患者ID'] };
+    var errs = spec.validate(fields || {});
+    if (errs.length) return { ok: false, errors: errs };
+    var arr = spec.arr();
+    var ent = spec.make(pid, fields || {});
+    ent.id = nextEntityId(field);
+    arr.push(ent);
+    spec.save(arr);
+    return { ok: true, ent: ent };
+  }
+  /* 补录 + 立即绑定到该病程（UI 一次动作完成，用户不必再点一次「+ 添加」） */
+  function createAndLink(courseId, field, fields) {
+    var c = courseById(courseId);
+    if (!c) return { ok: false, msg: '病程记录不存在' };
+    var made = createLinkEntity(field, c.patientId, fields);
+    if (!made.ok) return { ok: false, msg: made.errors[0], errors: made.errors };
+    var spec = ENTITY_SPEC[field];
+    addLog(courseId, '手工补录' + spec.label, made.ent.id + ' · ' + spec.summary(made.ent) + '（外部系统未同步，质控侧补录）');
+    var bound = setLinkField(courseId, field, made.ent.id, { manual: true });
+    return {
+      ok: bound.ok, ent: made.ent, msg: '已补录并关联 ' + spec.label + ' ' + made.ent.id +
+        (bound.ok ? '；已复校（剩余 ' + bound.recheck.blocking.length + ' 项阻塞问题）' : '')
+    };
   }
 
   /* ==================== 统计 / 导出 ==================== */
+  /* 只统计页面真正展示的维度（模板页 / 关联页 KPI 与缺失预警）。
+     病程页的 KPI 卡已删除，对应的 wait/reaudit/passed/avgScore/compMiss/dynMiss 等口径一并去掉。 */
   function stats() {
     var courses = coursesArr(), templates = templatesArr(), links = linksArr();
-    var compMiss = 0, compBad = 0, late = 0;
-    courses.forEach(function (c) {
-      var cp = completeness(c);
-      if (cp.miss.length) compMiss++;
-      var cv = validateComplication(c);
-      if (cv.level === '矛盾' || cv.level === '警告') compBad++;
-      var tl = timeliness(c);
-      if (tl.days != null && tl.days > 7) late++;
-    });
     var miss = missingLinks();
     return {
       total: courses.length,
-      wait: courses.filter(function (c) { return c.qcState === '待质控'; }).length,
-      reaudit: courses.filter(function (c) { return c.qcState === '需重新审核'; }).length,
-      passed: courses.filter(function (c) { return c.qcState === '校验通过'; }).length,
-      avgScore: avgScore(), compMiss: compMiss, compBad: compBad, late: late,
       tplTotal: templates.length,
       tplOn: templates.filter(function (t) { return t.state === '启用'; }).length,
       tplOff: templates.filter(function (t) { return t.state === '停用'; }).length,
       dynRules: templates.reduce(function (s, t) { return s + (t.dynamicFields || []).length; }, 0),
-      defRules: templates.reduce(function (s, t) { return s + Object.keys(t.defaults || {}).length; }, 0),
+      defRules: templates.reduce(function (s, t) { return s + defaultRules(t).length; }, 0),
+      cancerNoTpl: CANCERS.filter(function (c) { return !templatesOfCancer(c).length; }),
       linkTotal: links.length,
       linkValid: links.filter(function (x) { return x.state === '有效'; }).length,
       linkInvalid: links.filter(function (x) { return x.state === '无效'; }).length,
       missTnm: miss.filter(function (m) { return m.missing.indexOf('TNM分期') >= 0; }).length,
       missPath: miss.filter(function (m) { return m.missing.indexOf('病理报告') >= 0; }).length,
-      missMed: miss.filter(function (m) { return m.missing.indexOf('用药记录') >= 0; }).length,
-      missTotal: miss.length,
-      badConsistency: links.filter(function (l) { return consistencyIssues(l).some(function (x) { return x.level === '矛盾'; }); }).length
+      missMed: miss.filter(function (m) { return m.missing.indexOf('用药记录') >= 0; }).length
     };
   }
   function csvCell(v) { v = String(v == null ? '' : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
@@ -688,27 +1347,79 @@
     var out = rows.map(function (r) { return r.map(csvCell).join(','); }).join('\n');
     download(name + '.csv', '\ufeff' + headers.map(csvCell).join(',') + '\n' + out);
   }
-  function exportJson(name, obj) { download(name + '.json', JSON.stringify(obj, null, 2), 'application/json;charset=utf-8'); }
-
+  /* Excel 导出：整站通用做法是把 HTML 表格存成 .xls（Excel 可直开、保留表头底色），
+     不引第三方库。单元格统一走 esc，避免自由文本里的 & < > 破坏表格结构。 */
+  function exportXls(name, headers, rows) {
+    var cell = function (v) { return '<td>' + esc(v) + '</td>'; };
+    var html = '<table border="1"><thead><tr>' +
+      headers.map(function (h) { return '<th style="background:#eef2f7">' + esc(h) + '</th>'; }).join('') +
+      '</tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr>' + r.map(cell).join('') + '</tr>'; }).join('') +
+      '</tbody></table>';
+    download(name + '.xls', '\ufeff' + html, 'application/vnd.ms-excel;charset=utf-8');
+  }
+  /* 某病程「全部关联数据」的导出载荷：一行一类，缺哪类一眼看见 */
+  function exportLinkFields(courseId) {
+    var c = courseById(courseId);
+    if (!c) return null;
+    var link = linkOf(courseId) || {};
+    var tnm = link.tnmId ? tnmById(link.tnmId) : null;
+    var path = link.pathId ? pathById(link.pathId) : null;
+    var med = link.medId ? medById(link.medId) : null;
+    var cons = consistencyIssues(linkOf(courseId));
+    function issueOf(kind) {
+      var hit = cons.filter(function (x) { return x.kind === kind; });
+      return hit.length ? hit.map(function (x) { return x.level + '：' + x.detail; }).join('；') : '通过';
+    }
+    return {
+      course: c,
+      rows: [
+        ['TNM分期记录', link.tnmId || '未关联', tnm ? tnm.tnm + ' · ' + tnm.stage + ' 期 · v' + tnm.version : '—',
+          tnm ? '评估于 ' + tnm.assessedAt : '外部系统无该患者分期记录', issueOf('tnm')],
+        ['病理诊断', link.pathId || '未关联', path ? path.id + ' · ' + path.histoName + (path.histo ? '（' + path.histo + '）' : '') : '—',
+          path ? '报告日期 ' + path.reportAt + '（病案首页病理诊断）' : '病案首页无病理诊断', issueOf('path')],
+        ['用药记录', link.medId || '未关联', med ? med.id + ' · ' + med.drugName + ' · ' + med.usage + ' · ' + med.days + ' 天' : '—',
+          med ? (med.adverse ? '有药物不良反应' : '无药物不良反应') + '（治疗记录-用药）' : '治疗记录中无该患者用药', issueOf('med')]
+      ]
+    };
+  }
+  /* 关联缺失预警：详情页要能直接看到缺什么（与页签③的 missingLinks 同一口径） */
+  function courseMissing(courseId) {
+    return missingLinks().filter(function (m) { return m.courseId === courseId; })[0] || null;
+  }
   /* ==================== 对外出口 ==================== */
   window.DCQD = {
     SCHEMA: SCHEMA,
     CANCERS: CANCERS, SURGERY: SURGERY, THERAPY: THERAPY, QC_STATES: QC_STATES,
-    TPL_STATES: TPL_STATES, LINK_STATES: LINK_STATES, FIELD_CN: FIELD_CN,
+    TPL_STATES: TPL_STATES, LINK_STATES: LINK_STATES, FIELD_CN: FIELD_CN, QC_FLOW: QC_FLOW,
     COMPLICATION_STD: COMPLICATION_STD, CORE_FIELDS: CORE_FIELDS, ACTOR: ACTOR,
+    EXTRA_FIELDS: EXTRA_FIELDS, EXTRA_OPTIONS: EXTRA_OPTIONS, OPS: OPS, OPS_NEED_VALUE: OPS_NEED_VALUE, RULE_ACTIONS: RULE_ACTIONS, TPL_FIELDS: TPL_FIELDS, TPL_CORE_FIELDS: TPL_CORE_FIELDS,
+    TPL_FIELD_CN: TPL_FIELD_CN, tplFieldLabel: tplFieldLabel,
+    FIELD_OPTIONS: FIELD_OPTIONS, optionsOf: optionsOf,
+    BA_SOURCE: BA_SOURCE, ANES_MODES: ANES_MODES, HEALING_GRADES: HEALING_GRADES, LEAVE_WAYS: LEAVE_WAYS,
+    EXTRA_REQUIRED: EXTRA_REQUIRED, fieldHidden: fieldHidden, fieldVisibleInCourse: fieldVisibleInCourse, ruleTargetKey: ruleTargetKey,
+    COND_FIELDS: COND_FIELDS, DEFAULT_FIELDS: DEFAULT_FIELDS,
     courses: coursesArr, courseById: courseById, templates: templatesArr, links: linksArr,
     tnm: tnmArr, paths: pathsArr, meds: medsArr, logs: logsArr,
+    tplById: tplById, templateFor: templateFor, templateView: templateView,
+    activeDynamicFields: activeDynamicFields, applyDefaults: applyDefaults, defaultRules: defaultRules,
+    defaultOf: defaultOf, displayValue: displayValue,
+    validateTemplate: validateTemplate, fieldKeyOf: fieldKeyOf,
     tnmById: tnmById, pathById: pathById, medById: medById, linkOf: linkOf, linkByCourseAny: linkByCourseAny,
     stats: stats, completeness: completeness, validateComplication: validateComplication,
     timeliness: timeliness, scoreOf: scoreOf, consistencyIssues: consistencyIssues,
     missingLinks: missingLinks, checkCourse: checkCourse, dayDiff: dayDiff,
-    saveCourse: saveCourse, runChecks: runChecks, markReaudit: markReaudit,
-    resolveReaudit: resolveReaudit, setState: setState,
-    saveTemplate: saveTemplate, toggleTemplate: toggleTemplate, deleteTemplate: deleteTemplate,
+    reconcile: reconcile, reconcileAll: reconcileAll,
+    reviewCourse: reviewCourse, rejectCourse: rejectCourse, reviewActionsOf: reviewActionsOf, blockedOf: blockedOf,
+        saveTemplate: saveTemplate, toggleTemplate: toggleTemplate, deleteTemplate: deleteTemplate,
     copyTemplate: copyTemplate, templatesOfCancer: templatesOfCancer,
-    bindLink: bindLink, unbindLink: unbindLink, removeLink: removeLink, markLinkInvalid: markLinkInvalid,
-    exportCsv: exportCsv, exportJson: exportJson,
+    autoBind: autoBind, autoBindAll: autoBindAll, removeLink: removeLink,
+    linkCandidates: linkCandidates, setLinkField: setLinkField, LINK_LABEL: LINK_LABEL,
+    entitySpec: entitySpec, createLinkEntity: createLinkEntity, createAndLink: createAndLink,
+    /* 详情页「该病程的全部关联数据」导出：Excel（.xls，HTML 表格法，与全站其它导出同口径） */
+    exportLinkFields: exportLinkFields, courseMissing: courseMissing, exportXls: exportXls,
+    exportCsv: exportCsv,
     reset: function () { resetAll(); seedAll(); },
-    esc: esc, now: now, today: today, addDays: addDays, rnd01: rnd01
+    esc: esc, now: now, today: today
   };
 })();

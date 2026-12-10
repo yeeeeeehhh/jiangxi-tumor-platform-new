@@ -2,11 +2,11 @@
  * card-pathology-qc-link.js — 报告卡病理质控 · 联动层（window.CPQL）
  *
  * 把「报告卡病理质控」（pathology-qc.js / window.PQD）的质控结果回写到
- * 「报告卡管理」三处，全部用包装实现，不改任何现有文件内部代码：
+ * 「报告卡管理」，用包装实现，不改任何现有文件内部代码：
  *
  *   ① 列表页 datamgmt-card：新增「病理质控」列（评分/等级/问题数徽章，点击直达质控详情）
- *   ② 报告卡详情 cardListDetail：新增「病理质控结果」导航项 + section
- *      （评分、问题清单、附件、版本历史、进入质控台、按问题修正报告卡）
+ *   ② 报告卡详情 cardListDetail：~~新增「病理质控结果」导航项 + section~~
+ *      2026-12-10 已按需求下线，详情页不再展示该导航项与区块。
  *   ③ 问题回写：把该卡待修复的质控问题写进 card.errors，
  *      经 cardListEdit → window.editCardErrors → 录入表单 errorBlock / jumpToErrorField
  *
@@ -85,117 +85,9 @@
     return ret;
   };
 
-  /* ==================== ② 报告卡详情加 section ==================== */
-  var baseCardListDetail = window.cardListDetail;
-  if (typeof baseCardListDetail === 'function') {
-    window.cardListDetail = function (id) {
-      var ret = baseCardListDetail.apply(this, arguments);
-      if (!ready()) return ret;
-      var q = qcOf(id);
-      /* 合并卡会重定向到 group.final，取实际展示的卡 */
-      if (!q) {
-        try {
-          var cards = window.reportCardListData || [];
-          var cur = cards.find(function (c) { return c.id === id; });
-          if (cur && typeof getMergeGroup === 'function') {
-            var g = getMergeGroup(cur);
-            if (g && g.final) q = qcOf(g.final.id);
-          }
-        } catch (e) {}
-      }
-      var targetId = id;
-      try {
-        var card = (window.reportCardListData || []).find(function (c) { return c.id === id; });
-        if (card && typeof getMergeGroup === 'function') {
-          var grp = getMergeGroup(card);
-          if (grp && grp.final) targetId = grp.final.id;
-        }
-      } catch (e) {}
-
-      var nav = document.querySelector('.card-detail-nav');
-      var main = document.getElementById('card-detail-main');
-      if (!nav || !main) return ret;
-
-      /* 导航项（用 report-data-management.js 的全局 helper，缺失时手写同款） */
-      if (!nav.querySelector('[data-section="report-card-pathology-qc"]')) {
-        var count = q ? q.probs.length : 0;
-        var navHtml = typeof cardDetailNavItem === 'function'
-          ? cardDetailNavItem('report-card-pathology-qc', '病理质控结果', count)
-          : '<button type="button" data-section="report-card-pathology-qc" onclick="scrollCardDetailSection(\'report-card-pathology-qc\')"><span>病理质控结果</span>' + (count ? '<span class="nav-count">' + count + '</span>' : '') + '</button>';
-        nav.insertAdjacentHTML('beforeend', navHtml);
-      }
-
-      /* section 内容 */
-      var sec = document.getElementById('report-card-pathology-qc');
-      if (sec) sec.remove();
-      var html = q ? buildSection(q, targetId) : buildEmptySection(targetId);
-      var tumor = document.getElementById('report-card-tumor');
-      if (tumor) tumor.insertAdjacentHTML('afterend', html);
-      else main.insertAdjacentHTML('beforeend', html);
-      return ret;
-    };
-  }
-
-  function buildEmptySection(cardId) {
-    return '<section class="card-detail-section" id="report-card-pathology-qc"><div class="card-detail-section-title">病理质控结果</div>' +
-      '<div class="card-detail-empty">该报告卡尚未接收病理质控。</div>' +
-      '<div style="margin-top:10px"><button class="btn btn-primary btn-sm" onclick="window.PQD.receiveBatch(\'报告卡列表\',1);window.PQ.openCase(\'' + esc(cardId) + '\')">接收并开始质控</button></div></section>';
-  }
-
-  function buildSection(q, cardId) {
-    var r = q.rep, sc = q.sc, probs = q.probs;
-    var U = window.qcUI;
-    var fields = typeof cardDetailField === 'function' ? cardDetailField : function (k, v) {
-      return '<div style="background:#f8fafc;border:1px solid #eef2f7;border-radius:8px;padding:10px 12px"><div style="font-size:12px;color:#64748b">' + esc(k) + '</div><div style="font-weight:600;font-size:13px;color:#1f2937">' + (v == null ? '-' : esc(v)) + '</div></div>';
-    };
-    var grid = '<div class="tumor-form-grid">' +
-      fields('质量评分', sc.total + ' 分 / ' + q.grade + ' 级') +
-      fields('字段填写率', sc.completeness.pct + '%（阈值 ' + window.PQD.stats().threshold + '%）') +
-      fields('待修复问题', probs.length + ' 条') +
-      fields('质控状态', r.qcState) +
-      fields('数据版本', 'v' + r.ver) +
-      fields('病理报告号', r.reportNo || '—') +
-      fields('组织学类型(WHO)', r.histo || '—') +
-      fields('分子标志物', r.markers.length ? r.markers.join('、') : '缺失') +
-      '</div>';
-
-    /* 问题清单 */
-    var probHtml = probs.length
-      ? '<div class="table-wrap" style="margin-top:12px"><table class="data-table" style="min-width:640px"><thead><tr><th>异常ID</th><th>字段</th><th>异常详情</th><th>建议值</th><th>操作</th></tr></thead><tbody>' +
-        probs.map(function (p) {
-          return '<tr><td class="code">' + esc(p.id) + '</td><td class="txt">' + esc(p.field) + '</td><td class="txt">' + esc(p.detail) + '</td><td class="code">' + esc(p.suggest || '—') + '</td>' +
-            '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window.PQ.openCase(\'' + esc(cardId) + '\')">去修复</button></td></tr>';
-        }).join('') + '</tbody></table></div>'
-      : '<div style="margin-top:10px;color:#2e7d32;font-size:13px">✓ 该报告卡无待修复的病理质控问题</div>';
-
-    /* 附件摘要 */
-    var atts = window.PQD.attachments(cardId);
-    var attHtml = atts.length
-      ? '<div style="margin-top:12px;font-size:12.5px;color:#475569;line-height:1.9"><b>关联附件（' + atts.length + '）</b><br>' +
-        atts.slice(0, 6).map(function (a) {
-          var t = window.PQD.ATT_TYPES.filter(function (x) { return x.id === a.type; })[0];
-          return (t ? t.icon + ' ' + t.name : a.type) + '：' +
-            '<a href="' + esc(a.url) + '" target="_blank" rel="noopener" style="color:#244765">' + esc(a.url) + '</a> ' +
-            (a.status === '有效' ? '<span class="badge badge-success">有效</span>' : '<span class="badge badge-danger">失效</span>');
-        }).join('<br>') + (atts.length > 6 ? '<br>… 其余 ' + (atts.length - 6) + ' 条见质控台' : '') + '</div>'
-      : '<div style="margin-top:10px;color:#94a3b8;font-size:12.5px">暂无关联附件，需补充病理报告原文 / 显微图像 / 染色图谱</div>';
-
-    /* 版本历史 */
-    var verHtml = (r.verLog || []).length
-      ? '<div style="margin-top:12px;font-size:12px;color:#475569;line-height:1.9"><b>版本历史</b><br>' +
-        r.verLog.slice(0, 5).map(function (v) { return esc(v.at) + ' · ' + esc(v.who) + '：' + esc(v.what); }).join('<br>') + '</div>'
-      : '';
-
-    var acts = '<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn btn-primary btn-sm" onclick="window.PQ.openCase(\'' + esc(cardId) + '\')">进入报告卡病理质控</button>' +
-      (probs.length ? '<button class="btn btn-outline btn-sm" onclick="window.CPQL.fixByProblems(\'' + esc(cardId) + '\')">按问题修正报告卡</button>' : '') +
-      '<button class="btn btn-ghost btn-sm" onclick="window.PQD.exportJson(\'病理质控结果_' + esc(cardId) + '\',{cardId:\'' + esc(cardId) + '\',score:' + sc.total + ',problems:' + probs.length + ',version:' + r.ver + '})">导出质控结果</button>' +
-      '</div>';
-
-    return '<section class="card-detail-section" id="report-card-pathology-qc"><div class="card-detail-section-title">病理质控结果' +
-      (probs.length ? '<span style="font-weight:400;font-size:12px;color:#b42335;margin-left:8px">' + probs.length + ' 条待修复</span>' : '') + '</div>' +
-      grid + probHtml + attHtml + verHtml + acts + '</section>';
-  }
+  /* ==================== ② 报告卡详情 section（已按需求下线） ====================
+     2026-12-10：报告卡详情不再插入「病理质控结果」导航项与区块，
+     也不包装 window.cardListDetail。保留 ① 列表列 与 ③ 问题回写（fixByProblems）。 */
 
   /* ==================== ③ 问题回写 → 录入表单 ==================== */
   function fixByProblems(cardId) {

@@ -161,7 +161,23 @@
       '</tr>';
   }
 
+  /* 数据安全证据条：沿用 QCC 指标卡，只展示已有访问范围、只读状态和追加日志 */
+  function safetyBar() {
+    var archived = (QCC.db.archives || []).filter(function (a) { return a.status === '已归档'; });
+    var logs = 0;
+    archived.forEach(function (a) { logs += (a.logs || []).length; });
+    var access = archived.length ? (archived[0].access || '—') : '待设置';
+    return '<div class="qcc-kpis">' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">访问范围</div><div class="qcc-kpi-value" style="font-size:15px">' + E(access) + '</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">归档后状态</div><div class="qcc-kpi-value" style="font-size:15px">只读</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">留痕</div><div class="qcc-kpi-value">' + logs + '</div></div>' +
+      '<div class="qcc-kpi"><div class="qcc-kpi-label">授权服务</div><div class="qcc-kpi-value" style="font-size:15px">原型模拟</div></div>' +
+      '</div>';
+  }
+
   function renderArchives() {
+    var flowPreset = null;
+    try { flowPreset = JSON.parse(QCC.store.get('jx.qcc.archive.preset.v1') || 'null'); } catch (e) {}
     var all = QCC.db.archives || [];
     var list = filteredArchives();
     var pending = all.filter(function (a) { return a.status === '待归档'; }).length;
@@ -181,8 +197,11 @@
     return QCC.page({
       id: 'qcc-archives',
       title: '终末画像归档',
-      sub: '终末画像归档前先做跨源一致性校验；存在差异须逐字段选定统一口径后才能归档。归档后记录锁定，全过程写入操作留痕。',
-      body: body
+      sub: '终末画像归档前先做跨源一致性校验；差异须逐字段选定统一口径。数据源为本地样例，未对接真实登记 / 病理 / 随访系统；权限仅记录选择，不宣称真实授权拦截；留痕为本地追加日志。',
+      actions: (flowPreset && flowPreset.returnPage
+        ? '<button type="button" class="btn btn-ghost btn-sm" data-qcc="arcBackFlow">返回上游</button>' : '') +
+        '<button type="button" class="btn btn-ghost btn-sm" data-qcc="arcGoAudit">操作留痕</button>',
+      body: safetyBar() + body
     });
   }
 
@@ -194,6 +213,16 @@
     ARC_F[node.id] = node.value;
     QCC.rerender();
   };
+  QCC.actions.arcBackFlow = function () {
+    var target = 'qcc-rounds';
+    try {
+      var preset = JSON.parse(QCC.store.get('jx.qcc.archive.preset.v1') || 'null');
+      if (preset && preset.returnPage) target = preset.returnPage;
+    } catch (e) {}
+    go(target);
+  };
+  QCC.actions.arcGoAudit = function () { go('qcc-audit'); };
+
   QCC.actions.arcFilterReset = function () {
     ARC_F = {};
     QCC.rerender();
@@ -270,6 +299,8 @@
         var access = radioValue(box.el, 'arcAccess') || QCC.ACCESS_OPTIONS[0];
         var res = QCC.doArchive(a.id, { resolved: resolved, access: access });
         if (!res.ok) { QCC.toast(res.msg, 'error'); return false; }
+        QCC.archiveLog(a.id, '差异选值', Object.keys(resolved || {}).length + ' 处差异已选定统一口径');
+        QCC.archiveLog(a.id, '权限设置', access);
         QCC.toast('已归档：' + a.patient + '（访问权限：' + access + '）');
         /* 弹窗由 QCC.confirm 在 onOk 返回后关闭；等关闭完成再重渲染，
            避免把正在关闭的遮罩节点一起替换掉。回到列表页时刷新锁图标/状态。 */
@@ -506,7 +537,8 @@
       ['科室', a.dept || '', '瘤例编号', a.tumorId || ''],
       ['归档状态', a.status, '最终快照生成时间', a.snapshotAt || ''],
       ['归档时间', a.archivedAt || '', '归档人', a.archivedBy || '', '访问权限', a.access || ''],
-      ['一致性校验', '共 ' + chk.fields + ' 个字段，' + (chk.ok ? '无差异' : chk.diffs.length + ' 处不一致（已人工选定）')],
+      ['原型格式', 'PDF 为浏览器打印；表格为 CSV（UTF-8 BOM）'],
+      ['一致性结论', chk.ok ? '通过' : chk.diffs.length + ' 处差异（已人工选定）'],
       [],
       ['字段'].concat(sources.map(function (s) { return s.source; }))
     ];
