@@ -2654,6 +2654,37 @@
       out.sort(function (a, b) { return String(a.auditTime) < String(b.auditTime) ? 1 : -1; });
       return out;
     },
+    /* 逻辑字典规则的执行统计（2026-12-10：「字典管理 ▸ 逻辑字典 ▸ 质控统计」读取）。
+       口径：只有「问题类型」字典项上挂了 int.logicRules 的规则才有真实命中源——
+       该问题类型下的每条审核记录给关联规则计一次触发；
+       处理状态为「通过」（问题已确认消除）计已修复，待定 / 驳回计为现存待修复。
+       同一 auditId 对同一条规则只计一次（同一规则可被多个问题类型关联）。
+       返回 { 规则ID: {hits, open, fixed, types:['问题类型名']} }；
+       未出现在返回值里的规则 = 没被任何问题类型关联，调用方自行决定是否兜底。 */
+    logicRuleStats: function () {
+      var out = {};
+      var types = (DB.dict && DB.dict.problemTypes) || [];
+      types.forEach(function (t) {
+        if (!t || !t.name) return;
+        var ids = t.logicRules || [];
+        if (!ids.length) return;
+        var recs = DB.records.filter(function (l) { return String(l.problemType) === String(t.name); });
+        ids.forEach(function (id) {
+          var key = String(id);
+          var st = out[key];
+          if (!st) { st = out[key] = { hits: 0, open: 0, fixed: 0, types: [], seen: {} }; }
+          if (st.types.indexOf(t.name) < 0) st.types.push(t.name);
+          recs.forEach(function (l) {
+            if (st.seen[l.auditId]) return;
+            st.seen[l.auditId] = 1;
+            st.hits += 1;
+            if (l.status === '通过') st.fixed += 1; else st.open += 1;
+          });
+        });
+      });
+      Object.keys(out).forEach(function (k) { delete out[k].seen; });
+      return out;
+    },
     /* 该病例最新审核记录的完整事实 + 处理历史（对账页审核弹窗只读展示用）
        history 直接返回落库数组，不做「补当前记录」的猜测：
        种子数据 history 为空是事实（那条记录还没有任何处理动作），

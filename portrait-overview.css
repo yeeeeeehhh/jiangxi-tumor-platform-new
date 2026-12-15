@@ -249,3 +249,5 @@ button.sp-column-bar:hover{filter:brightness(1.1)}
   .sp-field-card[data-overview-field="screentype"] .sp-field-bar-row,
   .sp-field-card[data-overview-field="path"] .sp-field-bar-row{grid-template-columns:minmax(110px,1.8fr) minmax(24px,1fr) 34px 40px;gap:8px}
 }
+/* NLP 记录：结构化提取要素标签 */
+.sp-nlp-tag{display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border:1px solid var(--color-border);border-radius:6px;background:#f1f5f9;font-size:12px;color:var(--color-text-body);white-space:nowrap}

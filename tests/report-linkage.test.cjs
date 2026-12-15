@@ -82,27 +82,41 @@ submitLink('影像', 'YX202406120007', 'PACS');
 assert.match(notice(), /已关联影像报告 YX202406120007，编号符合院内命名规范/);
 assert.equal(rowCount(), seedRows + 1);
 
+/* ---------- 4b. 新增「检查报告」类型：JC 前缀，可关联、格式校验生效 ---------- */
+sandbox.rlxToggleForm(true);
+assert.match(document.getElementById('rlxType').textContent, /检查报告/, '类型下拉应含「检查报告」');
+assert.equal(document.getElementById('rlxSource'), null, '来源系统下拉已按需求移除');
+sandbox.rlxToggleForm(false);
+/* 不传来源时按报告类型取默认系统：检查 → RIS */
+submitLink('检查', 'JC202406120011');
+assert.match(notice(), /已关联检查报告 JC202406120011，编号符合院内命名规范/);
+assert.equal(rowCount(), seedRows + 2, '检查报告应新增一行');
+assert.equal(sandbox.RLX_LINKS['JX-2026-000091'].slice(-1)[0].source, 'RIS', '检查报告默认来源应为 RIS');
+submitLink('检查', 'JC20240612');
+assert.match(notice(), /格式异常/, '检查报告也要走格式校验');
+assert.match(notice(), /JC\+12 位数字/, '异常提示应点名 JC 前缀');
+
 /* ---------- 5. 重复关联被拦 ---------- */
 submitLink('影像', 'YX202406120007');
 assert.match(notice(), /已关联到当前病案，无需重复绑定/);
-assert.equal(rowCount(), seedRows + 1, '重复关联不应新增行');
+assert.equal(rowCount(), seedRows + 3, '重复关联不应新增行');
 
 /* ---------- 6. 空编号被拦 ---------- */
 submitLink('检验', '   ');
 assert.match(notice(), /请填写报告编号/);
-assert.equal(rowCount(), seedRows + 1);
+assert.equal(rowCount(), seedRows + 3);
 
 /* ---------- 7. 补录一条格式异常的编号：仍写入但给出提示 ---------- */
 submitLink('检验', 'JY20240611');
 assert.match(notice(), /格式异常/, '格式异常应提示但不阻断补录');
-assert.equal(rowCount(), seedRows + 2);
+assert.equal(rowCount(), seedRows + 4);
 
 /* ---------- 8. 清除关联：走确认弹窗，撤销后行数减少 ---------- */
 const removeId = sandbox.RLX_LINKS['JX-2026-000091'][0].id;
 sandbox.rlxRemove(removeId);
 assert.equal(confirmLog.length, 1, '清除应弹确认框');
 assert.match(confirmLog[0].message, /解除本卡的关联索引/, '确认文案应说明影响面');
-assert.equal(rowCount(), seedRows + 1, '确认后应少一行');
+assert.equal(rowCount(), seedRows + 3, '确认后应少一行');
 assert.match(notice(), /已清除/);
 assert.equal(sandbox.RLX_LINKS['JX-2026-000091'][0].voided, true, '应标记为作废而非物理删除');
 
@@ -122,13 +136,41 @@ assert.match(notice(), /病理/, '第七步清掉病理后应列入关键缺失'
 assert.ok(!document.body.innerHTML.includes('缺病理报告（关键）'), '不再渲染跨病案的预警清单表');
 assert.ok(document.body.innerHTML.includes('rlx-notice warn'), '预警条应就地渲染在本卡视图');
 
-/* ---------- 10b. 右上「校验格式 / 核对一致性」按钮已按需求移除 ---------- */
-assert.ok(!document.body.innerHTML.includes('校验格式'), '工具栏不应再有「校验格式」按钮');
-assert.ok(!document.body.innerHTML.includes('核对一致性'), '工具栏不应再有「核对一致性」按钮');
-const toolBar = () => document.querySelector('.rlx-tools').textContent;
-assert.ok(!/校验格式|核对一致性/.test(toolBar()), '工具栏只保留视图切换与住院号查询');
+/* ---------- 10a. 预警条常显：四类齐全时给绿色「无缺失」条，不再整条消失 ---------- */
+sandbox.RLX_LINKS['JX-2026-000092'] = [
+  { id: 'T-BL', type: '病理', no: 'BL202406120001', source: 'HIS', sysNo: '', boundAt: '2024-06-12 09:00', operator: '当前用户' },
+  { id: 'T-JY', type: '检验', no: 'JY202406120002', source: 'LIS', sysNo: '', boundAt: '2024-06-12 09:01', operator: '当前用户' },
+  { id: 'T-YX', type: '影像', no: 'YX202406120003', source: 'PACS', sysNo: '', boundAt: '2024-06-12 09:02', operator: '当前用户' },
+  { id: 'T-JC', type: '检查', no: 'JC202406120004', source: 'RIS', sysNo: '', boundAt: '2024-06-12 09:03', operator: '当前用户' }
+];
+sandbox.editCardId = 'JX-2026-000092';
+sandbox.editCardData = { name: '李娜', inpatientNo: 'ZY240103', reportUnit: '南昌大学第一附属医院' };
+sandbox.rlxOpen('list');
+const okBanner = document.querySelector('.rlx-body .rlx-notice');
+assert.ok(okBanner, '四类齐全时预警条仍要显示');
+assert.match(okBanner.className, /rlx-notice ok/, '无缺失时应为绿色提示条');
+assert.match(okBanner.textContent, /均已关联，无缺失/, '文案应说明已齐全');
+sandbox.editCardId = 'JX-2026-000091';
+sandbox.editCardData = { name: '张伟', inpatientNo: 'ZY240088', reportUnit: '江西省肿瘤医院' };
+sandbox.rlxSetView('list');
 
-/* ---------- 10c. 补录按钮：默认收起，点开出现编号输入；标题行文案已移除 ---------- */
+/* ---------- 10b. 工具栏整排已按需求移除；右上「校验格式 / 核对一致性」也在其列 ---------- */
+assert.equal(document.querySelector('.rlx-tools'), null, '工具栏不应再渲染');
+assert.ok(!document.body.innerHTML.includes('已关联报告</button>'), '「已关联报告」按钮应移除');
+assert.ok(!document.body.innerHTML.includes('缺失预警</button>'), '「缺失预警」按钮应移除');
+assert.ok(!document.getElementById('rlxInpatient'), '住院号查询输入框应移除');
+assert.ok(!document.body.innerHTML.includes('校验格式'), '不应有「校验格式」按钮');
+assert.ok(!document.body.innerHTML.includes('核对一致性'), '不应有「核对一致性」按钮');
+assert.ok(document.body.innerHTML.includes('rlx-notice warn'), '本卡缺失预警条仍应就地显示');
+
+/* ---------- 10c. 表格「操作人」「来源系统」列已按需求移除 ---------- */
+assert.ok(!document.body.innerHTML.includes('<th>操作人</th>'), '表头不应再有「操作人」列');
+assert.ok(!document.body.innerHTML.includes('<th>来源系统</th>'), '表头不应再有「来源系统」列');
+assert.ok(!document.body.innerHTML.includes('当前用户</td>'), '单元格不应再渲染操作人');
+const headCells = Array.from(document.querySelectorAll('.rlx-tbl thead th')).map(th => th.textContent);
+assert.deepEqual(headCells, ['类型', '报告编号', '格式校验', '系统一致性', '关联时间', '操作'], '列应为 6 列');
+
+/* ---------- 10d. 补录按钮：默认收起，点开出现编号输入；标题行文案已移除 ---------- */
 assert.equal(document.getElementById('rlxNo'), null, '补录区默认收起');
 assert.ok(!document.body.innerHTML.includes('关联病理 / 检验 / 影像报告编号'), '常驻的标题行文字应移除');
 assert.ok(document.body.innerHTML.includes('+ 补录'), '仍应保留「+ 补录」按钮');
@@ -145,23 +187,32 @@ assert.match(notice(), /存在报告缺失：病理/, '影像补齐后只应剩�
 assert.doesNotMatch(notice(), /影像/, '已补齐的影像不应再出现在预警里');
 assert.ok(document.body.innerHTML.includes('缺失 1 类报告'), '预警条应按本卡缺失数量渲染');
 
-/* ---------- 11. 一致性核对 ---------- */
+/* ---------- 10e. 检查报告也纳入本卡缺失预警（非关键，不拦截提交） ---------- */
+sandbox.RLX_LINKS['JX-2026-000092'] = sandbox.RLX_LINKS['JX-2026-000092'].filter(l => l.type !== '检查');
+sandbox.editCardId = 'JX-2026-000092';
+sandbox.editCardData = { name: '李娜', inpatientNo: 'ZY240103', reportUnit: '南昌大学第一附属医院' };
+sandbox.rlxOpen('list');
+sandbox.rlxCheckMissing();
+assert.match(notice(), /检查/, '缺失预警应包含检查报告');
+const warnBanners = document.querySelectorAll('.rlx-body .rlx-notice.warn');
+const warn093 = warnBanners[warnBanners.length - 1].textContent;
+assert.match(warn093, /检查报告（一般提示，不拦截提交）/, '检查报告属一般提示');
+sandbox.editCardId = 'JX-2026-000091';
+sandbox.editCardData = { name: '张伟', inpatientNo: 'ZY240088', reportUnit: '江西省肿瘤医院' };
+sandbox.rlxSetView('list');
 sandbox.rlxCrossCheck();
 assert.match(notice(), /条编号与系统记录不一致/);
 assert.ok(rowCount() >= 1, '应列出不匹配记录');
 assert.ok(document.body.innerHTML.includes('病案首页编号'), '应给出两列编号对比');
 assert.ok(document.body.innerHTML.includes('系统记录编号'));
 
-/* ---------- 12. 按住院号查询 ---------- */
+/* ---------- 12. 按住院号查询（函数保留，入口已随工具栏移除） ---------- */
 sandbox.rlxSetView('list');
-document.getElementById('rlxInpatient').value = 'ZY240088';
-sandbox.rlxQueryByInpatient();
+sandbox.rlxQueryByInpatient('ZY240088');
 assert.match(notice(), /住院号 ZY240088 对应 JX-2026-000091/);
-document.getElementById('rlxInpatient').value = 'ZZZ999';
-sandbox.rlxQueryByInpatient();
+sandbox.rlxQueryByInpatient('ZZZ999');
 assert.match(notice(), /未找到住院号/);
-document.getElementById('rlxInpatient').value = '';
-sandbox.rlxQueryByInpatient();
+sandbox.rlxQueryByInpatient('');
 assert.match(notice(), /请输入住院号/);
 
 /* ---------- 13. 完成关联：关键报告缺失时拦截 ---------- */

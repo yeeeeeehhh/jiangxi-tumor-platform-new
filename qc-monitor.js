@@ -8,7 +8,7 @@
  *   "标记"类功能（高风险/低质量/无效）是校验后的系统自动判定结果，
  *   不是手动切换按钮。校验即标记，标记即闭环。
  *
- * 页签① 指标定义库 I1 加载 / I2 公式校验 / I3 数据源验证 /
+ * 页签① 指标定义库 I1 加载 / I2 公式校验 /
  *           I4 合规性报告 / I5 查询状态 / I6 修正意见 / I7 导出清单 / I8 自动标记高风险
  * 页签② 绩效快照 S1 加载 / S2 数据准确性 / S3 周期完整性 /
  *           S4 异常预警清单 / S5 查询状态(含趋势) / S6 快照意见(含责任人) / S7 导出汇总(含排名) / S8 自动标记低质量
@@ -129,21 +129,20 @@
 
   /* ==================== 数据：质控指标定义库（I1-I8） ==================== */
   var INDICATORS = [
-    { id: 'QI-001', name: '确诊上报及时率', formula: '及时上报数 / 总上报数 × 100%', source: 'HIS', orgLevel: '省级', threshold: '≥90%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-15 王质控', auditLog: '2026-09-15 审核通过', issues: [] },
-    { id: 'QI-002', name: 'TNM填报完整率', formula: 'TNM完整填报数 / 总手术病例数 × 100%', source: 'EMR', orgLevel: '院级', threshold: '≥80%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-20 李质控', auditLog: '2026-09-20 审核通过', issues: [] },
-    { id: 'QI-003', name: '病理关键字段缺失率', formula: '缺失字段数 / 总字段数 × 100%', source: '病理系统', orgLevel: '院级', threshold: '≤5%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-08-10 张质控', auditLog: '2026-08-10 审核通过', issues: [] },
-    { id: 'QI-004', name: 'MDT执行率', formula: '实际MDT讨论数 / 应讨论病例数 × 100%', source: 'HIS', orgLevel: '院级', threshold: '≥50%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-01 陈质控', auditLog: '2026-09-01 审核通过', issues: [] },
-    { id: 'QI-005', name: '随访完成率', formula: '已完成随访数 / 应随访总数 × 100%', source: '随访系统', orgLevel: '省级', threshold: '≥85%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-25 刘质控', auditLog: '2026-09-25 审核通过', issues: [] },
-    { id: 'QI-006', name: '转诊闭环率', formula: '闭环转诊数 /', source: 'HIS', orgLevel: '省级', threshold: '≥70%', status: '可疑', riskFlag: false, riskReason: '', lastModify: '2026-07-01 赵质控', auditLog: '2026-07-01 待复核', issues: ['公式分母缺失，"闭环转诊数"口径未定义'] },
-    { id: 'QI-007', name: '形态学编码合规率', formula: '合规编码数 / 总编码数 × 100%', source: '病理系统', orgLevel: '省级', threshold: '≥95%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-08-20 周质控', auditLog: '2026-08-20 审核通过', issues: [] },
-    { id: 'QI-008', name: '诊断依据充分率', formula: '充分依据数 / 总病例数 × 100%', source: '手工台账(未接入)', orgLevel: '院级', threshold: '≥90%', status: '可疑', riskFlag: false, riskReason: '', lastModify: '2026-06-15 吴质控', auditLog: '2026-06-15 待复核', issues: ['EMR与HIS口径冲突，暂取未接入的手工台账，来源不可信'] },
-    { id: 'QI-009', name: '死亡补报率', formula: '补报死亡数 / 总死亡数 × 100%', source: '死因库', orgLevel: '省级', threshold: '≥95%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-30 郑质控', auditLog: '2026-09-30 审核通过', issues: [] },
-    { id: 'QI-010', name: 'MV百分比（仅病理诊断比例）', formula: '病理诊断确诊数 / 总发病数 × 100%', source: '病理系统', orgLevel: '省级', threshold: '≥66%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-30 系统管理员', auditLog: '2026-09-30 审核通过', issues: [] }
+    { id: 'QI-001', name: '确诊上报及时率', formula: '及时上报数 / 总上报数 × 100%', orgLevel: '省级', threshold: '≥90%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-15 王质控', auditLog: '2026-09-15 审核通过', issues: [] },
+    { id: 'QI-002', name: 'TNM填报完整率', formula: 'TNM完整填报数 / 总手术病例数 × 100%', orgLevel: '院级', threshold: '≥80%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-20 李质控', auditLog: '2026-09-20 审核通过', issues: [] },
+    { id: 'QI-003', name: '病理关键字段缺失率', formula: '缺失字段数 / 总字段数 × 100%', orgLevel: '院级', threshold: '≤5%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-08-10 张质控', auditLog: '2026-08-10 审核通过', issues: [] },
+    { id: 'QI-004', name: 'MDT执行率', formula: '实际MDT讨论数 / 应讨论病例数 × 100%', orgLevel: '院级', threshold: '≥50%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-01 陈质控', auditLog: '2026-09-01 审核通过', issues: [] },
+    { id: 'QI-005', name: '随访完成率', formula: '已完成随访数 / 应随访总数 × 100%', orgLevel: '省级', threshold: '≥85%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-25 刘质控', auditLog: '2026-09-25 审核通过', issues: [] },
+    { id: 'QI-006', name: '转诊闭环率', formula: '闭环转诊数 /', orgLevel: '省级', threshold: '≥70%', status: '可疑', riskFlag: false, riskReason: '', lastModify: '2026-07-01 赵质控', auditLog: '2026-07-01 待复核', issues: ['公式分母缺失，"闭环转诊数"口径未定义'] },
+    { id: 'QI-007', name: '形态学编码合规率', formula: '合规编码数 / 总编码数 × 100%', orgLevel: '省级', threshold: '≥95%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-08-20 周质控', auditLog: '2026-08-20 审核通过', issues: [] },
+    { id: 'QI-008', name: '诊断依据充分率', formula: '充分依据数 / 总病例数 × 100%', orgLevel: '院级', threshold: '≥90%', status: '可疑', riskFlag: false, riskReason: '', lastModify: '2026-06-15 吴质控', auditLog: '2026-06-15 待复核', issues: ['EMR与HIS统计口径冲突，口径待统一'] },
+    { id: 'QI-009', name: '死亡补报率', formula: '补报死亡数 / 总死亡数 × 100%', orgLevel: '省级', threshold: '≥95%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-30 郑质控', auditLog: '2026-09-30 审核通过', issues: [] },
+    { id: 'QI-010', name: 'MV百分比（仅病理诊断比例）', formula: '病理诊断确诊数 / 总发病数 × 100%', orgLevel: '省级', threshold: '≥66%', status: '正常', riskFlag: false, riskReason: '', lastModify: '2026-09-30 系统管理员', auditLog: '2026-09-30 审核通过', issues: [] }
   ];
 
   /* 校验结果缓存 */
   var indFormulaResults = null;
-  var indSourceResults = null;
 
   /* ==================== 数据：机构质控绩效快照（S1-S8） ==================== */
   var SNAPSHOTS = [
@@ -271,44 +270,6 @@
       }));
   }
 
-  /* I3: 验证数据来源一致性 —— 实际检测跨源冲突 */
-  function validateSources() {
-    var results = [];
-    /* 收集每个数据源下的指标 */
-    var sourceMap = {};
-    INDICATORS.forEach(function (ind) {
-      if (!sourceMap[ind.source]) sourceMap[ind.source] = [];
-      sourceMap[ind.source].push(ind);
-    });
-    /* 检测冲突：同一概念指标来自不同系统 */
-    var conflictPairs = [];
-    INDICATORS.forEach(function (ind) {
-      var conflicts = [];
-      /* 检查该指标的 issues 中是否已标注口径冲突 */
-      if (ind.issues.indexOf('数据来源EMR与HIS存在口径冲突') >= 0) {
-        conflicts.push('指标在EMR和HIS中存在口径冲突');
-      }
-      /* 检查来源是否在可信源列表中 */
-      var trustedSources = ['HIS', 'EMR', '病理系统', '随访系统', '死因库', '肿瘤登记系统'];
-      if (trustedSources.indexOf(ind.source) < 0) {
-        conflicts.push('数据来源"' + ind.source + '"不在可信源列表中');
-      }
-      results.push({ id: ind.id, name: ind.name, source: ind.source, ok: conflicts.length === 0, conflicts: conflicts });
-    });
-    indSourceResults = results;
-    /* I8: 数据源不可靠 → 自动标记高风险 */
-    autoMarkRisk();
-    var sourceCount = Object.keys(sourceMap).length;
-    var conflictCount = results.filter(function (r) { return !r.ok; }).length;
-    var riskCount = INDICATORS.filter(function (i) { return i.riskFlag; }).length;
-    showCheckResult('指标数据来源一致性验证结果',
-      '<div class="qcm-check-result ' + (conflictCount ? 'warn' : 'ok') + '">共 ' + sourceCount + ' 个数据源、' + results.length + ' 项指标：' + conflictCount + ' 项存在跨源冲突或不可信来源；系统自动标记 ' + riskCount + ' 项高风险并触发审查流程。可信源：HIS / EMR / 病理系统 / 随访系统 / 死因库 / 肿瘤登记系统。</div>',
-      results.map(function (r) {
-        return { name: r.id + ' ' + r.name + '（' + r.source + '）', ok: r.ok,
-          detail: r.ok ? '来源可信且口径一致' : r.conflicts.join('；') };
-      }));
-  }
-
   /* I8: 自动标记高风险指标 —— 校验后系统自动判定 */
   function autoMarkRisk() {
     INDICATORS.forEach(function (ind) {
@@ -318,18 +279,11 @@
         var fr = indFormulaResults.find(function (r) { return r.id === ind.id; });
         if (fr && !fr.ok) reasons.push('公式校验失败：' + fr.msg);
       }
-      /* 数据源冲突 */
-      if (indSourceResults) {
-        var sr = indSourceResults.find(function (r) { return r.id === ind.id; });
-        if (sr && !sr.ok) reasons.push(sr.conflicts.join('；'));
-      }
       /* 已有严重问题项 */
       if (ind.issues.length > 0) reasons.push('存在问题项：' + ind.issues.join('；'));
-      /* 判定：有公式错误或数据源不可靠或严重问题 → 高风险 */
-      if (reasons.length >= 2 || (reasons.length === 1 && (
-        (indFormulaResults && indFormulaResults.find(function (r) { return r.id === ind.id; }) && !indFormulaResults.find(function (r) { return r.id === ind.id; }).ok) ||
-        (indSourceResults && indSourceResults.find(function (r) { return r.id === ind.id; }) && !indSourceResults.find(function (r) { return r.id === ind.id; }).ok)
-      ))) {
+      /* 判定：公式错误或严重问题项 ≥2，或仅 1 项且为公式校验失败 → 高风险 */
+      var frFailed = indFormulaResults && indFormulaResults.find(function (r) { return r.id === ind.id; }) && !indFormulaResults.find(function (r) { return r.id === ind.id; }).ok;
+      if (reasons.length >= 2 || (reasons.length === 1 && frFailed)) {
         ind.riskFlag = true;
         ind.riskReason = reasons.join('；');
       }
@@ -340,13 +294,12 @@
   function showComplianceReport() {
     var total = INDICATORS.length;
     var formulaPass = indFormulaResults ? indFormulaResults.filter(function (r) { return r.ok; }).length : total;
-    var sourceOk = indSourceResults ? indSourceResults.filter(function (r) { return r.ok; }).length : total;
     var riskCount = INDICATORS.filter(function (i) { return i.riskFlag; }).length;
     var issueCount = INDICATORS.filter(function (i) { return i.issues.length > 0; }).length;
     var thresholdOk = INDICATORS.filter(function (i) { return /≥|≤|>|</.test(i.threshold); }).length;
     var orgMatch = INDICATORS.filter(function (i) { return i.orgLevel === '省级' || i.orgLevel === '院级'; }).length;
 
-    var checked = !!indFormulaResults && !!indSourceResults;
+    var checked = !!indFormulaResults;
     var body = '<div class="qcm-report">' +
       '<div class="stat">' +
       '<div class="si"><div class="n">' + total + '</div><div class="l">指标总数</div></div>' +
@@ -354,13 +307,11 @@
       '<div class="si"><div class="n ' + (riskCount > 0 ? 'err' : 'ok') + '">' + riskCount + '</div><div class="l">高风险(自动标记)</div></div>' +
       '<div class="si"><div class="n ' + (issueCount > 0 ? 'warn' : 'ok') + '">' + issueCount + '</div><div class="l">存在问题</div></div>' +
       '</div>' +
-      (checked ? '' : '<div class="qcm-check-result warn">尚未完成全部校验，公式/数据源项显示为"未校验"。请先点击【校验公式有效性】【验证数据来源】后再查看完整结论。</div>') +
+      (checked ? '' : '<div class="qcm-check-result warn">尚未完成公式校验，公式项显示为"未校验"。请先点击【校验公式有效性】后再查看完整结论。</div>') +
       '<h4>合规性分析</h4>' +
       '<ul>' +
       '<li><span class="' + (indFormulaResults ? (formulaPass === total ? 'ok' : 'warn') : 'warn') + '">' +
         (indFormulaResults ? '公式正确率：' + formulaPass + '/' + total + '（' + (formulaPass / total * 100).toFixed(1) + '%）' : '公式正确率：未校验') + '</span></li>' +
-      '<li><span class="' + (indSourceResults ? (sourceOk === total ? 'ok' : 'warn') : 'warn') + '">' +
-        (indSourceResults ? '数据源一致性：' + sourceOk + '/' + total + '（可信且无冲突）' : '数据源一致性：未验证') + '</span></li>' +
       '<li><span class="' + (thresholdOk === total ? 'ok' : 'warn') + '">阈值设定合理性：' + thresholdOk + '/' + total + '（含明确比较运算符）</span></li>' +
       '<li><span class="' + (orgMatch === total ? 'ok' : 'warn') + '">适用范围匹配度：' + orgMatch + '/' + total + '（省级/院级）</span></li>' +
       '<li><span class="' + (riskCount === 0 ? 'ok' : 'err') + '">高风险指标数（系统自动标记）：' + riskCount + '</span></li>' +
@@ -382,7 +333,6 @@
     }
     body += '<h4>建议</h4><ul>';
     if (formulaPass < total) body += '<li>对' + (total - formulaPass) + '项公式语法异常的指标进行修正</li>';
-    if (sourceOk < total) body += '<li>对' + (total - sourceOk) + '项数据源冲突的指标统一口径</li>';
     if (riskCount > 0) body += '<li>对' + riskCount + '项高风险指标触发审查流程</li>';
     if (formulaPass === total && issueCount === 0 && riskCount === 0) body += '<li class="ok">全部指标配置合规，无需整改</li>';
     body += '</ul></div>';
@@ -396,12 +346,10 @@
     var ind = INDICATORS.find(function (i) { return i.id === indId; });
     if (!ind) return;
     var fv = indFormulaResults ? indFormulaResults.find(function (r) { return r.id === indId; }) : null;
-    var sv = indSourceResults ? indSourceResults.find(function (r) { return r.id === indId; }) : null;
     var body = '<div class="qcm-detail">' +
       '<div class="di"><span class="k">指标ID</span><span class="v">' + esc(ind.id) + '</span></div>' +
       '<div class="di"><span class="k">指标名称</span><span class="v">' + esc(ind.name) + '</span></div>' +
       '<div class="di"><span class="k">计算公式</span><span class="v">' + esc(ind.formula) + '</span></div>' +
-      '<div class="di"><span class="k">数据来源</span><span class="v">' + esc(ind.source) + '</span></div>' +
       '<div class="di"><span class="k">适用层级</span><span class="v">' + esc(ind.orgLevel) + '</span></div>' +
       '<div class="di"><span class="k">预警阈值</span><span class="v">' + esc(ind.threshold) + '</span></div>' +
       '<div class="di"><span class="k">当前状态</span><span class="v">' + statusBadge(ind.status) + '</span></div>' +
@@ -412,16 +360,12 @@
     if (fv) {
       body += '<div class="qcm-check-result ' + (fv.ok ? 'ok' : (fv.severity === 'warn' ? 'warn' : 'err')) + '" style="margin-top:14px"><b>公式校验结果：</b>' + esc(fv.msg) + '</div>';
     }
-    if (sv) {
-      body += '<div class="qcm-check-result ' + (sv.ok ? 'ok' : 'warn') + '" style="margin-top:8px"><b>数据来源验证：</b>' + (sv.ok ? '数据来源可信且无冲突' : sv.conflicts.join('；')) + '</div>';
-    }
     if (ind.riskFlag) {
       body += '<div class="qcm-check-result err" style="margin-top:8px"><b>系统自动标记为高风险，原因：</b>' + esc(ind.riskReason) + '</div>';
     }
     if (ind.issues.length > 0) {
       body += '<div class="qcm-check-result warn" style="margin-top:8px"><b>存在问题项：</b>' + ind.issues.map(esc).join('；') + '</div>';
     }
-    body += '<div style="margin-top:14px;text-align:right"><button class="btn btn-primary btn-sm" data-qcm="ind:opinion:' + esc(indId) + '">提交修正意见</button></div>';
     showModal('指标详情 - ' + ind.id + ' ' + ind.name, body,
       '<button class="btn btn-ghost btn-sm" data-qcm="modal:close">关闭</button>');
   }
@@ -431,7 +375,7 @@
     var label = scope === 'indicator' ? '指标' : scope === 'snapshot' ? '快照' : '预警';
     var typeOptions = '';
     if (scope === 'indicator') {
-      typeOptions = '<option>公式错误</option><option>阈值不合理</option><option>数据源冲突</option><option>统计口径问题</option><option>其他</option>';
+      typeOptions = '<option>公式错误</option><option>阈值不合理</option><option>统计口径问题</option><option>其他</option>';
     } else if (scope === 'snapshot') {
       typeOptions = '<option>数据异常</option><option>逻辑矛盾</option><option>统计周期问题</option><option>指标偏差</option><option>其他</option>';
     } else {
@@ -463,9 +407,9 @@
 
   /* I7: 导出指标定义清单 */
   function exportIndicators() {
-    var headers = ['指标ID', '指标名称', '计算公式', '数据来源', '适用层级', '预警阈值', '状态', '高风险(自动标记)', '高风险原因', '最后修改', '审核记录', '存在问题'];
+    var headers = ['指标ID', '指标名称', '计算公式', '适用层级', '预警阈值', '状态', '高风险(自动标记)', '高风险原因', '最后修改', '审核记录', '存在问题'];
     var rows = INDICATORS.map(function (i) {
-      return [i.id, i.name, i.formula, i.source, i.orgLevel, i.threshold, i.status, i.riskFlag ? '是' : '否', i.riskReason || '', i.lastModify, i.auditLog, i.issues.join('；')];
+      return [i.id, i.name, i.formula, i.orgLevel, i.threshold, i.status, i.riskFlag ? '是' : '否', i.riskReason || '', i.lastModify, i.auditLog, i.issues.join('；')];
     });
     exportCsv('质控指标定义清单_' + todayStr(), headers, rows);
     toast('已导出指标定义清单（CSV），含高风险自动标记结果');
@@ -473,24 +417,35 @@
 
   /* I1 配套：定义库可维护（新增/修改）。定义变更 → 旧校验结论与自动标记失效，需重新校验，
      这样校验、合规报告、导出都基于同一份最新定义，闭环自洽。 */
-  var DATA_SOURCES = ['HIS', 'EMR', '病理系统', '随访系统', '死因库', '肿瘤登记系统', '手工台账(未接入)'];
   var ORG_LEVELS = ['省级', '市级', '县级', '院级'];
   function fOpt(v, cur) { return '<option' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }
   function showIndicatorForm(id) {
     var isNew = (id === 'NEW');
-    var ind = isNew ? { id: '', name: '', formula: '', source: 'HIS', orgLevel: '省级', threshold: '', status: '正常', issues: [] }
+    var ind = isNew ? { id: '', name: '', formula: '', orgLevel: '省级', threshold: '', status: '正常', issues: [] }
       : INDICATORS.find(function (i) { return i.id === id; });
     if (!ind) return;
+    var fv = indFormulaResults ? indFormulaResults.find(function (r) { return r.id === ind.id; }) : null;
+    /* 只读回显区：详情独有信息，去重后合并到编辑弹窗（不可编辑） */
+    var readonlyBlock = isNew ? '' :
+      '<div class="qcm-detail" style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0">' +
+        '<div class="di"><span class="k">高风险标记</span><span class="v">' + (ind.riskFlag ? '<span class="qcm-badge risk">高风险</span>' : '<span class="qcm-badge ok">否</span>') + '</span></div>' +
+        '<div class="di"><span class="k">最后修改</span><span class="v">' + esc(ind.lastModify) + '</span></div>' +
+        '<div class="di"><span class="k">审核记录</span><span class="v">' + esc(ind.auditLog) + '</span></div>' +
+        '<div class="di"><span class="k">公式校验结果</span><span class="v">' + (fv ? esc(fv.msg) : '未校验') + '</span></div>' +
+      '</div>';
     var body = '<div class="qcm-form">' +
       '<div class="qcm-form-item"><label>指标ID *' + (isNew ? '' : '（不可修改）') + '</label>' +
         '<input id="qcm-f-id" value="' + esc(ind.id) + '"' + (isNew ? ' placeholder="如 QI-011"' : ' readonly') + '></div>' +
       '<div class="qcm-form-item"><label>指标名称 *</label><input id="qcm-f-name" value="' + esc(ind.name) + '"></div>' +
       '<div class="qcm-form-item"><label>计算公式 *</label><input id="qcm-f-formula" value="' + esc(ind.formula) + '" placeholder="如 及时上报数 / 总上报数 × 100%"></div>' +
-      '<div class="qcm-form-item"><label>数据来源</label><select id="qcm-f-source">' + DATA_SOURCES.map(function (s) { return fOpt(s, ind.source); }).join('') + '</select></div>' +
       '<div class="qcm-form-item"><label>适用机构层级</label><select id="qcm-f-level">' + ORG_LEVELS.map(function (s) { return fOpt(s, ind.orgLevel); }).join('') + '</select></div>' +
       '<div class="qcm-form-item"><label>预警阈值</label><input id="qcm-f-threshold" value="' + esc(ind.threshold) + '" placeholder="如 ≥90%"></div>' +
       '<div class="qcm-form-item"><label>质控状态</label><select id="qcm-f-status">' + ['正常', '可疑', '异常'].map(function (s) { return fOpt(s, ind.status); }).join('') + '</select></div>' +
       '<div class="qcm-form-item"><label>存在问题项（多个用；分隔）</label><input id="qcm-f-issues" value="' + esc((ind.issues || []).join('；')) + '"></div>' +
+      readonlyBlock +
+      (!isNew ? '<div class="qcm-form-item" style="margin-top:14px;padding-top:12px;border-top:1px dashed #e2e8f0"><label>修正意见类型</label><select id="qcm-f-op-type">' +
+        ['公式错误', '阈值不合理', '统计口径问题', '其他'].map(function (s) { return fOpt(s, ''); }).join('') + '</select></div>' +
+      '<div class="qcm-form-item"><label>修正意见内容（可选，提交后由管理员确认）</label><textarea id="qcm-f-op-content" placeholder="请描述对本指标的修改建议…"></textarea></div>' : '') +
       '</div>';
     showModal(isNew ? '新增质控指标定义' : '修改质控指标定义 - ' + ind.id, body,
       '<button class="btn btn-ghost btn-sm" data-qcm="modal:close">取消</button>' +
@@ -503,45 +458,48 @@
     if (id === 'NEW' && INDICATORS.some(function (i) { return i.id === newId; })) { toast('指标ID ' + newId + ' 已存在'); return; }
     var issuesRaw = v('qcm-f-issues');
     var issues = issuesRaw ? issuesRaw.split(/[；;]/).map(function (s) { return s.trim(); }).filter(Boolean) : [];
-    var data = { name: name, formula: formula, source: v('qcm-f-source') || 'HIS',
+    var data = { name: name, formula: formula,
       orgLevel: v('qcm-f-level') || '省级', threshold: v('qcm-f-threshold'),
       status: v('qcm-f-status') || '正常', issues: issues };
+    /* 编辑弹窗内附带的修正意见：填了内容就提交至管理员确认（待确认），不直接改定义 */
+    var opType = v('qcm-f-op-type'), opContent = v('qcm-f-op-content');
+    if (opContent) {
+      OPINIONS.push({ scope: 'indicator', targetId: newId, type: opType, content: opContent,
+        responsible: '', status: '待确认', submitTime: now(), submitter: '质控管理员（演示）' });
+    }
     if (id === 'NEW') {
-      INDICATORS.push({ id: newId, name: data.name, formula: data.formula, source: data.source,
+      INDICATORS.push({ id: newId, name: data.name, formula: data.formula,
         orgLevel: data.orgLevel, threshold: data.threshold, status: data.status,
         riskFlag: false, riskReason: '', lastModify: now() + ' 质控管理员（演示）',
         auditLog: '新增待审核', issues: data.issues });
     } else {
       var t = INDICATORS.find(function (i) { return i.id === id; });
       if (!t) return;
-      t.name = data.name; t.formula = data.formula; t.source = data.source;
+      t.name = data.name; t.formula = data.formula;
       t.orgLevel = data.orgLevel; t.threshold = data.threshold; t.status = data.status;
       t.issues = data.issues; t.lastModify = now() + ' 质控管理员（演示）'; t.auditLog = '已修改，待重新审核';
     }
     /* 定义变更 → 旧校验结论与自动标记全部失效 */
-    indFormulaResults = null; indSourceResults = null;
+    indFormulaResults = null;
     INDICATORS.forEach(function (i) { i.riskFlag = false; i.riskReason = ''; });
     closeModal();
     refresh();
-    toast((id === 'NEW' ? '已新增指标 ' : '已修改指标 ') + newId + '；校验结论已失效，请重新执行公式/数据源校验');
+    var opTip = opContent ? '；修正意见已提交管理员确认' : '';
+    toast((id === 'NEW' ? '已新增指标 ' : '已修改指标 ') + newId + opTip + '；校验结论已失效，请重新执行公式校验');
   }
 
   function renderIndicators() {
     var rows = INDICATORS.map(function (ind) {
       var fv = indFormulaResults ? indFormulaResults.find(function (r) { return r.id === ind.id; }) : null;
-      var sv = indSourceResults ? indSourceResults.find(function (r) { return r.id === ind.id; }) : null;
       var formulaStatus = fv ? (fv.ok ? '<span class="qcm-badge ok">正确</span>' : (fv.severity === 'warn' ? '<span class="qcm-badge warn">警告</span>' : '<span class="qcm-badge err">异常</span>')) : '<span class="qcm-badge muted">未校验</span>';
-      var sourceStatus = sv ? (sv.ok ? '<span class="qcm-badge ok">可信</span>' : '<span class="qcm-badge warn" title="' + esc(sv.conflicts.join('；')) + '">冲突</span>') : '<span class="qcm-badge muted">未验证</span>';
       var riskBadge = ind.riskFlag ? '<span class="qcm-badge risk" title="' + esc(ind.riskReason) + '">高风险</span>' : '<span class="qcm-badge ok">正常</span>';
       return '<tr>' +
         '<td><button class="qcm-link" data-qcm="ind:detail:' + esc(ind.id) + '">' + esc(ind.id) + '</button></td>' +
         '<td>' + esc(ind.name) + '</td>' +
         '<td style="max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(ind.formula) + '">' + esc(ind.formula) + '</td>' +
-        '<td>' + esc(ind.source) + '</td>' +
         '<td class="center">' + esc(ind.orgLevel) + '</td>' +
         '<td class="center">' + esc(ind.threshold) + '</td>' +
         '<td class="center">' + formulaStatus + '</td>' +
-        '<td class="center">' + sourceStatus + '</td>' +
         '<td class="center">' + statusBadge(ind.status) + '</td>' +
         '<td class="center">' + riskBadge + '</td>' +
         '<td class="center"><button class="btn btn-ghost btn-xs" data-qcm="ind:edit:' + esc(ind.id) + '">编辑</button></td>' +
@@ -549,16 +507,15 @@
     }).join('');
 
     return '<div class="qcm-bar">' +
-      '<div class="qcm-hint" style="margin:0">共 ' + INDICATORS.length + ' 项质控指标定义，可新增/修改。点击指标ID看详情；校验公式/数据来源后系统自动标记高风险。</div>' +
+      '<div class="qcm-hint" style="margin:0">共 ' + INDICATORS.length + ' 项质控指标定义，可新增/修改。点击指标ID看详情；校验公式后系统自动标记高风险。</div>' +
       '<div class="acts">' +
         '<button class="btn btn-primary btn-sm" data-qcm="ind:new">+ 新增指标</button>' +
         '<button class="btn btn-outline btn-sm" data-qcm="ind:validateFormula">校验公式有效性</button>' +
-        '<button class="btn btn-outline btn-sm" data-qcm="ind:validateSource">验证数据来源</button>' +
         '<button class="btn btn-outline btn-sm" data-qcm="ind:report">合规性报告</button>' +
         '<button class="btn btn-primary btn-sm" data-qcm="ind:export">导出清单</button>' +
       '</div></div>' +
       '<div class="qcm-tblwrap"><table class="qcm-tbl"><thead><tr>' +
-      '<th>指标ID</th><th>指标名称</th><th>计算公式</th><th>数据来源</th><th class="center">适用层级</th><th class="center">阈值</th><th class="center">公式状态</th><th class="center">数据源状态</th><th class="center">质控状态</th><th class="center">风险标记</th><th class="center">操作</th>' +
+      '<th>指标ID</th><th>指标名称</th><th>计算公式</th><th class="center">适用层级</th><th class="center">阈值</th><th class="center">公式状态</th><th class="center">质控状态</th><th class="center">风险标记</th><th class="center">操作</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
@@ -1085,14 +1042,12 @@
 
     /* 页签① 指标定义库 */
     if (a === 'ind:validateFormula') { validateFormulas(); refresh(); return; }
-    if (a === 'ind:validateSource') { validateSources(); refresh(); return; }
     if (a === 'ind:report') { showComplianceReport(); return; }
     if (a === 'ind:export') { exportIndicators(); return; }
     if (a === 'ind:new') { showIndicatorForm('NEW'); return; }
     if (has('ind:edit:')) { showIndicatorForm(arg('ind:edit:')); return; }
     if (has('ind:save:')) { saveIndicator(arg('ind:save:')); return; }
     if (has('ind:detail:')) { showIndicatorDetail(arg('ind:detail:')); return; }
-    if (has('ind:opinion:')) { showOpinionForm('indicator', arg('ind:opinion:')); return; }
 
     /* 页签② 绩效快照 */
     if (a === 'snap:validateAccuracy') { validateSnapAccuracy(); refresh(); return; }

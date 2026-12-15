@@ -164,88 +164,26 @@ check('未知页面回落占位而不是抛错', () => {
   assert.ok(html.includes('页面开发中'));
 });
 
-/* ---------------- 模块五：终末数据 / 多轮质控 / 预警 ---------------- */
+/* ---------------- 已移除：终末质控任务 / 预警 / 归档页签 ---------------- */
 
-check('终末数据：种子按身份证号落库，死亡患者带编码', () => {
-  QCC.reset();
-  const t = QCC.terminalOf('360402195502283456');
-  assert.ok(t, '赵德顺应有一条终末数据');
-  assert.equal(t.vitalStatus, '死亡');
-  assert.equal(t.deathCauseCode, 'C16.9');
-  assert.ok(Array.isArray(t.followUps) && t.followUps.length >= 2);
-});
-
-check('终末数据：死亡必填死亡日期与死因', () => {
-  QCC.reset();
-  assert.match(QCC.saveTerminal('360702197808152345', { vitalStatus: '死亡' }).msg, /死亡日期/);
-  assert.match(QCC.saveTerminal('360702197808152345', { vitalStatus: '死亡', deathDate: '2026-11-01' }).msg, /死亡原因/);
-  const ok = QCC.saveTerminal('360702197808152345', {
-    vitalStatus: '死亡', deathDate: '2026-11-01', deathCause: '乳腺恶性肿瘤'
+check('终末质控已移除：壳层不再暴露任务与预警接口', () => {
+  ['findRound', 'findAlert', 'openAlertCount', 'terminal', 'terminalOf', 'saveTerminal',
+    'startNextRound', 'roundsOf', 'markAlertHandled'].forEach(name => {
+    assert.equal(QCC[name], undefined, name + ' 不应再暴露');
   });
-  assert.equal(ok.ok, true);
-  assert.equal(QCC.terminalOf('360702197808152345').deathCauseCode, 'C50.9', '编码应由字典带出');
 });
 
-check('终末数据：改回存活要清空死亡字段，避免自相矛盾', () => {
-  const ok = QCC.saveTerminal('360702197808152345', { vitalStatus: '存活', ecog: 1 });
-  assert.equal(ok.ok, true);
-  const t = QCC.terminalOf('360702197808152345');
-  assert.equal(t.deathDate, '');
-  assert.equal(t.deathCause, '');
-  assert.equal(t.deathCauseCode, '');
-});
-
-check('终末字典：死因编码唯一，ECOG 覆盖 0–5 分且带释义', () => {
-  const codes = QCC.DEATH_CAUSES.filter(c => c.code).map(c => c.code);
-  assert.equal(new Set(codes).size, codes.length, '编码不应重复');
-  assert.equal(QCC.ECOG_LEVELS.length, 6);
-  assert.ok(QCC.ECOG_LEVELS.every(x => x.text && x.text.length > 1), '5 分释义就是「死亡」，只要求有含义即可');
-  assert.equal(QCC.deathCauseOf('肺恶性肿瘤').code, 'C34.9');
-});
-
-check('多轮质控：仅已验证/关闭可发起下一轮，轮次递增', () => {
+check('老存档兼容：已删除的终末质控字段不回填', () => {
   QCC.reset();
-  const closed = QCC.findRound('QC-2026-0001');
-  assert.equal(closed.status, '关闭');
-  const r = QCC.startNextRound('QC-2026-0001');
-  assert.equal(r.ok, true);
-  /* 赵德顺种子已有第 2、3 轮，从第 2 轮发起下一轮应落在第 4 轮（取该患者最大轮次 +1） */
-  assert.equal(r.task.round, 4);
-  assert.equal(r.task.patientIdNo, closed.patientIdNo);
-  assert.equal(QCC.findRound(r.task.id).status, '待分配');
-
-  const processing = QCC.findRound('QC-2026-0002');
-  assert.equal(processing.status, '处理中');
-  assert.equal(QCC.startNextRound('QC-2026-0002').ok, false);
-});
-
-check('多轮质控：同一患者可有多轮，按轮次升序取回', () => {
-  const list = QCC.roundsOf('360402195502283456');
-  assert.ok(list.length >= 3);
-  const rounds = list.map(r => r.round);
-  assert.deepEqual(rounds, rounds.slice().sort((a, b) => a - b));
-});
-
-check('预警：标记已处理不改跳转，计数递减且不可重复处理', () => {
-  QCC.reset();
-  const before = QCC.openAlertCount();
-  assert.ok(before >= 1);
-  const r = QCC.markAlertHandled('AL-2026-0001');
-  assert.equal(r.ok, true);
-  assert.equal(r.alert.status, '已处理');
-  assert.ok(r.alert.handledAt && r.alert.handledBy);
-  assert.equal(QCC.openAlertCount(), before - 1);
-  assert.equal(QCC.markAlertHandled('AL-2026-0001').ok, false);
-});
-
-check('老存档兼容：version 1 的库里缺模块五数据时回填为空', () => {
-  const legacy = { version: 1, seq: {}, events: [{ id: 'X', status: '关闭' }], corrections: [], kb: [], versions: {} };
-  localStorage.setItem('jx.qcc.db.v1', JSON.stringify(legacy));
+  localStorage.setItem('jx.qcc.db.v1', JSON.stringify({
+    version: 1, seq: {}, events: [{ id: 'X', status: '关闭' }], corrections: [], kb: [], versions: {},
+    rounds: [{ id: 'OLD' }], alerts: [{ id: 'AL-OLD' }], terminalLegacy: { rounds: [], alerts: [] }
+  }));
   const db = QCC.reload();
-  /* 跨 vm 上下文的对象原型不同，deepEqual 会因引用不等失败，比对序列化结果 */
-  assert.equal(JSON.stringify(db.terminal), '{}');
-  assert.equal(JSON.stringify(db.rounds), '[]');
-  assert.equal(JSON.stringify(db.alerts), '[]');
+  assert.equal(db.rounds, undefined);
+  assert.equal(db.alerts, undefined);
+  assert.equal(db.terminalLegacy, undefined);
+  assert.ok(Array.isArray(db.rules) && Array.isArray(db.archives));
 });
 
 /* ---------------- 模块六：规则库 ---------------- */

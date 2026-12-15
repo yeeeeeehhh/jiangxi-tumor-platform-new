@@ -319,7 +319,6 @@
     return QCC.page({
       id: 'qcc-perf',
       title: '质控绩效仪表盘',
-      sub: '按统计区间自动生成质控绩效报告：处理效率、数据质量指标、科室与医生排名、实时监控与激励候选；可导出 PDF 或表格。',
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="perfExport">导出报告</button>',
       body: body
     });
@@ -450,13 +449,45 @@
       x.fieldCount = Object.keys(x.missingByField).length;
     });
 
+    /* 排名范围：未标注科室 / 医生、以及没有关联瘤例（算不出分）的对象不参与排名——
+       现在的数据里，一批事件是画像字段缺失同步进来的，责任科室可能是「登记处」而不是患者科室，
+       也会出现「未标注医生」；把这些混进名次，第一名会落在只有 1 个瘤例的对象上，读起来就是假的。 */
+    rows.forEach(function (x) {
+      x.excluded = !x.records || !x.name || /^未标注/.test(x.name);
+      x.small = !x.excluded && x.records < 2;
+    });
+
+    /* 合格样本够不够：瘤例 ≥ 2 的对象达到 3 个，就只在这些对象之间排名，
+       其余只列指标、不给名次（否则第一名会落在只有 1 个瘤例的对象上）；
+       不够 3 个时退回全体排名，但逐个标「样本小」，让人知道分数不稳。 */
+    var eligible = rows.filter(function (x) {
+      return !x.excluded && x.score != null && x.records >= 2;
+    }).length;
+    var strict = eligible >= 3;
+    rows.forEach(function (x) {
+      x.ranked = !x.excluded && x.score != null && (!strict || x.records >= 2);
+    });
+
     rows.sort(function (a, b) {
-      if (a.score == null && b.score == null) return 0;
+      if (a.excluded !== b.excluded) return a.excluded ? 1 : -1;
+      if (a.ranked !== b.ranked) return a.ranked ? -1 : 1;
+      if (a.score == null && b.score == null) return b.records - a.records;
       if (a.score == null) return 1;
       if (b.score == null) return -1;
-      return b.score - a.score;
+      if (b.score !== a.score) return b.score - a.score;
+      /* 同分不再按插入顺序排：瘤例多、事件多的放前面，名次并列 */
+      if (b.records !== a.records) return b.records - a.records;
+      return b.events - a.events;
     });
-    rows.forEach(function (x, i) { x.rank = i + 1; });
+
+    /* 并列名次：分数相同就同名次，下一个名次跳号（1、1、1、4） */
+    var rank = 0, lastScore = null;
+    rows.forEach(function (x) {
+      if (!x.ranked) { x.rank = null; return; }
+      if (lastScore === null || x.score !== lastScore) { rank++; lastScore = x.score; }
+      x.rank = rank;
+    });
+    rows.forEach(function (x) { x.strict = strict; });
     return rows;
   }
 
@@ -475,7 +506,9 @@
 
   /* ---------------- 数据质量指标（科室 / 医生） ---------------- */
   function qualityPanel(r, dim) {
-    var rows = qualityRows(dim, r);
+    var all = qualityRows(dim, r);
+    var rows = all.filter(function (x) { return !x.excluded && x.score != null; });
+    var outOfRank = all.length - rows.length;
     var dimLabel = dim === 'dept' ? '科室' : '医生';
     if (!rows.length) {
       return QCC.panel(dimLabel + '数据质量指标', QCC.empty('当前区间内没有可统计的' + dimLabel));
@@ -521,7 +554,12 @@
       '<div class="table-wrap"><table class="data-table qcp-quality-table"><thead>' + head +
         '</thead><tbody>' + body + '</tbody></table></div>' + missHtml + moreLink,
       '<span class="qcc-muted qcp-panel-note">数据质量分 = 完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%' +
-        '；完整率分母为区间内事件关联的瘤例</span>');
+        '；同分并列同名次；' +
+        (rows.length && rows[0].strict
+          ? '只对瘤例 ≥ 2 的 ' + rows.filter(function (x) { return x.ranked; }).length + ' 个' + dimLabel + '排名，其余只列指标。'
+          : '瘤例少于 2 个的标「样本小」，分数波动大。') +
+        (outOfRank ? outOfRank + ' 个' + dimLabel + '（未标注或无瘤例）不参与统计。' : '') +
+        '</span>');
   }
 
   /* ---------------- 实时监控（功能点 23） ----------------
@@ -532,7 +570,7 @@
      （QCC.sweepOverdue 在渲染时把处理中 / 待分配且过了时限的推进到已升级）。
      早先这里自己按「状态仍是处理中 / 待分配 + 已过期」算，两处永远对不上——
      磁贴显示 0，点进去却有 4 条。 */
-  function monitorPanel() {
+  function monitorStats() {
     var now = new Date();
     var evs = QCC.db.events || [];
     var overdue = evs.filter(function (e) { return e.status === '已升级'; });
@@ -554,43 +592,53 @@
       { key: 'close', label: '待关闭', n: awaitingClose.length, cls: '', hint: '验证已通过，待归档' }
     ];
 
-    var tilesHtml = '<div class="qcp-mon">' + tiles.map(function (t) {
-      return '<button type="button" class="qcp-mon-tile ' + t.cls + '" data-qcc="perfMon" data-arg="' + t.key + '" title="' + E(t.hint) + '">' +
-        '<span class="qcp-mon-n">' + t.n + '</span>' +
-        '<span class="qcp-mon-l">' + E(t.label) + '</span>' +
-        '<span class="qcp-mon-h">' + E(t.hint) + '</span>' +
-        '</button>';
-    }).join('') + '</div>';
-
     /* 最需要先看的三条：超时的、快到期的、没人认领的 */
     var urgent = overdue.concat(soon).concat(unassigned)
       .filter(function (e, i, arr) { return arr.indexOf(e) === i; })
       .slice(0, 3);
-    var urgentHtml = urgent.length
-      ? '<div class="qcp-mon-list">' + urgent.map(function (e) {
-          var cd = QCC.countdown(e.dueAt);
-          return '<div class="qcp-mon-row" data-qcc="evOpen" data-arg="' + E(e.id) + '">' +
-            '<span class="qcc-mono qcp-mon-id">' + E(e.id) + '</span>' +
-            '<span class="qcp-mon-sum">' + E(e.summary) + '</span>' +
-            '<span class="qcp-mon-dept">' + E(e.dept || '—') + '</span>' +
-            '<span class="' + cd.cls + '">' + E(cd.text) + '</span>' +
-            '</div>';
-        }).join('') + '</div>'
-      : '<div class="qcc-hint">当前没有需要立即处置的事件。</div>';
 
-    return QCC.panel('实时监控',
-      tilesHtml + '<div class="qcp-mon-sub">最需优先处理</div>' + urgentHtml,
+    return { tiles: tiles, urgent: urgent };
+  }
+
+  /* 磁贴：仪表盘上可点（下钻偏差事件）；报告弹窗不用磁贴，另走 docMonitor 的表格 */
+  function monitorTilesHtml(tiles) {
+    return '<div class="qcp-mon">' + tiles.map(function (t) {
+      var inner = '<span class="qcp-mon-n">' + t.n + '</span>' +
+        '<span class="qcp-mon-l">' + E(t.label) + '</span>' +
+        '<span class="qcp-mon-h">' + E(t.hint) + '</span>';
+      return '<button type="button" class="qcp-mon-tile ' + t.cls + '" data-qcc="perfMon" data-arg="' + t.key + '" title="' + E(t.hint) + '">' + inner + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function monitorUrgentHtml(urgent) {
+    if (!urgent.length) return '<div class="qcc-hint">当前没有需要立即处置的事件。</div>';
+    return '<div class="qcp-mon-list">' + urgent.map(function (e) {
+      var cd = QCC.countdown(e.dueAt);
+      var inner = '<span class="qcc-mono qcp-mon-id">' + E(e.id) + '</span>' +
+        '<span class="qcp-mon-sum">' + E(e.summary) + '</span>' +
+        '<span class="qcp-mon-dept">' + E(e.dept || '—') + '</span>' +
+        '<span class="' + cd.cls + '">' + E(cd.text) + '</span>';
+      return '<div class="qcp-mon-row" data-qcc="evOpen" data-arg="' + E(e.id) + '">' + inner + '</div>';
+    }).join('') + '</div>';
+  }
+
+  function monitorBody() {
+    var v = monitorStats();
+    return monitorTilesHtml(v.tiles) +
+      '<div class="qcp-mon-sub">最需优先处理</div>' + monitorUrgentHtml(v.urgent);
+  }
+
+  function monitorPanel() {
+    return QCC.panel('实时监控', monitorBody(),
       '<span class="qcc-muted qcp-panel-note">进入页面即按当前时刻重算</span>');
   }
 
   /* ---------------- 激励机制（功能点 24） ----------------
      不给真实奖惩（那是管理部门的决定），只把「按什么口径激励」写清楚，
      并把本期的可奖励对象点出来：数据质量分前 3、一次通过率 100% 且事件数达标的。 */
-  function incentivePanel(r, dim) {
+  function incentiveBody(r, dim) {
     var rows = qualityRows(dim, r).filter(function (x) { return x.score != null; });
-    if (!rows.length) {
-      return QCC.panel('激励机制', QCC.empty('当前区间内没有可评定的对象'));
-    }
+    if (!rows.length) return QCC.empty('当前区间内没有可评定的对象');
     var top = rows.slice(0, 3);
     var perfect = rows.filter(function (x) {
       return x.firstPassRate === 100 && x.events >= 2;
@@ -603,8 +651,7 @@
         '<b>' + fmtScore(x.score) + '</b></span>';
     };
 
-    return QCC.panel('激励机制',
-      '<div class="qcp-inc-rule">' +
+    return '<div class="qcp-inc-rule">' +
         '评定口径：只按「数据质量分」（完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%）。' +
         '每期取前三名进入表彰候选；数据质量分低于 70 的进入改进名单，需在下期说明整改措施。' +
         '本页只给出候选名单，具体奖惩由管理部门按制度执行。' +
@@ -625,7 +672,11 @@
           '<div class="qcp-inc-chips">' +
             (worst.length ? worst.map(function (x) { return chip(x, 'is-bad'); }).join('') : '<span class="qcc-muted">本期无</span>') +
           '</div></div>' +
-      '</div>');
+      '</div>';
+  }
+
+  function incentivePanel(r, dim) {
+    return QCC.panel('激励机制', incentiveBody(r, dim));
   }
 
   /* 某项数据质量明细里最拖后腿的一项（用于报告里解释「为什么最低」） */
@@ -648,11 +699,11 @@
   /* ---------------- 报告正文（功能点 19） ----------------
      把仪表盘的指标、排名、数据质量、监控汇总成一段可以直接读的结论。
      报告是「自动生成」的：所有句子都由当期数据算出来，不含模板占位。 */
-  function reportPanel(r) {
+  function reportLines(r) {
     var cur = calc(eventsIn(r));
     var prev = calc(eventsBetween(r.prevFrom, r.prevTo));
-    var deptRows = qualityRows('dept', r).filter(function (x) { return x.score != null; });
-    var doctorRows = qualityRows('doctor', r).filter(function (x) { return x.score != null; });
+    var deptRows = qualityRows('dept', r).filter(function (x) { return !x.excluded && x.score != null; });
+    var doctorRows = qualityRows('doctor', r).filter(function (x) { return !x.excluded && x.score != null; });
     var bestDept = deptRows[0], worstDept = deptRows[deptRows.length - 1];
     var bestDoctor = doctorRows[0];
     var miss = missingTop(deptRows, 3);
@@ -687,13 +738,216 @@
       lines.push('关键字段缺失集中在：' + miss.map(function (m) { return m.label + '（' + m.count + ' 次）'; }).join('、') +
         '，建议在采集端增加必填校验或录入提示。');
     }
+    return lines;
+  }
 
+  function reportPanel(r) {
+    var lines = reportLines(r);
     return QCC.panel('本期质控绩效分析报告',
       '<div class="qcp-report">' + lines.map(function (t, i) {
         return '<p class="qcp-report-p"><span class="qcp-report-no">' + (i + 1) + '</span>' + E(t) + '</p>';
       }).join('') + '</div>',
       '<span class="qcc-muted qcp-panel-note">按当期数据自动生成 · ' + QCC.nowStr() + '</span>');
   }
+  /* ============================================================================
+   * 事中质控绩效报告（弹窗 · 文档式）
+   *
+   * 形态对齐项目内其它报告（死亡信息 ▸ 统计报表 ▸ 生成报告）：一段纸面文档——
+   * 居中标题、抬头几行、编号章节、边框表格、结论段落、页脚。
+   * 正文一律不可点，弹窗里除「关闭 / 导出表格 / 导出 PDF」没有任何控件：
+   * 不做区间切换、不出指标卡、不出磁贴、不出彩色名单卡。
+   * 报告周期固定为近 30 天，直接写在抬头里——它是定期出的正式材料，不是筛选器。
+   * ========================================================================== */
+  var REP = { modal: null };
+
+  function reportNo() { return 'QCP-' + String(QCC.today() || '').replace(/-/g, ''); }
+
+  /* 固定口径：截至今天往前 30 天（含今天）。改这里就改全篇的统计周期。 */
+  function reportRange() {
+    var today = startOfDay(new Date());
+    CUSTOM = { from: QCC.fmtDate(addDays(today, -29)), to: QCC.fmtDate(today) };
+    var r = rangeOf('custom');
+    r.label = '近 30 天（' + r.label + '）';
+    return r;
+  }
+
+  /* 文档表格：与死亡统计报告同一套边框，全部内联样式，屏幕 / 打印 / 导出同一份 */
+  var DOC_LINE = 'border:1px solid #d9dde3;padding:6px 8px;font-size:12.5px;vertical-align:top';
+  var DOC_TH = 'border:1px solid #d9dde3;padding:6px 8px;background:#f2f4f7;font-size:12.5px;' +
+    'font-weight:600;text-align:left;color:#334155';
+  var DOC_TH_NUM = 'border:1px solid #d9dde3;padding:6px 8px;background:#f2f4f7;font-size:12.5px;' +
+    'font-weight:600;text-align:right;color:#334155';
+  var DOC_TD_NUM = 'border:1px solid #d9dde3;padding:6px 8px;font-size:12.5px;text-align:right;' +
+    'font-variant-numeric:tabular-nums';
+  var DOC_H2 = 'font-size:15px;font-weight:700;color:#1f2937;margin:20px 0 9px';
+
+  /* head / rows 里放已经转义好的 HTML；numCols 列出右对齐的列下标（数字列），
+     widths 给出各列宽度，不传就由内容自己撑 */
+  function docTable(head, rows, total, emptyText, numCols, widths) {
+    var nums = numCols || [];
+    var isNum = function (i) { return nums.indexOf(i) > -1; };
+    var hr = '<tr>' + head.map(function (h, i) {
+      return '<th style="' + (isNum(i) ? DOC_TH_NUM : DOC_TH) + '">' + h + '</th>';
+    }).join('') + '</tr>';
+    var body = rows.map(function (r) {
+      return '<tr>' + r.map(function (v, i) {
+        return '<td style="' + (isNum(i) ? DOC_TD_NUM : DOC_LINE) + '">' + v + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    if (!rows.length && emptyText) {
+      body = '<tr><td colspan="' + head.length + '" style="' + DOC_LINE + ';text-align:center;color:#98a3b8">' +
+        E(emptyText) + '</td></tr>';
+    }
+    var tr = '';
+    if (total) {
+      tr = '<tr style="font-weight:700;background:#f8fafc">' + total.map(function (v, i) {
+        return '<td style="' + (isNum(i) ? DOC_TD_NUM : DOC_LINE) + '">' + v + '</td>';
+      }).join('') + '</tr>';
+    }
+    return '<table style="width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed">' +
+      (widths ? '<colgroup>' + widths.map(function (w) {
+        return '<col style="width:' + w + '">';
+      }).join('') + '</colgroup>' : '') +
+      '<thead>' + hr + '</thead><tbody>' + body + tr + '</tbody></table>';
+  }
+
+  function docNote(text) {
+    return '<div style="font-size:11.5px;color:#8a94a6;line-height:1.8;margin-top:6px">' + E(text) + '</div>';
+  }
+
+  function docPara(text) {
+    return '<p style="margin:0 0 7px;font-size:13px;line-height:1.95;color:#1f2937;text-indent:2em">' +
+      E(text) + '</p>';
+  }
+
+  /* —— 一、总体情况 —— */
+  function docOverview(r) {
+    var cur = calc(eventsIn(r));
+    var prev = calc(eventsBetween(r.prevFrom, r.prevTo));
+    var rows = [
+      ['偏差事件总数', '<b>' + cur.total + ' 条</b>', prev.total ? prev.total + ' 条' : '—',
+        '统计区间内新建的偏差事件，一条问题一条事件'],
+      ['按时处理率', '<b>' + fmtPct(cur.onTimeRate) + '</b>', fmtPct(prev.onTimeRate),
+        '分母为区间内全部事件' + (cur.pending ? '（含在办未到期 ' + cur.pending + ' 条）' : '') + '，超过处理时限即计超时'],
+      ['平均处理时长', '<b>' + fmtHours(cur.avgHours) + '</b>', fmtHours(prev.avgHours),
+        '建单到首次提交修正的平均时长，样本 ' + cur.fixCount + ' 条'],
+      ['验证通过率', '<b>' + fmtPct(cur.passRate) + '</b>', fmtPct(prev.passRate),
+        '分母为已出验证结果的 ' + cur.passDen + ' 条修正记录']
+    ];
+    return '<h2 style="' + DOC_H2 + '">一、总体情况</h2>' +
+      docTable(['指标', '本期', '上期', '口径说明'], rows, null, '区间内没有偏差事件', [1, 2], ['22%','12%','12%','54%']) +
+      docNote('上期指与本期间等长的前一段区间（' + r.prevLabel + '）。按时处理率与平均处理时长均按事件建单起算，不含验证与关闭环节。');
+  }
+
+  /* —— 二 / 三、科室 / 医生数据质量指标与排名 —— */
+  function docQuality(r, dim) {
+    var dimLabel = dim === 'dept' ? '科室' : '医生';
+    var all = qualityRows(dim, r);
+    var rows = all.filter(function (x) { return !x.excluded && x.score != null; });
+    var outOfRank = all.length - rows.length;
+    var body = rows.map(function (x) {
+      return ['<b>' + (x.rank == null ? '—' : x.rank) + '</b>' + (x.small ? '<span style="font-size:10.5px;color:#8a94a6"> 样本小</span>' : ''),
+        E(x.name), x.records, fmtPct(x.completeRate),
+        fmtPct(x.firstPassRate),
+        x.fixDensity == null ? '—' : x.fixDensity.toFixed(1),
+        fmtPct(x.overdueRate),
+        '<b>' + (x.score == null ? '—' : fmtScore(x.score)) + '</b>'];
+    });
+    var miss = missingTop(rows, 5);
+    var no = dim === 'dept' ? '二' : '三';
+    return '<h2 style="' + DOC_H2 + '">' + no + '、' + dimLabel + '数据质量指标与排名</h2>' +
+      docTable(['排名', dimLabel, '瘤例', '字段完整率', '一次通过率', '修正密度', '超时率', '数据质量分'],
+        body, null, '区间内没有可统计的' + dimLabel, [0, 2, 3, 4, 5, 6, 7], ['11%','17%','7%','13%','13%','12%','11%','16%']) +
+      docNote('按数据质量分降序排列，同分并列同名次（如 1、1、4）。修正密度单位为「次/百例」，越低越好。' +
+        (rows.length && rows[0].strict
+          ? '本期只对瘤例 ≥ 2 的 ' + rows.filter(function (x) { return x.ranked; }).length +
+            ' 个' + dimLabel + '排名，瘤例不足 2 个的标注「样本小」、不给名次。'
+          : '瘤例少于 2 个的标注「样本小」，分数波动大，只作参考。') +
+        (outOfRank ? '未参与统计的 ' + outOfRank + ' 个' + dimLabel + '（未标注或没有关联瘤例）不列名次。' : '') +
+        (miss.length ? '本期最常缺失的关键字段：' + miss.map(function (m) {
+          return m.label + '（' + m.count + ' 次）';
+        }).join('、') + '。' : ''));
+  }
+
+  /* —— 四、实时监控 —— */
+  function docMonitor() {
+    var v = monitorStats();
+    var rows = v.tiles.map(function (t) { return [E(t.label), String(t.n), E(t.hint)]; });
+    var urgent = v.urgent.map(function (e) {
+      return ['<span style="font-family:monospace">' + E(e.id) + '</span>', E(e.dept || '—'),
+        E(QCC.countdown(e.dueAt).text), E(e.summary)];
+    });
+    return '<h2 style="' + DOC_H2 + '">四、实时监控数据质量</h2>' +
+      docTable(['监控项', '数量', '说明'], rows, null, '暂无监控对象', [1], ['28%','10%','62%']) +
+      docNote('实时监控取打开报告这一刻的快照，不是区间累计值。超时口径与偏差事件列表一致：过了处理时限的状态即「已升级」。') +
+      '<div style="font-size:12.5px;font-weight:600;color:#334155;margin:12px 0 6px">最需优先处理的事件</div>' +
+      docTable(['事件编号', '责任科室', '剩余时限', '偏差原因'], urgent, null, '当前没有需要立即处置的事件', [], ['20%','16%','18%','46%']);
+  }
+
+  /* —— 五、基于绩效的激励机制 —— */
+  function docIncentive(r) {
+    var rows = qualityRows('dept', r).filter(function (x) { return !x.excluded && x.score != null; });
+    var body = rows.map(function (x) {
+      var top = x.rank != null && x.rank <= 3 && !x.small;
+      var verdict = top ? '表彰候选' : (x.score < 70 ? '改进名单' : '—');
+      return [E(x.name), fmtScore(x.score), '<b>' + verdict + '</b>',
+        top ? '第 ' + x.rank + ' 名' : (x.rank == null ? '—（样本小）' : '—')];
+    });
+    return '<h2 style="' + DOC_H2 + '">五、基于绩效的激励机制</h2>' +
+      docPara('评定只按「数据质量分」：字段完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%。' +
+        '每期取科室前三名进入表彰候选；数据质量分低于 70 的进入改进名单，需在下期说明整改措施。' +
+        '本报告只给出候选名单与改进名单，具体奖惩由管理部门按制度执行。') +
+      docTable(['科室', '数据质量分', '评定结果', '本期名次'], body, null, '区间内没有可评定的科室', [1], ['28%','20%','24%','28%']);
+  }
+
+  /* 报告到「五、基于绩效的激励机制」为止：AI 反馈优化在教学版里不写进绩效报告
+     （规则学习在「质控规则配置」页单独看），结论与建议由人按表格自行判断，不再自动生成一段话。 */
+
+  function reportDocHtml(r) {
+    var head = [
+      '报告编号：' + reportNo() + '　｜　统计周期：' + r.label,
+      '统计范围：全省 · 全部科室 · 全部处理人　｜　共 ' + r.days + ' 天',
+      '生成时间：' + QCC.nowStr() + '　｜　生成方式：系统自动生成'
+    ];
+    return '<div class="qcp-doc">' +
+      '<h1 style="text-align:center;font-size:20px;font-weight:700;letter-spacing:1px;color:#111827;margin:2px 0 10px">' +
+        '事中质控绩效分析报告</h1>' +
+      '<div style="text-align:center;font-size:12px;color:#667085;line-height:1.9;margin-bottom:6px">' +
+        head.map(function (l) { return E(l); }).join('<br>') + '</div>' +
+      '<div style="border-top:1px solid #334155;margin:12px 0 4px"></div>' +
+      docOverview(r) +
+      docQuality(r, 'dept') +
+      docQuality(r, 'doctor') +
+      docMonitor() +
+      docIncentive(r) +
+      '</div>';
+  }
+
+  QCC.actions.perfReport = function () {
+    QCC.reload();
+    var r = reportRange();
+    REP.modal = QCC.modal({
+      title: '事中质控绩效报告',
+      wide: true,
+      body: reportDocHtml(r),
+      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>关闭</button>' +
+        '<button type="button" class="btn btn-outline" data-qcc="perfRepCsv">导出表格（CSV）</button>' +
+        '<button type="button" class="btn btn-primary" data-qcc="perfRepPdf">导出 PDF</button>',
+      onClose: function () { REP.modal = null; }
+    });
+  };
+
+  QCC.actions.perfRepCsv = function () {
+    downloadCsv('事中质控绩效报告_' + QCC.today() + '.csv', exportRows(reportRange()));
+    toast('已导出表格（CSV · UTF-8 BOM），可直接用 Excel 打开');
+  };
+
+  QCC.actions.perfRepPdf = function () {
+    toast('已打开打印对话框，请在「目标打印机」中选择「另存为 PDF」');
+    setTimeout(function () {
+      try { window.print(); } catch (e) { QCC.toast('当前环境不支持打印导出', 'error'); }
+    }, 120);
+  };
 
   /* ---------------- 排名计算 ---------------- */
   function staffIdByName(name) {
@@ -706,6 +960,7 @@
     if (rank === 1) return '<span class="qcp-medal" title="第 1 名">🥇</span>';
     if (rank === 2) return '<span class="qcp-medal" title="第 2 名">🥈</span>';
     if (rank === 3) return '<span class="qcp-medal" title="第 3 名">🥉</span>';
+    if (rank == null) return '<span class="qcp-rank-no">—</span>';
     return '<span class="qcp-rank-no">' + rank + '</span>';
   }
 
@@ -732,8 +987,9 @@
     QCC.reload();
 
     var r = rangeOf(RANGE);
-    /* 排名口径即数据质量分：与仪表盘两张表同一份计算，不另算「综合得分」 */
-    var rows = qualityRows(RANK_DIM, r);
+    /* 排名口径即数据质量分：与仪表盘两张表同一份计算，不另算「综合得分」。
+       未标注 / 没有关联瘤例的对象不排名，和仪表盘、报告保持同一范围。 */
+    var rows = qualityRows(RANK_DIM, r).filter(function (x) { return !x.excluded && x.score != null; });
 
     var dir = RANK_SORT.dir === 'asc' ? 1 : -1;
     var sorted = rows.slice().sort(function (a, b) {
@@ -794,7 +1050,6 @@
     return QCC.page({
       id: 'qcc-rank',
       title: RANK_DIM === 'dept' ? '科室数据质量排名' : '医生数据质量排名',
-      sub: '统计区间 ' + r.label + '，按数据质量分汇总；点击表头可切换任意指标升 / 降序，排名列始终按数据质量分。',
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="perfBackPerf">返回仪表盘</button>',
       body: body
     });
@@ -859,29 +1114,63 @@
     var cur = calc(eventsIn(r));
     var prev = calc(eventsBetween(r.prevFrom, r.prevTo));
     var rows = [
-      ['质控绩效报告'],
-      ['统计区间', r.label, '共 ' + r.days + ' 天'],
+      ['事中质控绩效分析报告'],
+      ['报告编号', reportNo()],
+      ['统计周期', r.label, '共 ' + r.days + ' 天'],
+      ['统计范围', '全省 · 全部科室 · 全部处理人'],
+      ['生成时间', QCC.nowStr(), '生成方式', '系统自动生成'],
       [],
-      ['指标', '本期', '上期（' + r.prevLabel + '）'],
-      ['偏差事件总数', cur.total, prev.total],
-      ['按时处理率', fmtPct(cur.onTimeRate), fmtPct(prev.onTimeRate)],
-      ['平均处理时长（小时）', cur.avgHours == null ? '—' : cur.avgHours.toFixed(1), prev.avgHours == null ? '—' : prev.avgHours.toFixed(1)],
-      ['验证通过率', fmtPct(cur.passRate), fmtPct(prev.passRate)]
+      ['一、总体情况'],
+      ['指标', '本期', '上期', '口径说明']
     ];
+    rows.push(['偏差事件总数', cur.total, prev.total, '区间内新建的偏差事件，一条问题一条事件']);
+    rows.push(['按时处理率', fmtPct(cur.onTimeRate), fmtPct(prev.onTimeRate),
+      '分母为区间内全部事件' + (cur.pending ? '（含在办未到期 ' + cur.pending + ' 条）' : '')]);
+    rows.push(['平均处理时长', fmtHours(cur.avgHours), fmtHours(prev.avgHours),
+      '建单到首次提交修正的平均时长，样本 ' + cur.fixCount + ' 条']);
+    rows.push(['验证通过率', fmtPct(cur.passRate), fmtPct(prev.passRate),
+      '分母为已出验证结果的 ' + cur.passDen + ' 条修正记录']);
     /* 数据质量指标：科室与医生两个维度（含数据质量分排名） */
     ['dept', 'doctor'].forEach(function (dim) {
       var q = qualityRows(dim, r);
       if (!q.length) return;
       rows.push([]);
-      rows.push([dim === 'dept' ? '科室数据质量指标' : '医生数据质量指标']);
-      rows.push(['#', dim === 'dept' ? '科室' : '医生', '瘤例', '字段完整率', '修正密度', '一次通过率', '超时率', '数据质量分']);
+      rows.push([dim === 'dept' ? '二、科室数据质量指标与排名' : '三、医生数据质量指标与排名']);
+      rows.push(['排名', dim === 'dept' ? '科室' : '医生', '瘤例', '字段完整率', '一次通过率', '修正密度', '超时率', '数据质量分']);
       q.forEach(function (x) {
-        rows.push([x.rank, x.name, x.records, fmtPct(x.completeRate),
+        rows.push([x.rank == null ? '—' : x.rank, x.name, x.records, fmtPct(x.completeRate),
+          fmtPct(x.firstPassRate),
           x.fixDensity == null ? '—' : x.fixDensity.toFixed(1),
-          fmtPct(x.firstPassRate), fmtPct(x.overdueRate),
+          fmtPct(x.overdueRate),
           x.score == null ? '—' : fmtScore(x.score)]);
       });
     });
+    /* 实时监控：打开报告这一刻的快照，不是区间统计 */
+    var mv = monitorStats();
+    rows.push([]);
+    rows.push(['四、实时监控数据质量（打开报告时点）']);
+    rows.push(['监控项', '数量', '说明']);
+    mv.tiles.forEach(function (t) { rows.push([t.label, t.n, t.hint]); });
+    if (mv.urgent.length) {
+      rows.push(['最需优先处理的事件']);
+      rows.push(['事件编号', '责任科室', '剩余时限', '偏差原因']);
+      mv.urgent.forEach(function (e) {
+        rows.push([e.id, e.dept || '—', QCC.countdown(e.dueAt).text, e.summary]);
+      });
+    }
+    /* 激励机制：只给口径与名单，不给奖惩结论 */
+    var inc = qualityRows('dept', r).filter(function (x) { return !x.excluded && x.score != null; });
+    rows.push([]);
+    rows.push(['五、基于绩效的激励机制']);
+    rows.push(['科室', '数据质量分', '评定结果', '本期名次']);
+    inc.forEach(function (x) {
+      var top = x.rank != null && x.rank <= 3 && !x.small;
+      rows.push([x.name, fmtScore(x.score),
+        top ? '表彰候选' : (x.score < 70 ? '改进名单' : '—'),
+        top ? '第 ' + x.rank + ' 名' : (x.rank == null ? '—（样本小）' : '—')]);
+    });
+    rows.push([], ['口径', '数据质量分 = 完整率 40% + 一次通过率 30% + 修正密度 15% + 超时率 15%'],
+      ['原型格式', 'PDF 为浏览器打印；表格为 CSV（UTF-8 BOM），正式版由服务端生成']);
     return rows;
   }
 
@@ -1028,7 +1317,17 @@
   var PRINT_CSS = [
     '@media print{',
     '.topbar,.sidebar,.breadcrumb,.qcc-head-actions,.qcp-seg,.qcp-custom,.qcc-tabs,',
-    '.qcp-range-note .qcp-refresh,.qcp-top-foot,.qcp-op-col{display:none!important}',
+    '.qcp-range-note .qcp-refresh,.qcp-top-foot,.qcp-op-col,',
+    /* 报告弹窗打印：只印报告本身，页头、筛选条、弹窗按钮一律不印 */
+    '.qcc-head,.qcc-filter,.qcc-tabs,.qcc-modal-head,.qcc-modal-foot{display:none!important}',
+    '.qcc-page{display:none!important}',
+    '.qcc-mask{position:static!important;display:block!important;background:#fff!important;padding:0!important}',
+    '.qcc-modal{width:100%!important;max-width:none!important;max-height:none!important;' +
+      'box-shadow:none!important;border-radius:0!important}',
+    '.qcc-modal-body{overflow:visible!important;padding:0!important}',
+    '.qcp-doc{padding:0!important}',
+    '.qcp-doc table,.qcp-doc tr{break-inside:avoid}',
+    '.qcp-doc h2{break-after:avoid}',
     '.main-content{position:static;padding:0;overflow:visible}',
     '.panel{break-inside:avoid;box-shadow:none}',
     'body{background:#fff}',
@@ -1068,6 +1367,7 @@
     '.qcp-quality-table th.qcp-th-sort{cursor:pointer;user-select:none}',
     '.qcp-quality-table th.qcp-th-sort:hover{color:var(--primary)}',
     '.qcp-th-rank{width:64px;text-align:center}',
+    '.qcp-small{display:block;font-size:10px;font-weight:400;color:#8a94a6;margin-top:1px}',
     '.qcp-medal{font-size:15px;line-height:1}',
     '.qcp-rank-no{color:#64748b;font-size:13px}',
     '.qcp-rank-name{font-weight:600;color:var(--color-text-title)}',
@@ -1122,7 +1422,11 @@
     '.qcp-inc-chip b{font-variant-numeric:tabular-nums}',
     '.qcp-inc-chip.is-good{background:#e8f5e9;color:#1b5e20}',
     '.qcp-inc-chip.is-gold{background:#fff4d6;color:#8a6100}',
-    '.qcp-inc-chip.is-bad{background:#fdecee;color:#a3242f}'
+    '.qcp-inc-chip.is-bad{background:#fdecee;color:#a3242f}',
+    /* 报告弹窗（修正日志 › 事中质控绩效报告）：一张纸，不设任何交互控件 */
+    '.qcp-doc{padding:2px 10px 6px;color:#1f2937}',
+    '.qcp-doc table{font-family:inherit}',
+    '.qcp-doc b{font-weight:700}'
   ].join('\n');
 
   var styleEl = document.createElement('style');
@@ -1140,3 +1444,5 @@
 
   if (typeof console !== 'undefined') console.log('[qc-center-perf] loaded');
 })();
+
+

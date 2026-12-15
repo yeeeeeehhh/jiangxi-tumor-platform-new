@@ -1,7 +1,7 @@
 /* 数据质控中心 · 偏差事件闭环测试
  *
  * 13 条功能点逐条对到实现：
- *    1 记录偏差事件   手工登记弹窗 + 画像同步
+ *    1 记录偏差事件   手工登记弹窗 + 原始数据规则扫描
  *    2 指定责任人     抽屉内指派面板
  *    3 处理时限       时限与升级设置 + 单条时限
  *    4 升级机制       时限与升级设置
@@ -11,8 +11,8 @@
  *    8 修正前后值     corrections.before / after
  *    9 修正原因       corrections.reason
  *   10 验证结论       corrections.result
- *   11 AI 反馈优化    优化建议聚合
- *   12 沉淀知识库     采纳建议 / 沉淀条目
+ *   11 AI 反馈优化    本版本已下线（优化建议聚合区块已删）
+ *   12 沉淀知识库     修正日志行内沉淀为知识条目
  *   13 日志查询       修正日志筛选与导出
  *
  * 与旧版测试的差别：旧版只调 QCC.submitCorrection 等数据层函数，从不点页面按钮，
@@ -166,106 +166,48 @@ check('操作列只有「处理」或「查看」，不出现「—」或一排�
 
 /* ---------------- 功能点 1：记录偏差事件 ---------------- */
 
-check('功能点 1：页面提供「登记偏差事件」入口，点击弹出登记表单', () => {
+check('功能点 1：建单能力可被其他模块汇入，落库定位字段', () => {
   fresh();
-  render('qcc-events');
-  assert.ok(document.querySelector('[data-qcc="evNew"]'), '有登记入口');
-  click('[data-qcc="evNew"]');
-  const m = modalEl();
-  assert.ok(m, '登记弹窗打开');
-  ['evNewSummary', 'evNewDesc', 'evNewDept', 'evNewSource', 'evNewPatient', 'evNewCard']
-    .forEach(id => assert.ok(m.querySelector('#' + id), '表单含 #' + id));
-  assert.ok(m.querySelector('input[name="evNewSeverity"]'), '可选严重程度');
-});
-
-check('功能点 1：登记表单校验——偏差原因必填、患者与报告卡至少一项', () => {
-  fresh();
-  render('qcc-events');
-  click('[data-qcc="evNew"]');
-  const n0 = QCC.db.events.length;
-  click('[data-qcc="evNewOk"]');
-  assert.equal(QCC.db.events.length, n0, '原因为空时不建单');
-  assert.match(modalEl().querySelector('[data-field="evNewSummary"] .field-error').textContent, /偏差原因/);
-
-  setVal('evNewSummary', '病理分级与报告原文不一致');
-  click('[data-qcc="evNewOk"]');
-  assert.equal(QCC.db.events.length, n0, '患者与报告卡都为空时不建单');
-  assert.match(modalEl().querySelector('[data-field="evNewPatient"] .field-error').textContent, /至少填写一项/);
-});
-
-check('功能点 1：登记成功后事件为「待分配」、按时限定时限、通知审核人，并自动打开抽屉', () => {
-  fresh();
-  render('qcc-events');
-  const n0 = QCC.db.events.length;
-  click('[data-qcc="evNew"]');
-  setVal('evNewSummary', '随访记录中的死亡日期与死亡登记不一致');
-  setVal('evNewDesc', '随访末次联系 2026-10-20，死亡登记 2026-08-26');
-  setVal('evNewPatient', '赵德顺');
-  setVal('evNewCard', 'JX-2026-000781');
-  setSel('evNewDept', '肿瘤内科');
-  setSel('evNewSource', '随访记录');
-  /* 选「严重」：时限应跟着变成 24 小时 */
-  /* linkedom 的 radio 不做互斥联动，测试里显式清掉其他项 */
-  Array.from(document.querySelectorAll('input[name="evNewSeverity"]')).forEach(r => r.removeAttribute('checked'));
-  const radio = Array.from(document.querySelectorAll('input[name="evNewSeverity"]')).find(r => r.value === '严重');
-  radio.setAttribute('checked', 'checked');
-  QCC.evNewSev('严重');
-  assert.equal(document.getElementById('evNewSla').textContent, '24', '选严重后提示 24 小时');
-
-  click('[data-qcc="evNewOk"]');
-  assert.equal(QCC.db.events.length, n0 + 1, '新增一条事件');
-  const e = QCC.db.events[0];
-  assert.equal(e.summary, '随访记录中的死亡日期与死亡登记不一致');
-  assert.equal(e.severity, '严重');
-  assert.equal(e.status, '待分配');
-  assert.equal(e.ownerId, '', '登记时不指定责任人');
-  assert.equal(e.dept, '肿瘤内科');
-  assert.equal(e.source, '随访记录');
-  assert.equal(e.recordRef.patient, '赵德顺');
-  assert.equal(e.recordRef.cardNo, 'JX-2026-000781');
-  assert.ok(QCC.parseTime(e.dueAt) > new Date(Date.now() + 23 * 3600000), '严重事件约 24 小时时限');
-  assert.equal(notes('pendingAssign', QCC.REVIEWER_ID).length, 1, '通知审核人指派');
-  assert.ok(drawerEl(), '登记后直接打开该条抽屉');
-  assert.ok(drawerEl().textContent.includes(e.id), '抽屉是刚登记的那条');
-});
-
-check('功能点 1：建单能力保留给画像接入层', () => {
-  fresh();
-  const e = QCC.createEvent({ summary: '外部调用建单', severity: '一般', dept: '肿瘤内科' });
+  const e = QCC.createEvent({
+    summary: '外部调用建单', severity: '一般', dept: '肿瘤内科',
+    hospital: '江西省肿瘤医院', source: '随访记录', city: '南昌市',
+    portraitField: '随访状态', portraitFieldLabel: '随访状态',
+    ruleCode: 'R-DATE', trigger: 'scan'
+  });
   assert.ok(e && e.id);
   assert.equal(e.status, '待分配');
+  assert.equal(e.trigger, 'scan');
+  assert.equal(e.ruleCode, 'R-DATE');
+  assert.equal(e.portraitFieldLabel, '随访状态');
+  assert.equal(e.recordOrg, '南昌市肿瘤登记处', '未接单时归属按户籍路由到登记处');
+});
+
+check('事件定位字段：种子事件区分人工登记与规则扫描', () => {
+  fresh();
+  const scan = QCC.findEvent('DX-2026-0002');
+  assert.equal(scan.trigger, 'scan');
+  assert.equal(scan.ruleCode, 'R-DATE');
+  assert.ok(scan.portraitFieldLabel, '规则事件挂了关联要素');
+  const manual = QCC.findEvent('DX-2026-0001');
+  assert.equal(manual.trigger, 'manual');
+  assert.equal(manual.ruleCode, '', '人工事件无规则编号');
 });
 
 /* ---------------- 功能点 2 / 5：指定责任人、派发为任务 ---------------- */
 
-check('功能点 2：抽屉内指派，推荐人默认选中', () => {
+check('功能点 2：待分配抽屉按户籍自动归属登记处，无人工指派下拉与确认按钮', () => {
   fresh();
   const e = QCC.findEvent('DX-2026-0005');
   openDrawer(e.id);
-  const userSel = document.getElementById('evPickUser');
-  assert.ok(userSel, '抽屉里有处理人下拉');
-  assert.match(userSel.textContent, /推荐/, '推荐人标了「推荐」');
-  assert.ok(drawerEl().querySelector('[data-qcc="evAssignOk"]'), '有「确认指派」');
-  click('[data-qcc="evAssignOk"]');
-  const after = QCC.findEvent(e.id);
-  assert.equal(after.status, '处理中');
-  assert.ok(after.ownerId, '已指定责任人');
-});
-
-check('功能点 2：切地区 / 机构 / 处理人后确认，指派给选中的那个人', () => {
-  fresh();
-  const e = QCC.findEvent('DX-2026-0010');
-  openDrawer(e.id);
-  const orgSel = document.getElementById('evPickOrg');
-  const target = Array.from(orgSel.options).map(o => o.value).find(v => v !== orgSel.value);
-  QCC.evAssignOrg(e.id, target);
-  assert.equal(document.getElementById('evPickOrg').value, target, '机构下拉停在刚选的机构');
-  const ids = Array.from(document.getElementById('evPickUser').options).map(o => o.value);
-  assert.ok(ids.length > 0, '该机构有人员');
-  QCC.evAssignSelect(e.id, ids[0]);
-  click('[data-qcc="evAssignOk"]');
-  assert.equal(QCC.findEvent(e.id).ownerId, ids[0], '指派给选中的人');
-  assert.equal(QCC.findEvent(e.id).status, '处理中');
+  const d = drawerEl();
+  assert.equal(e.hospital, '上饶市肿瘤登记处', '归属登记处按户籍落定');
+  assert.equal(e.ownerId, '', '责任人留空，待登记处内部接单');
+  assert.ok(d.textContent.includes('责任人/单位'), '信息区展示责任人/单位');
+  assert.ok(d.textContent.includes('上饶市肿瘤登记处'));
+  assert.ok(!d.querySelector('#evPickUser'), '无处理人下拉');
+  assert.ok(!d.querySelector('#evPickOrg'), '无机构下拉');
+  assert.ok(!d.querySelector('#evPickRegion'), '无地区下拉');
+  assert.ok(!d.querySelector('[data-qcc="evAssignOk"]'), '无确认指派按钮');
 });
 
 check('功能点 2：休假中的人不能被指派', () => {
@@ -310,11 +252,27 @@ check('待分配超时升级后仍可指派，升级态解除', () => {
 
 /* ---------------- 功能点 3：设置处理时限 ---------------- */
 
+check('时限与升级设置：入口挂在核验规则库面板头部，偏差事件页头不再有', () => {
+  const sp = fs.readFileSync(path.join(__dirname, '..', 'specialty-portrait.js'), 'utf8');
+  const cfgSeg = sp.slice(sp.indexOf('function renderConfig()'), sp.indexOf('function spCfgPanel()'));
+  assert.ok(!/data-qcc="evSlaCfg"/.test(cfgSeg), '页签条上不再挂入口');
+  const checkStart = sp.indexOf("if(_spCfgTab==='check'){");
+  const verStart = sp.indexOf("if(_spCfgTab==='ver'){");
+  const checkSeg = sp.slice(checkStart, verStart);
+  const btnIdx = checkSeg.indexOf('data-qcc="evSlaCfg"');
+  const trialIdx = checkSeg.indexOf('_spVerifyTrial()');
+  assert.ok(btnIdx > -1, '规则库面板头部有入口');
+  assert.ok(btnIdx < trialIdx, '入口排在试运行之前');
+  const ev = fs.readFileSync(path.join(__dirname, '..', 'qc-center-events.js'), 'utf8');
+  assert.ok(!/data-qcc="evSlaCfg"/.test(ev), '偏差事件页不再挂入口');
+});
+
 check('功能点 3：时限与升级设置弹窗可改各严重程度的时限并保存', () => {
   fresh();
   render('qcc-events');
-  assert.ok(document.querySelector('[data-qcc="evSlaCfg"]'), '有设置入口');
-  click('[data-qcc="evSlaCfg"]');
+  /* 入口在「专科画像 ▸ 画像配置 ▸ 事中核验规则库」面板头部，本页只剩导出；这里直接从数据层打开弹窗 */
+  assert.ok(!document.querySelector('[data-qcc="evSlaCfg"]'), '偏差事件页头不再挂入口');
+  QCC.actions.evSlaCfg();
   const m = modalEl();
   assert.ok(m, '设置弹窗打开');
   QCC.SEVERITIES.forEach(s => {
@@ -339,7 +297,7 @@ check('功能点 3：时限与升级设置弹窗可改各严重程度的时限�
 check('功能点 3：时限设置校验——必须是 1–720 的小时数', () => {
   fresh();
   render('qcc-events');
-  click('[data-qcc="evSlaCfg"]');
+  QCC.actions.evSlaCfg();
   setVal('sla_一般', '0');
   click('[data-qcc="evSlaSave"]');
   assert.ok(modalEl(), '校验不过时弹窗不关闭');
@@ -354,45 +312,11 @@ check('功能点 3：「恢复默认」把表单填回默认值', () => {
   fresh();
   QCC.saveSlaCfg({ '一般': 5, '重要': 6, '严重': 7 });
   render('qcc-events');
-  click('[data-qcc="evSlaCfg"]');
+  QCC.actions.evSlaCfg();
   click('[data-qcc="evSlaReset"]');
   assert.equal(document.getElementById('sla_一般').value, '72', '表单填回默认');
   click('[data-qcc="evSlaSave"]');
   assert.equal(QCC.slaOf('一般'), 72, '保存后生效');
-});
-
-check('功能点 3：抽屉里可对这一条单独设时限', () => {
-  fresh();
-  const e = QCC.findEvent('DX-2026-0010');
-  assert.equal(e.severity, '一般');
-  openDrawer(e.id);
-  const box = document.getElementById('evPickHours');
-  assert.ok(box, '指派面板有时限输入框');
-  assert.equal(box.value, '72', '默认按「一般」取 72 小时');
-  setVal('evPickHours', '8');
-  click('[data-qcc="evAssignOk"]');
-  const after = QCC.findEvent(e.id);
-  assert.equal(after.slaHours, 8, '这一条用 8 小时');
-  assert.ok(QCC.parseTime(after.dueAt) > new Date(Date.now() + 7 * 3600000));
-  assert.ok(QCC.parseTime(after.dueAt) < new Date(Date.now() + 9 * 3600000));
-  assert.match(after.timeline.slice(-1)[0].note, /处理时限 8 小时/);
-});
-
-check('功能点 3：单条时限校验——非整数或越界时拒绝指派', () => {
-  fresh();
-  const e = QCC.findEvent('DX-2026-0010');
-  openDrawer(e.id);
-  setVal('evPickHours', '0');
-  click('[data-qcc="evAssignOk"]');
-  assert.equal(QCC.findEvent(e.id).status, '待分配', '校验不过不指派');
-  assert.match(drawerEl().querySelector('[data-field="evPickHours"] .field-error').textContent, /1–720/);
-  setVal('evPickHours', '12.5');
-  click('[data-qcc="evAssignOk"]');
-  assert.equal(QCC.findEvent(e.id).status, '待分配', '非整数不指派');
-  setVal('evPickHours', '');
-  click('[data-qcc="evAssignOk"]');
-  assert.equal(QCC.findEvent(e.id).status, '处理中', '留空则按默认值');
-  assert.equal(QCC.findEvent(e.id).slaHours, 72);
 });
 
 /* ---------------- 功能点 4：配置升级机制 ---------------- */
@@ -400,25 +324,21 @@ check('功能点 3：单条时限校验——非整数或越界时拒绝指派',
 check('功能点 4：升级机制可在设置弹窗里开关并保存', () => {
   fresh();
   render('qcc-events');
-  click('[data-qcc="evSlaCfg"]');
+  QCC.actions.evSlaCfg();
   const m = modalEl();
-  ['escOverdue', 'escNotify', 'esc2x'].forEach(id => assert.ok(m.querySelector('#' + id), '有开关 #' + id));
-  /* 默认三个都开着（linkedom 用 checked 属性表达初始态） */
+  assert.ok(m.querySelector('#escOverdue'), '有自动升级开关');
+  /* 默认开着（linkedom 用 checked 属性表达初始态） */
   assert.ok(m.querySelector('#escOverdue').hasAttribute('checked'), '默认开着自动升级');
-  /* 关掉自动升级与两倍上报 */
   m.querySelector('#escOverdue').removeAttribute('checked');
-  m.querySelector('#esc2x').removeAttribute('checked');
   click('[data-qcc="evSlaSave"]');
   const cfg = QCC.escalationCfg();
   assert.equal(cfg.onOverdue, false);
-  assert.equal(cfg.notifyReviewer, true, '未动的开关保持原值');
-  assert.equal(cfg.remindAt2x, false);
   QCC.saveEscalationCfg(QCC.ESCALATE_DEFAULT);
 });
 
 check('功能点 4：关掉自动升级后超时不再改状态', () => {
   fresh();
-  QCC.saveEscalationCfg({ onOverdue: false, notifyReviewer: true, remindAt2x: true });
+  QCC.saveEscalationCfg({ onOverdue: false });
   const e = QCC.findEvent('DX-2026-0006');
   e.dueAt = '2020-01-01 00:00';
   QCC.save();
@@ -427,7 +347,7 @@ check('功能点 4：关掉自动升级后超时不再改状态', () => {
   QCC.saveEscalationCfg(QCC.ESCALATE_DEFAULT);
 });
 
-check('功能点 4：开启时超过处理时限自动升级并通知督办人', () => {
+check('功能点 4：开启时超过处理时限自动升级并通知责任人', () => {
   fresh();
   const e = QCC.findEvent('DX-2026-0006');
   e.dueAt = '2020-01-01 00:00';
@@ -452,25 +372,23 @@ check('功能点 4：抽屉里如实展示当前的升级规则', () => {
   QCC.saveEscalationCfg(QCC.ESCALATE_DEFAULT);
 });
 
-check('超时扫描：无人认领的超时按「待指派」催办，只通知督办人', () => {
+check('超时扫描：无人认领的超时升级留痕，不再单独通知督办人', () => {
   fresh();
   const e = QCC.findEvent('DX-2026-0005');
   e.dueAt = '2020-01-01 00:00';
   /* 其余在办事件一并推到远期：种子数据里有「只剩几分钟」的条目，跑测试的时刻一变，
-     它们也会同时超时，多条同类通知会被合并成一条摘要（note 变成「待指派超时；最早一条…」），
-     这条用例就变成了看时刻的脸色。这里只留本条超时，测的仍是单条催办口径。 */
+     它们也会同时超时，多条同类通知会被合并成一条摘要，这条用例就变成了看时刻的脸色。
+     这里只留本条超时，测的仍是单条升级口径。 */
   QCC.db.events.forEach(x => {
     if (x.id === e.id || (x.status !== '处理中' && x.status !== '待分配')) return;
     x.dueAt = '2099-12-31 00:00';
   });
   QCC.save();
   QCC.sweepOverdue();
-  const mine = QCC.noticesFor(e.id, QCC.REVIEWER_ID);
-  assert.equal(mine.length, 1);
-  assert.equal(mine[0].kind, 'escalate');
-  assert.ok(QCC.noticeCovers(mine[0], e.id));
-  assert.match(mine[0].note, /待指派超时/);
+  assert.equal(QCC.findEvent(e.id).status, '已升级', '无主超时同样自动升级');
   assert.match(QCC.findEvent(e.id).timeline.slice(-1)[0].note, /仍未指派责任人/);
+  const mine = QCC.noticesFor(e.id, QCC.REVIEWER_ID);
+  assert.equal(mine.length, 0, '不再向督办人单独发升级通知');
 });
 
 /* ---------------- 功能点 6：问题快速响应 ---------------- */
@@ -485,14 +403,24 @@ check('功能点 6：状态概览条已去掉，列表顶部不再渲染', () =>
   assert.ok(!html.includes('data-qcc="evOverview"'), '没有概览点击动作');
 });
 
-check('功能点 6：状态下拉仍能按状态筛、清空回到全部', () => {
+check('功能点 6：状态下拉只有未处理 / 已处理两级，能筛也能清空', () => {
   fresh();
   render('qcc-events');
-  setSel('evfStatus', '已升级');
+  const opts = Array.from(document.querySelectorAll('#evfStatus option')).map(o => o.textContent.trim());
+  assert.deepEqual(opts, ['全部', '未处理', '已处理'], '状态下拉只剩两级');
+
+  setSel('evfStatus', 'undone');
   QCC.evFilter(document.getElementById('evfStatus'));
-  const rows = Array.from(document.querySelectorAll('.qce-table tbody tr'));
-  assert.ok(rows.length > 0, '筛出了事件');
-  assert.ok(rows.every(r => r.textContent.includes('已升级')), '只剩已升级事件');
+  let rows = Array.from(document.querySelectorAll('.qce-table tbody tr'));
+  assert.ok(rows.length > 0, '筛出了未处理事件');
+  assert.ok(rows.every(r => r.textContent.includes('未处理') && !r.textContent.includes('已处理')), '只剩未处理');
+
+  setSel('evfStatus', 'done');
+  QCC.evFilter(document.getElementById('evfStatus'));
+  rows = Array.from(document.querySelectorAll('.qce-table tbody tr'));
+  assert.ok(rows.length > 0, '筛出了已处理事件');
+  assert.ok(rows.every(r => r.textContent.includes('已处理')), '只剩已处理');
+
   setSel('evfStatus', '');
   QCC.evFilter(document.getElementById('evfStatus'));
   assert.equal(document.querySelectorAll('.qce-table tbody tr').length, Math.min(10, QCC.db.events.length), '清掉后回到全部');
@@ -500,16 +428,51 @@ check('功能点 6：状态下拉仍能按状态筛、清空回到全部', () =>
 
 /* ---------------- 筛选 / 搜索 / 排序 / 导出 ---------------- */
 
-check('筛选条：搜索框 + 状态 / 超时 / 严重程度 / 责任人', () => {
+check('筛选条：搜索框 + 状态 / 告警级别 / 超时', () => {
   fresh();
   const html = render('qcc-events');
   assert.ok(html.includes('id="evSearch"'), '有搜索框');
-  ['evfStatus', 'evfOverdue', 'evfSev', 'evfOwner'].forEach(id => {
+  ['evfStatus', 'evfLevel', 'evfOverdue'].forEach(id => {
     assert.ok(document.getElementById(id), '有筛选 #' + id);
   });
+  assert.ok(!html.includes('evfSev'), '没有严重程度筛选');
+  assert.ok(!html.includes('evfOwner'), '没有责任人筛选');
   assert.ok(!html.includes('evfDept'), '没有科室筛选');
   assert.ok(!html.includes('evfFrom') && !html.includes('evfTo'), '没有日期筛选');
   assert.ok(!html.includes('data-qcc="evQuick"'), '没有快捷范围按钮');
+});
+
+check('告警级别下拉：提示 / 警告 / 严重，能按级别筛选', () => {
+  fresh();
+  render('qcc-events');
+  const opts = Array.from(document.querySelectorAll('#evfLevel option')).map(o => o.textContent.trim());
+  assert.deepEqual(opts, ['全部', '提示', '警告', '严重'], '级别下拉为三级');
+
+  /* 列序：0 事件编号 1 画像编号 2 偏差原因 3 患者 4 责任人/单位 5 处理人 6 告警级别 7 状态 … */
+  const levelText = () => Array.from(document.querySelectorAll('.qce-table tbody tr'))
+    .map(tr => tr.querySelectorAll('td')[6].textContent.trim());
+
+  setSel('evfLevel', '严重');
+  QCC.evFilter(document.getElementById('evfLevel'));
+  let lv = levelText();
+  assert.ok(lv.length > 0, '筛出了严重事件');
+  assert.ok(lv.every(t => t === '严重'), '结果只剩严重');
+
+  setSel('evfLevel', '警告');
+  QCC.evFilter(document.getElementById('evfLevel'));
+  lv = levelText();
+  assert.ok(lv.length > 0, '筛出了警告事件');
+  assert.ok(lv.every(t => t === '警告'), '结果只剩警告');
+
+  setSel('evfLevel', '提示');
+  QCC.evFilter(document.getElementById('evfLevel'));
+  lv = levelText();
+  assert.ok(lv.length > 0, '筛出了提示事件');
+  assert.ok(lv.every(t => t === '提示'), '结果只剩提示');
+
+  setSel('evfLevel', '');
+  QCC.evFilter(document.getElementById('evfLevel'));
+  assert.equal(document.querySelectorAll('.qce-table tbody tr').length, Math.min(10, QCC.db.events.length), '清掉后回到全部');
 });
 
 check('「仅已超时」筛出已升级事件，清掉后回到全部', () => {
@@ -526,16 +489,6 @@ check('「仅已超时」筛出已升级事件，清掉后回到全部', () => {
   assert.ok(html.includes('DX-2026-0003'), '清掉后回到全部');
 });
 
-check('按责任人筛选：只留该责任人的事件', () => {
-  fresh();
-  render('qcc-events');
-  setSel('evfOwner', 'S007');   /* 吴丽华 */
-  QCC.evFilter(document.getElementById('evfOwner'));
-  const rows = Array.from(document.querySelectorAll('.qce-table tbody tr'));
-  assert.ok(rows.length > 0, '筛出了事件');
-  assert.ok(rows.every(r => r.textContent.includes('吴丽华')), '只剩吴丽华的事件');
-});
-
 check('搜索：按患者姓名也能搜到', () => {
   fresh();
   render('qcc-events');
@@ -550,21 +503,18 @@ check('搜索：按患者姓名也能搜到', () => {
 check('重置筛选：清空全部条件', () => {
   fresh();
   render('qcc-events');
-  setSel('evfSev', '严重');
-  QCC.evFilter(document.getElementById('evfSev'));
-  setSel('evfOwner', 'S007');
-  QCC.evFilter(document.getElementById('evfOwner'));
+  const box = document.getElementById('evSearch');
+  box.value = '赵德顺';
+  QCC.evSearch(box);
   click('[data-qcc="evFilterReset"]');
-  assert.equal(document.getElementById('evfSev').value || '', '', '严重程度筛选已清');
-  assert.equal(document.getElementById('evfOwner').value || '', '', '责任人筛选已清');
   assert.equal(document.getElementById('evSearch').value, '', '搜索框已清');
 });
 
 check('排序：点表头切换升降序', () => {
   fresh();
   render('qcc-events');
-  const th = document.querySelector('.qce-th-sort[data-arg="severity"]');
-  assert.ok(th, '严重程度可排序');
+  const th = document.querySelector('.qce-th-sort[data-arg="dueAt"]');
+  assert.ok(th, '处理时限可排序');
   click(th);
   const first = document.querySelector('.qce-table tbody tr');
   assert.ok(first, '有数据行');
@@ -583,13 +533,27 @@ check('分页：超过一页时可翻页，页码与信息同步', () => {
   assert.equal(document.querySelectorAll('.qce-table tbody tr').length, 10, '首页 10 条');
 });
 
-check('导出：按当前筛选导出 CSV', () => {
+check('偏差事件页头不再有「导出」按钮', () => {
   fresh();
   render('qcc-events');
-  let exported = null;
-  window.__csv = null;
-  click('[data-qcc="evExport"]');
-  assert.match(lastToast().msg, /已导出 \d+ 条事件/);
+  assert.ok(!document.querySelector('[data-qcc="evExport"]'), '页头没有导出按钮');
+  const head = document.querySelector('.sp-page-head, [class*="page-head"]');
+  const txt = head ? head.textContent : '';
+  assert.ok(!/导出/.test(txt), '页头文字里也不再出现导出');
+});
+
+check('处理人列：提交过修正显示提交人，未提交显示 —', () => {
+  fresh();
+  render('qcc-events');
+  const rows = [...document.querySelectorAll('.qce-table tbody tr')];
+  const rowOf = id => rows.find(r => r.textContent.includes(id));
+  assert.ok(document.querySelector('.qce-table thead').textContent.includes('处理人'), '表头有处理人列');
+  // 0003 提交过修正 by 孙玉梅（处理人是第 6 个 td，0 基 5）
+  const r3 = rowOf('DX-2026-0003');
+  assert.ok(r3 && r3.querySelectorAll('td')[5].textContent.includes('孙玉梅'), '0003 处理人为孙玉梅');
+  // 0005 未提交修正 → —
+  const r5 = rowOf('DX-2026-0005');
+  assert.ok(r5 && r5.querySelectorAll('td')[5].textContent.trim() === '—', '0005 处理人显示 —');
 });
 
 /* ---------------- 功能点 7 / 8 / 9 / 10：闭环 ---------------- */
@@ -598,7 +562,7 @@ check('功能点 7：抽屉按状态只给一个动作组', () => {
   fresh();
   /* 待分配 → 指派 */
   openDrawer('DX-2026-0005');
-  assert.ok(drawerEl().querySelector('[data-qcc="evAssignOk"]'), '待分配给「确认指派」');
+  assert.ok(!drawerEl().querySelector('[data-qcc="evAssignOk"]'), '待分配只展示自动归属，无指派按钮');
   assert.ok(!drawerEl().querySelector('[data-qcc="evFixSubmit"]'), '不给修正表单');
   closeAll();
 
@@ -628,10 +592,10 @@ check('功能点 7：抽屉按状态只给一个动作组', () => {
   ['evAssignOk', 'evFixSubmit', 'evVerifyPass', 'evClose'].forEach(a => {
     assert.ok(!drawerEl().querySelector('[data-qcc="' + a + '"]'), '关闭后不给 ' + a);
   });
-  assert.match(drawerEl().querySelector('.qce-act').textContent, /只读/);
+  assert.equal(drawerEl().querySelector('.qce-act'), null, '闭环后动作区整块不出现，不留空占位与「只读」提示');
 });
 
-check('功能点 8 / 9：点「提交修正」按钮走校验，留前后值与原因', () => {
+check('功能点 8 / 9：处理弹窗只填修正后数据，原因自动取问题描述', () => {
   fresh();
   const id = 'DX-2026-0005';
   QCC.transition(id, 'assign', { ownerId: 'S007' });
@@ -639,27 +603,25 @@ check('功能点 8 / 9：点「提交修正」按钮走校验，留前后值与�
   const root = drawerEl();
   const n0 = QCC.db.corrections.length;
 
-  /* 两个必填都空：不能抛异常，且不提交 */
+  /* 表单只有一项：修正后数据 */
+  assert.ok(root.querySelector('#evFixAfter'), '有修正后数据输入');
+  ['evFixReason'].forEach(f => assert.ok(!root.querySelector('#' + f), '不再有 #' + f));
+
+  /* 空值不能提交 */
   click('[data-qcc="evFixSubmit"]');
   assert.equal(QCC.db.corrections.length, n0, '校验不过不提交');
   assert.match(root.querySelector('[data-field="evFixAfter"] .field-error').textContent, /修正后数据/);
-  assert.match(root.querySelector('[data-field="evFixReason"] .field-error').textContent, /修正原因/);
 
-  /* 只填原因 */
-  setVal('evFixReason', '病理原文为低分化');
-  click('[data-qcc="evFixSubmit"]');
-  assert.equal(QCC.db.corrections.length, n0, '缺修正后值仍不提交');
-
-  /* 填全 */
+  /* 填值即提交成功，原因自动取该事件的问题描述 */
   setVal('evFixAfter', '分级「低分化」');
-  setVal('evFixReason', '病理原文为低分化');
   click('[data-qcc="evFixSubmit"]');
   assert.equal(QCC.db.corrections.length, n0 + 1, '提交成功');
   const c = QCC.db.corrections[0];
+  const ev = QCC.findEvent(id);
   assert.equal(c.eventId, id);
   assert.equal(c.before, '患者：王秀兰；报告卡：JX-2026-000342', '修正前值取来源记录快照');
   assert.equal(c.after, '分级「低分化」');
-  assert.equal(c.reason, '病理原文为低分化');
+  assert.equal(c.reason, ev.description || ev.summary, '原因取问题描述，不留空');
   assert.equal(QCC.findEvent(id).status, '已修正');
   assert.equal(notes('submit', QCC.REVIEWER_ID).length, 1, '通知审核人验证');
 });
@@ -673,6 +635,54 @@ check('功能点 8：修正记录在抽屉里展示前后值对比', () => {
   assert.match(card.textContent, /形态码 8041\/3（小细胞癌）/, '展示修正后值');
   assert.match(card.textContent, /核对病理报告原文/, '展示原因');
   assert.match(card.textContent, /通过/, '展示验证结论');
+});
+
+check('已处理事件点「查看」：修正前 / 修正后各一行带标签，排在动作区之前', () => {
+  fresh();
+  openDrawer('DX-2026-0003');   /* 已修正，一条通过 */
+  const d = drawerEl();
+  const heads = [...d.querySelectorAll('.qce-sec-hd')].map(h => h.textContent.replace(/\s+/g, ''));
+  assert.deepEqual(heads, ['问题描述', '修正前后1条'], '两节：问题描述 → 修正前后');
+  const labels = [...d.querySelectorAll('.qce-cx-k')].map(x => x.textContent.trim());
+  assert.deepEqual(labels, ['修正前', '修正后'], '两行各有标签，不再是一条删除线箭头');
+  const html = d.innerHTML;
+  assert.ok(html.indexOf('修正前后') < html.indexOf('qce-act'), '修正前后排在动作区之前，点开就能看到');
+});
+
+check('已处理但没人工修正的事件：抽屉照样给「修正前 / 修正后」，不摆系统同步抬头', () => {
+  fresh();
+  const id = 'DX-2026-0010';
+  const e = QCC.findEvent(id);
+  e.status = '关闭';            /* 直接置为闭环，且没有修正记录 */
+  QCC.save();                   /* 抽屉与列表渲染都会 reload，先落盘 */
+  openDrawer(id);
+  const d = drawerEl();
+  const labels = [...d.querySelectorAll('.qce-cx-k')].map(x => x.textContent.trim());
+  assert.deepEqual(labels, ['修正前', '修正后'], '已处理就一定有修正前后两行');
+  assert.equal(d.querySelectorAll('.qce-cx-head').length, 0, '卡片上不再有「系统同步 · 口径调整 · 已闭环」抬头');
+  assert.equal(d.querySelectorAll('.qce-cx-reason').length, 0, '卡片下不再有原因说明');
+  assert.ok(!/事件已闭环，只读/.test(d.textContent), '不再出现「事件已闭环，只读」一行');
+  assert.ok(!/没有修正记录/.test(d.textContent), '不再出现「没有修正记录」这种空话');
+
+  /* 列表里这条的处理人不能空着 */
+  closeAll();
+  QCC.currentPageId = 'qcc-events';
+  document.getElementById('pageContainer').innerHTML = QCC.renderPage('qcc-events');
+  const row = [...document.querySelectorAll('.qce-row')].find(tr => tr.textContent.indexOf(id) >= 0);
+  assert.ok(row, '列表里有这行');
+  const hd = row.querySelector('.qce-td-handler').textContent.trim();
+  assert.equal(hd, '系统同步', '已处理行的处理人写系统同步');
+});
+
+check('口径调整关闭的事件：修正后写「不再计入」，不假装有修正值', () => {
+  fresh();
+  const e = QCC.findEvent('DX-2026-0010');
+  e.status = '关闭';
+  e.timeline = (e.timeline || []).concat([{ t: '2026-12-03 15:31', type: '口径调整', by: '系统同步', note: '口径收紧' }]);
+  openDrawer(e.id);
+  const d = drawerEl();
+  assert.match(d.textContent, /已排除（口径收紧，不再计入偏差事件）/, '修正后写口径变化，不编字段值');
+  assert.ok(!/未由人工作修正/.test(d.textContent), '不再挂原因说明');
 });
 
 check('功能点 10：验证结论回写到修正记录（通过 / 不通过）', () => {
@@ -701,6 +711,22 @@ check('功能点 10：验证结论回写到修正记录（通过 / 不通过）'
   assert.ok(latest.verifiedAt, '记了验证时间');
   /* 上一次被驳回的记录结论保持「不通过」，不被覆盖 */
   assert.equal(QCC.eventCorrections(id)[1].result, '不通过', '历史结论不被改写');
+});
+
+check('功能点 10：提交修正后按画像记录自动留档旧版本快照', () => {
+  fresh();
+  const calls = [];
+  window._spAutoSnapForRecord = function (recordId, meta) { calls.push({ recordId: recordId, meta: meta }); return { id: 'SNAP-TEST' }; };
+  const id = 'DX-2026-0005';
+  QCC.transition(id, 'assign', { ownerId: 'S007' });
+  QCC.submitCorrection(id, { before: 'x', after: 'y', reason: '初次修正' });
+  assert.equal(calls.length, 1, '提交修正触发一次快照留档');
+  assert.equal(calls[0].recordId, 'TE004', '按画像记录定位');
+  assert.equal(calls[0].meta.sourceEventId, id, '回指事件号');
+  assert.equal(calls[0].meta.reason, '初次修正');
+  assert.equal(calls[0].meta.before, 'x');
+  assert.equal(calls[0].meta.after, 'y');
+  delete window._spAutoSnapForRecord;
 });
 
 check('功能点 10：点「验证不通过」按钮，驳回原因为空时拦下', () => {
@@ -750,30 +776,7 @@ check('功能点 7：状态机守住非法流转', () => {
   assert.equal(QCC.submitCorrection(id, { before: 'a', after: 'b', reason: '' }).ok, false, '原因必填');
 });
 
-/* ---------------- 功能点 11 / 12：AI 反馈优化、沉淀知识库 ---------------- */
-
-check('功能点 11：优化建议由修正数据聚合得出，可采纳为知识条目', () => {
-  fresh();
-  const now = QCC.nowStr();
-  /* 两条都挂在 DX-2026-0001 上，subjectOf 才落到同一组；before 为空 → 模式「补录」 */
-  QCC.db.corrections.unshift(
-    { id: 'CX-T1', eventId: 'DX-2026-0001', before: '', after: 'A', reason: '补录 r1', result: '通过', verifier: 'x', verifiedAt: now, by: 'y', at: now },
-    { id: 'CX-T2', eventId: 'DX-2026-0001', before: '', after: 'B', reason: '补录 r2', result: '通过', verifier: 'x', verifiedAt: now, by: 'y', at: now }
-  );
-  QCC.save();
-  /* 优化建议在知识库页顶部 */
-  const html = render('qcc-kb');
-  assert.ok(html.includes('优化建议'), '知识库页有优化建议区块');
-  const btn = document.querySelector('[data-qcc="kbcAdviceAdopt"]');
-  assert.ok(btn, '出现「采纳为知识条目」按钮');
-  const kb0 = QCC.db.kb.length;
-  click(btn);
-  assert.equal(QCC.db.kb.length, kb0 + 1, '采纳后写入知识库');
-  /* createKb 把新条目 unshift 到数组头 */
-  const k = QCC.db.kb[0];
-  assert.match(k.title, /处理建议/, '条目标题是建议');
-  assert.ok((k.tags || []).includes('优化建议'), '打了「优化建议」标签');
-});
+/* ---------------- 功能点 12：沉淀知识库 ---------------- */
 
 check('功能点 12：修正记录可沉淀为知识条目', () => {
   fresh();
@@ -801,29 +804,78 @@ check('功能点 12：修正记录可沉淀为知识条目', () => {
   assert.equal(QCC.db.kb[0].sourceEventId, srcEvent, '来源事件回指来源修正所属的事件');
 });
 
-/* ---------------- 功能点 13：处理与修正日志查询 ---------------- */
-
-check('功能点 13：修正日志可按事件 / 结果筛选', () => {
+check('功能点 12：知识库收敛为四列只读列表，无详情/标签/搜索/优化建议', () => {
   fresh();
   render('qcc-logs');
-  assert.ok(document.getElementById('kbcFEvent'), '可按事件编号筛');
-  assert.ok(document.getElementById('kbcFResult'), '可按验证结果筛');
-  setSel('kbcFResult', '通过');
-  QCC._kbcLogFilter();
-  const rows = Array.from(document.querySelectorAll('.qce-log-table tbody tr'));
-  assert.ok(rows.length > 0, '筛出了记录');
-  assert.ok(rows.every(r => r.textContent.includes('通过')), '只剩通过的');
+  QCC.actions.kbcSwitch('kb');
+  const html = document.getElementById('pageContainer').innerHTML;
+  ['编号', '原因', '修正前值', '修正后值'].forEach(h => assert.ok(html.includes(h), '表头有 ' + h));
+  assert.ok(html.includes('qce-kb-table'), '渲染知识库表格');
+  assert.ok(!html.includes('kbcTag'), '无标签筛选');
+  assert.ok(!html.includes('kbcSearch'), '无关键词搜索');
+  assert.ok(!html.includes('kbcBack'), '无详情返回');
+  assert.ok(!html.includes('kbcAdviceAdopt'), '无优化建议采纳按钮');
+  assert.ok(!html.includes('优化建议'), '无优化建议区块');
 });
 
-check('功能点 13：修正日志记录前后值、原因、验证结论与验证人', () => {
+/* ---------------- 功能点 13：处理与修正日志查询 ---------------- */
+
+check('功能点 13：修正日志一个搜索框搜事件编号 / 画像编号 / 处理人，叠加结果筛选', () => {
+  fresh();
+  render('qcc-logs');
+  const box = document.getElementById('kbcFKw');
+  assert.ok(box, '有统一搜索框');
+  assert.equal(box.getAttribute('placeholder'), '事件编号 / 画像编号 / 处理人');
+  assert.ok(!document.getElementById('kbcFEvent'), '不再有独立的「事件编号」框');
+  assert.ok(!document.getElementById('kbcFParty'), '不再有独立的「科室 / 医生」框');
+
+  function search(kw, result) {
+    document.getElementById('kbcFKw').value = kw;
+    if (result) setSel('kbcFResult', result);
+    else document.getElementById('kbcFResult').value = '';
+    QCC._kbcLogFilter();
+    return Array.from(document.querySelectorAll('.qce-log-table tbody tr'));
+  }
+
+  /* 事件编号 */
+  let rows = search('DX-2026-0003');
+  assert.ok(rows.length > 0 && rows.every(r => r.textContent.includes('DX-2026-0003')), '按事件编号命中');
+
+  /* 画像编号 */
+  rows = search('TE005');
+  assert.ok(rows.length > 0 && rows.every(r => r.textContent.includes('TE005')), '按画像编号命中');
+
+  /* 处理人 */
+  rows = search('孙玉梅');
+  assert.ok(rows.length > 0 && rows.every(r => r.textContent.includes('孙玉梅')), '按处理人命中');
+
+  /* 无关词不出结果 */
+  assert.equal(search('不存在的关键词').length, 0, '无命中时列表为空');
+  /* 叠加验证结果筛选 */
+  rows = search('', '通过');
+  assert.ok(rows.length > 0, '筛出了记录');
+  assert.ok(rows.every(r => r.textContent.includes('通过')), '只剩通过的');
+
+  /* 搜索 + 结果筛选同时生效 */
+  rows = search('DX-2026-0003', '通过');
+  assert.ok(rows.length > 0 && rows.every(r => r.textContent.includes('DX-2026-0003')), '两个条件同时生效');
+});
+
+check('功能点 13：修正日志记录前后值、原因、验证结论与处理人', () => {
   fresh();
   render('qcc-logs');
   const html = document.getElementById('pageContainer').innerHTML;
   assert.ok(html.includes('DX-2026-0003'), '含来源事件编号');
+  assert.ok(html.includes('TE005'), '含画像编号');
   assert.ok(html.includes('形态码 8140/3（腺癌）'), '含修正前值');
   assert.ok(html.includes('形态码 8041/3（小细胞癌）'), '含修正后值');
-  assert.ok(html.includes('核对病理报告原文'), '含原因说明');
-  assert.ok(html.includes('黄文斌'), '含验证人');
+  assert.ok(html.includes('核对病理报告原文'), '含偏差原因');
+  /* 2026-12-11：该列从「验证人」改为「处理人」，取提交修正的人（孙玉梅），不再是验证人（黄文斌） */
+  assert.ok(html.includes('>处理人<'), '列标题为处理人');
+  assert.ok(!html.includes('>验证人<'), '不再有验证人列');
+  assert.ok(html.includes('孙玉梅'), '处理人为提交修正的人');
+  assert.ok(html.includes('偏差原因'), '列标题为偏差原因');
+  assert.ok(!html.includes('查看详情'), '操作列不再有查看详情按钮');
 });
 
 /* ---------------- 外部联动 ---------------- */
@@ -841,30 +893,48 @@ check('外部跳转：qcc-event|<id> 落到列表并打开该条抽屉', () => {
 check('外部联动：绩效页的预设状态筛选只带一个条件', () => {
   fresh();
   render('qcc-events');
-  setSel('evfSev', '严重');
-  QCC.evFilter(document.getElementById('evfSev'));
+  setSel('evfOverdue', '1');
+  QCC.evFilter(document.getElementById('evfOverdue'));
   QCC.evPresetStatus('已修正');
   render('qcc-events');
-  assert.equal(document.getElementById('evfSev').value || '', '', '旧筛选被清掉');
-  assert.equal(document.getElementById('evfStatus').value, '已修正', '只剩这次的状态');
+  assert.equal(document.getElementById('evfOverdue').value || '', '', '旧筛选被清掉');
+  /* 下拉只有两级状态，精确状态（已修正）落在隐式条件上，列表仍只出这类事件 */
+  assert.equal(document.getElementById('evfStatus').value, 'done', '下拉落到「已处理」');
+  const rows = Array.from(document.querySelectorAll('.qce-table tbody tr'));
+  assert.ok(rows.length > 0, '筛出了事件');
+  assert.ok(rows.every(r => (QCC.findEvent(r.querySelector('.qce-id').textContent.trim()) || {}).status === '已修正'),
+    '只剩已修正事件，不把整个已处理都倒出来');
 });
 
-check('详情抽屉展示事件全貌：抬头 + 字段卡 + 问题描述 + 时间线', () => {
+check('处理弹窗只剩问题描述 + 修正后数据，其余一律不出现', () => {
   fresh();
   const d = openDrawer('DX-2026-0006');
   const txt = d.textContent;
-  /* 抬头：严重程度 / 当前状态两个徽标 + 偏差原因当标题 */
-  assert.ok(d.querySelector('.qce-hero'), '有抬头区');
-  assert.ok(d.querySelector('.qce-hero .badge'), '抬头里有徽标');
-  assert.ok(d.querySelector('.qce-hero-title').textContent.length > 4, '抬头标题是偏差原因');
-  /* 字段卡：责任人/科室/时限这些要逐项核对的还在 */
-  ['责任科室', '责任人', '处理时限'].forEach(k => assert.ok(txt.includes(k), '抽屉含「' + k + '」'));
-  assert.ok(d.querySelector('.qce-act'), '有当前动作区');
-  assert.ok(d.querySelector('.qce-tl'), '有时间线');
+  /* 保留：问题描述、修正后数据、提交 */
+  assert.ok(d.querySelector('.qce-desc'), '有问题描述');
+  assert.ok(d.querySelector('.qce-desc').textContent.trim().length > 10, '问题描述有内容');
+  assert.ok(d.querySelector('#evFixAfter'), '有修正后数据');
+  assert.ok(d.querySelector('[data-qcc="evFixSubmit"]'), '有提交按钮');
+  /* 去掉：徽标抬头、环节节点条、事件信息四格、时间线、修正原因 */
+  ['.qce-hero', '.qce-step', '.qce-steps', '.qce-info', '.qce-tl', '#evFixReason'].forEach(sel => {
+    assert.equal(d.querySelectorAll(sel).length, 0, '不应再有 ' + sel);
+  });
+  ['事件信息', '责任人/单位', '处理时限', '状态变更时间线', '修正原因'].forEach(k => {
+    assert.ok(!txt.includes(k), '不应再出现「' + k + '」');
+  });
 });
 
-check('已关闭事件的时限列显示实际用时，不挂红色超时', () => {
+check('列表列序：事件编号在画像编号前，首位就是事件编号', () => {
   fresh();
+  render('qcc-events');
+  const heads = Array.from(document.querySelectorAll('.qce-table thead th')).map(th => th.textContent.trim());
+  assert.equal(heads[0], '事件编号', '首列是事件编号');
+  assert.equal(heads[1], '画像编号', '画像编号紧随其后');
+  const firstCell = document.querySelector('.qce-table tbody tr td');
+  assert.match(firstCell.textContent.trim(), /^DX-\d{4}-\d{4}$/, '数据行首格是事件编号');
+});
+
+check('已关闭事件的时限列显示实际用时，不挂红色超时', () => {  fresh();
   render('qcc-events');
   QCC.evFilterReset();
   render('qcc-events');
@@ -875,5 +945,102 @@ check('已关闭事件的时限列显示实际用时，不挂红色超时', () =
   assert.ok(!row.innerHTML.includes('qcc-cd-over'), '不显示超时红字');
 });
 
+/* ---------------- 抽屉不再有环节节点条 ---------------- */
+
+check('抽屉不再出现环节节点条（各状态一致）', () => {
+  fresh();
+  ['DX-2026-0005', 'DX-2026-0002', 'DX-2026-0007'].forEach(id => {
+    openDrawer(id);
+    assert.equal(drawerEl().querySelectorAll('.qce-step, .qce-steps').length, 0,
+      id + ' 不应有节点条');
+    closeAll();
+  });
+});
+
+check('分派窗口：不出现修正表单控件，也无人工指派控件', () => {
+  fresh();
+  openDrawer('DX-2026-0005');
+  const txt = drawerEl().innerHTML;
+  ['evFixAfter', 'evFixReason'].forEach(id => {
+    assert.ok(!txt.includes('id="' + id + '"'), '分派窗口不含 #' + id);
+  });
+  ['evPickUser', 'evPickOrg', 'evPickRegion', 'evPickHours', 'evPickEsc'].forEach(id => {
+    assert.ok(!drawerEl().querySelector('#' + id), '无指派控件 #' + id);
+  });
+});
+
+check('待分配事件不落库 escOn，升级取向跟随全局', () => {
+  fresh();
+  QCC.saveEscalationCfg(QCC.ESCALATE_DEFAULT);
+  const e = QCC.findEvent('DX-2026-0005');
+  assert.ok(e.escOn === undefined, '未接单、未单独设置时不写 escOn 字段');
+  /* 全局开启 → 超时仍按全局口径升级（reload 后重新取库内对象，避免引用悬空） */
+  const cur = QCC.findEvent('DX-2026-0005');
+  cur.dueAt = '2020-01-01 00:00';
+  QCC.save();
+  QCC.sweepOverdue();
+  assert.equal(QCC.findEvent(e.id).status, '已升级', '跟随全局：全局开启时超时升级');
+});
+
+/* ---------------- 五条简单规则扫描（上游原始记录） ---------------- */
+
+const baseRec = {
+  id: 'TE001', sex: '男', age: 63, idNo: '360102196305121234',
+  diagDate: '2026-02-02', site: '肺', path: '腺癌', stage: 'III期',
+  lastFu: '2026-08-25', vitalStatus: '存活', followStatus: '随访中',
+  tTreat: '2026-02-05', tFirst: '2026-01-18', screenDate: '2025-11-20'
+};
+function codes(rec) { return QCC.scanRecord(rec).map(i => i.ruleCode); }
+
+check('规则扫描：干净记录不命中任何规则', () => {
+  fresh();
+  assert.equal(QCC.scanRecord(baseRec).length, 0);
+});
+
+check('规则 R-MISS：必填字段为空被识别为缺失', () => {
+  fresh();
+  const r = Object.assign({}, baseRec, { sex: '', age: null });
+  const hit = QCC.scanRecord(r);
+  assert.ok(hit.some(i => i.ruleCode === 'R-MISS' && i.field === 'sex'), '性别缺失');
+  assert.ok(hit.some(i => i.ruleCode === 'R-MISS' && i.field === 'age'), '年龄缺失');
+});
+
+check('规则 R-DATE：治疗早于确诊、死亡早于随访被识别', () => {
+  fresh();
+  const early = Object.assign({}, baseRec, { tTreat: '2026-01-01' });
+  assert.ok(codes(early).indexOf('R-DATE') >= 0, '治疗早于确诊');
+  const death = Object.assign({}, baseRec, { vitalStatus: '死亡', deathDate: '2026-08-01', lastFu: '2026-08-20' });
+  assert.ok(codes(death).indexOf('R-DATE') >= 0, '死亡早于末次随访');
+});
+
+check('规则 R-ENUM：字典外取值被识别', () => {
+  fresh();
+  const r = Object.assign({}, baseRec, { sex: '未知' });
+  assert.ok(codes(r).indexOf('R-ENUM') >= 0);
+});
+
+check('规则 R-AGE：年龄 <0 或 >110 被识别', () => {
+  fresh();
+  assert.ok(codes(Object.assign({}, baseRec, { age: 120 })).indexOf('R-AGE') >= 0);
+  assert.ok(codes(Object.assign({}, baseRec, { age: -3 })).indexOf('R-AGE') >= 0);
+});
+
+check('身份标识不进偏差事件：身份证号格式不符不再产生事件', () => {
+  fresh();
+  const r = Object.assign({}, baseRec, { idNo: '3601021963' });
+  assert.ok(codes(r).indexOf('R-CODE') < 0, '身份证号问题不进偏差事件');
+});
+
+check('规则 R-CODE：ICD 编码格式不合规被识别', () => {
+  fresh();
+  const r = Object.assign({}, baseRec, { icd10: '999' });
+  assert.ok(codes(r).indexOf('R-CODE') >= 0);
+});
+
 console.log('\n' + count + ' checks passed');
 if (process.exitCode) console.log('有用例失败');
+
+
+
+
+

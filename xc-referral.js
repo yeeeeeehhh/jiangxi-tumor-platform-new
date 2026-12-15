@@ -98,7 +98,6 @@
     return XR.page({
       id: 'xc-referral',
       title: '阳性转诊闭环处理',
-      sub: '随访管理人员推进每一个阳性病例直到闭环：转诊信息登记（C1）→ 阶段推进 → 确诊追踪 → 更新闭环状态（C9），每次变更强制记录操作人与时间。',
       step: 'xc-referral',
       body: body
     });

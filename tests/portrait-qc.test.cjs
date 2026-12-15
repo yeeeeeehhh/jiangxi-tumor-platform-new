@@ -138,3 +138,113 @@ check('操作日志：写入、按类型与关键字查询、倒序', () => {
   assert.ok(T.spQcLogQuery({ q: '章含韵' }).length >= 2, '关键字应匹配患者姓名');
   assert.ok(T.spQcLogQuery({ q: '存活（带瘤）' }).length === 1, '关键字应匹配变更后内容');
 });
+
+check('偏差事件修正：自动为画像留档一条旧版本快照并按事件去重', () => {
+  const pid = T.spPatientKey(ev('TE001'));
+  const before = window._spSnapshots.filter(s => s.pid === pid).length;
+  const snap = window._spAutoSnapForRecord('TE001', {
+    sourceEventId: 'DX-2026-0001', reason: '分级与病理报告原文不符', before: '中分化', after: '低分化'
+  });
+  assert.ok(snap, '按画像记录生成自动快照');
+  assert.equal(snap.pid, pid, '归属到该患者');
+  assert.equal(snap.sourceEventId, 'DX-2026-0001', '回指来源事件');
+  assert.equal(snap.trigger, '偏差事件修正', '触发原因标注为偏差事件修正');
+  assert.equal(snap.purpose, '数据质控', '用途为数据质控');
+  assert.ok(snap.name.includes('偏差修正前快照'), '快照名称标明修正前留档');
+  assert.ok(snap.note.includes('DX-2026-0001'), '备注含来源事件号');
+  assert.ok(snap.note.includes('分级与病理报告原文不符'), '备注含偏差原因');
+  assert.equal(snap.before, '中分化', '留档修正前值');
+  assert.equal(snap.after, '低分化', '留档修正后值');
+  assert.equal(window._spSnapshots.filter(s => s.pid === pid).length, before + 1, '历史快照新增一条');
+  /* 同一来源事件重复提交不重复生成 */
+  const again = window._spAutoSnapForRecord('TE001', { sourceEventId: 'DX-2026-0001', reason: '重复' });
+  assert.equal(again, null, '同事件去重，不再生成');
+  assert.equal(window._spSnapshots.filter(s => s.pid === pid).length, before + 1, '去重后条数不变');
+  /* 找不到画像记录返回空，不抛异常 */
+  assert.equal(window._spAutoSnapForRecord('NO-SUCH-RECORD', { sourceEventId: 'DX-X' }), null);
+});
+
+check('处理过程：字段级来源 / 生成方式 / 可信度可逐项追溯', () => {
+  const t = T.spTraceOf(ev('TE001'));
+  assert.ok(t.fields.length >= 30, '覆盖画像全部展示字段');
+  assert.equal(t.fields.length, t.direct + t.derived, '直接读取 + 映射推算 = 字段总数');
+  const sex = t.fields.find(f => f.key === 'sex');
+  assert.equal(sex.algo, '直接读取', '性别为直接读取');
+  assert.ok(sex.source.includes('登记报告卡'), '给出业务单据来源');
+  const age = t.fields.find(f => f.key === 'age');
+  assert.equal(age.algo, '派生计算', '确诊年龄是派生值');
+  assert.ok(age.rule, '带取值口径说明');
+  const icd = t.fields.find(f => f.key === 'icd10');
+  assert.equal(icd.algo, '编码映射', 'ICD-10 由编码映射得到');
+  assert.ok(t.sourceCount >= 3 && t.sourceCount <= 12, '来源按系统归并，不按字段路径条数计');
+  assert.equal(t.total, t.missing + t.abnormal + t.verify, '校验命中数三部分相加');
+});
+
+check('处理过程：弹窗五步 + 字段表列齐，详情页有入口', () => {
+  const html = T.spTraceHtml(ev('TE001'));
+  ['数据接入', '标准化取值', '质控校验', '人工修订', '当前版本'].forEach(x => assert.ok(html.includes(x), '缺步骤 ' + x));
+  ['取数来源', '生成方式', '最近改动', '可信度'].forEach(x => assert.ok(html.includes(x), '缺列 ' + x));
+  assert.ok(html.includes('取值口径'), '生成方式带口径提示');
+  const detail = T.spDetailPage(ev('TE001'));
+  assert.ok(detail.includes('_spTraceOpen'), '画像详情有「处理过程」入口');
+  assert.ok(detail.includes('处理过程'), '按钮文案就是处理过程');
+});
+check('核验规则命中生成偏差事件：字段映射与去重', () => {
+  T.verifySeed();
+  /* 种子两条：逻辑校验（末次随访日期）+ 数值范围（年龄 0–120）。年龄这批数据都在范围内，只有空值那条会命中 */
+  const seedDrafts = window.spVerifyMakeEvents({ existing: [] });
+  assert.ok(seedDrafts.events.every(e => e.ruleCode === 'VR-001'), '只有空值规则命中，数值范围不硬造事件');
+  const rule = { id: 'VR-900', name: '确诊年龄不在成人范围', type: 'range', field: 'age', min: '18', max: '60', level: '严重', block: true, message: '核对出生日期与确诊年龄', on: true };
+  const r = window.spVerifyMakeEvents({ existing: [], rules: [rule] });
+  assert.ok(r.events.length > 0, '数值范围规则命中应生成事件草稿');
+  const ev1 = r.events[0];
+  assert.equal(ev1.ruleCode, 'VR-900', '带规则编号');
+  assert.equal(ev1.severity, '严重', '严重级规则映射为严重');
+  assert.equal(ev1.trigger, 'scan', '触发方式为规则扫描');
+  assert.equal(ev1.portraitField, 'age', '挂到规则的校验字段');
+  assert.ok(ev1.recordRef.cardNo && ev1.recordRef.recordId, '挂到具体报告卡与画像记录');
+  assert.ok(ev1.recordRef.city, '带户籍地用于路由');
+  assert.ok(!/[（(]/.test(ev1.summary), '偏差原因不挂患者姓名括号');
+  assert.ok(ev1.description.includes('命中：'), '描述带命中值');
+  const once = r.events.length;
+  const again = window.spVerifyMakeEvents({ existing: r.events.map(d => ({ ruleCode: d.ruleCode, recordRef: d.recordRef })), rules: [rule] });
+  assert.equal(again.events.length, 0, '同报告卡同规则不重复建单');
+  assert.equal(again.dup, once, '跳过的条数等于已建条数');
+});
+
+check('核验规则只剩两种类型：逻辑校验 / 数值范围', () => {
+  T.verifySeed();
+  const html = T.verifyFormBody({ id: 'VR-X', name: 'x', type: 'empty', field: 'lastfu', level: '警告', message: 'm', on: true });
+  const typeOpts = (html.match(/id="spvf_type2"[^>]*>([\s\S]*?)<\/select>/) || [])[1] || '';
+  assert.ok(typeOpts.includes('逻辑校验') && typeOpts.includes('数值范围'), '规则类型只有两项');
+  assert.ok(!typeOpts.includes('逻辑冲突') && !typeOpts.includes('数值异常'), '老类型不再出现');
+  assert.ok(!/spvf_rel|spvf_objA|spvf_objB|spvf_op/.test(html), '表单不再有对象 A/B、关系、比较符');
+  assert.ok(!/spvf_summary|条件摘要/.test(html), '表单不再有条件摘要');
+  assert.ok(/id="spvf_field"/.test(html), '只选一个校验字段');
+  assert.ok(!/id="spvf_min"/.test(html), '逻辑校验不出现数值范围输入框');
+  const rangeHtml = T.verifyFormBody({ id: 'VR-Y', name: 'y', type: 'range', field: 'age', min: '0', max: '120', level: '警告', message: 'm', on: true });
+  assert.ok(/id="spvf_min"[\s\S]*id="spvf_max"/.test(rangeHtml), '数值范围类型才出现最小值 / 最大值');
+  const rangeOnly = rangeHtml.match(/id="spvf_field"[^>]*>([\s\S]*?)<\/select>/)[1];
+  assert.ok(!rangeOnly.includes('lastfu'), '数值范围只列数值字段');
+});
+
+check('核验规则：空值能判定，数值范围只管有值越界', () => {
+  T.verifySeed();
+  const rules = T._verifyRules();
+  const vr1 = rules.find(r => r.id === 'VR-001');
+  assert.equal(vr1.type, 'empty', '种子里有一条逻辑校验');
+  const hits = T.verifyRun([vr1], T.tumorEvents());
+  assert.ok(hits.length >= 1, '缺末次随访日期的瘤例应命中');
+  assert.ok(hits.every(h => h.current.includes('未记录')), '命中说明写「未记录」，不是空白');
+  const drafts = window.spVerifyMakeEvents({ existing: [], rules: [vr1] });
+  assert.ok(drafts.events.length >= 1);
+  assert.ok(drafts.events[0].description.includes('未记录'), '事件描述写条件');
+  /* 数值范围：有值越界才命中，空值不在这里报 */
+  const wide = { id: 'VN', name: '年龄范围', type: 'range', field: 'age', min: '0', max: '200', level: '警告', on: true };
+  assert.equal(T.verifyRun([wide], T.tumorEvents()).length, 0, '都在范围内则不命中');
+  const narrow = Object.assign({}, wide, { min: '0', max: '40' });
+  const out = T.verifyRun([narrow], T.tumorEvents());
+  assert.ok(out.length > 0, '超出范围命中');
+  assert.ok(out.every(h => !/未记录/.test(h.current)), '空值不会被数值范围报出来');
+});
+

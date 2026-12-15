@@ -27,7 +27,6 @@
  *
  * 页面结构（沿用六大绩效的筛选条 / 下钻 / 隐藏页范式）：
  *   [页内锚点] ①指标统计 / ②质控报表 —— 同页滚动定位，不再切页签
- *   [页头工具栏] 查看判定规则
  *   [① 指标统计] 筛选条 + 下钻指示条 + 自动下钻表
  *   [② 质控待办] 待办计数 + 状态分组（超时预警/需整改/待复核/待质控/通过）+ 病例表，点「处置」进详情
  *   [③ 质控报表] 全部病例概览 + 申请质控结果（完整性/授权/超时）
@@ -83,8 +82,6 @@
   function pageOf() { return 'qc-mdt'; }
   /* 当前指标对应的质控点（详情页「质控判定」卡按质控点查，只用于标注当前指标） */
   function curPoint() { return M.pointOf(curInd().id); }
-  /* 指标序号的中文写法：明细列表按「指标一、讨论率」展示，与六大绩效台账同一编号法 */
-  var IND_CN = { 'MDT-01': '一' };
 
   /* 重绘当前页：必须走 qcRender（只重绘质控容器）。
      不能走 window.renderPage —— 那是全量页面渲染，跨模块会互相抢页
@@ -401,7 +398,7 @@
     var ofs = dOrgIds(), cfs = dCancerIds();
     var sc = dScope();
     /* 2026-12-08 列表口径与「六大绩效质控 · 被质控数据」完全对齐：
-       ①= 居民/身份证 · 指标/编码 · 癌种 · 医院 · 科室/医生 · 分子 · 业务日期 · 判定原因 · 操作。
+       ①= 居民/身份证 · 癌种 · 医院 · 科室/医生 · 分子 · 业务日期 · 判定原因 · 操作。
        数据源 M.mixCases（跨两个对外指标的合并台账），与指标分子分母严格同源。 */
     var data = M.mixCases({
       orgIds: ofs, cancerIds: cfs, verdict: P.verdict, qc: P.qc, timeout: P.timeout,
@@ -417,9 +414,6 @@
 
     var rows = data.rows.map(function (e) {
       var r = e.r, ok = e.v === 'ok';
-      var meta = M.indOf(e.ind) || {};
-      /* 指标列与六大绩效同一写法：「指标一、讨论率」 编码次行 */
-      var indName = '指标' + IND_CN[e.ind] + '、' + (meta.short || meta.name || e.ind);
       var orgLabel = S.esc(r.orgShort || r.orgName) + '（' + S.esc(r.orgCode || '—') + '）';
       return {
         cls: ok ? '' : 'abn-row',
@@ -427,9 +421,6 @@
           /* 居民 / 身份证：姓名 + 脱敏身份证，两行显示 */
           { h: '<div class="qc-pf-cell"><span class="l1">' + S.esc(r.name) + '</span>' +
                '<span class="l2">' + S.esc(S.maskIdNo(r.idNo)) + '</span></div>', cls: 'txt' },
-          /* 指标 / 编码 */
-          { h: '<div class="qc-pf-cell"><span class="l1">' + S.esc(indName) + '</span>' +
-               '<span class="l2">' + S.esc(M.indCodeOf(e.ind)) + '</span></div>', cls: 'txt' },
           { h: S.esc(r.cancerName), cls: 'txt' },
           { h: orgLabel, cls: 'txt' },
           /* 科室 / 医生（工号） */
@@ -462,11 +453,11 @@
         '<button class="btn btn-ghost btn-sm" data-qc="mdt:back">← 返回 MDT 质控</button>') +
       detailScopeBar(vc, qcc, data.total) +
       U.card('被质控数据',
-        U.table(['居民/身份证', '指标/编码', '癌种', '医院', '科室/医生', '分子', '业务日期', '判定原因', '质控状态', '是否超时', '操作'], rows,
+        U.table(['居民/身份证', '癌种', '医院', '科室/医生', '分子', '业务日期', '判定原因', '质控状态', '是否超时', '操作'], rows,
           {
             compact: true, empty: '该交叉条件下暂无被质控数据',
-            widths: ['12%', '17%', '6%', '13%', '12%', '5%', '9%', '9%', '7%', '7%', '3%'],
-            align: { 5: 'center', 8: 'center' }
+            widths: ['13%', '7%', '14%', '13%', '5%', '10%', '10%', '7%', '8%', '3%'],
+            align: { 4: 'center', 7: 'center' }
           }) +
         U.pager(data.total, P.page, 20, 'mdt')) +
       '</div>';
@@ -1084,14 +1075,10 @@
       '<span class="s">' + s.hint + '</span></div>' + inner + '</section>';
   }
   function pageActions() {
-    return '<button class="btn btn-ghost btn-sm" data-qc="mdt:toWhitelist">科室白名单配置</button>' +
-      '<button class="btn btn-ghost btn-sm" data-qc="mdt:toRules">查看判定规则</button>';
+    return '<button class="btn btn-ghost btn-sm" data-qc="mdt:toWhitelist">科室白名单配置</button>';
   }
   function pageSub() {
-    var st = M.reviewStats(qcScope());
-    return ['MDT 讨论率', P.year + ' 年度', scopeName(),
-      '病例 ' + S.fmt(st.total) + ' 条', '需整改 ' + S.fmt(st.status['需整改']) + ' 条',
-      '超时预警 ' + S.fmt(st.overdue) + ' 条'].join(' · ');
+    return '';
   }
   function markNav(key) {
     var nodes = document.querySelectorAll('.qc-mdt-nav button[data-qc]');
@@ -1836,7 +1823,6 @@
     var body = a.slice(4);
     if (body === 'back') { window.navigateTo(pageOf()); return; }
     if (body === 'backList') { window.navigateTo('qc-mdt-detail'); return; }
-    if (body === 'toRules') { window.navigateTo('qc-rules'); return; }
     if (body === 'toWhitelist') { W.page = 1; window.navigateTo('qc-mdt-whitelist'); return; }
     if (body === 'toMiss') { P.verdict = 'miss'; P.page = 1; window.navigateTo('qc-mdt-detail'); return; }
     if (body === 'detailOpen') { P.scope = null; P.verdict = 'ALL'; P.qc = 'ALL'; P.timeout = 'ALL'; P.page = 1; window.navigateTo('qc-mdt-detail'); return; }

@@ -156,7 +156,6 @@
     return XR.page({
       id: 'xc-workbench',
       title: '登记与评估检查工作台',
-      sub: '录入员与审核医生的高频操作台：登记 → 高危评估 → 检查结果（AI 判读）→ 人工审核，四个队列共用一组筛选条件。',
       step: 'xc-workbench',
       body: body
     });

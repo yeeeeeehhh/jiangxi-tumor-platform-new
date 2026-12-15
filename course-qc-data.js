@@ -80,7 +80,7 @@
      原 margin / hilarHandling / stoma / anastomosis / axillaryLymph / pelvicLymph / recovery
      七个字段在《江西省全民健康信息平台数据接口规范 V3.1》病案首页（CDR_6001 / inpatient_operation）
      与病理相关表中都没有对应节点，属于演示期虚构字段，正式场景无法取数，故全部移除。
- 切缘状态改由「关联的病理报告 margin」只读展示（见详情页病理切缘行），不再手工填写。 */
+ 病理信息取自病案首页 pathology_disease_name / pathology_disease_code，规范中无独立病理报告数据集、也无切缘节点。 */
   var EXTRA_OPTIONS = {};
   /* 可纳入模板的扩展字段（动态字段可配置的「显示字段」全集）：
      只放有明确取值口径的字段，这样动态字段填写与默认值都能用下拉，不必手打 */
@@ -137,6 +137,29 @@
     tnm: 'TNM 分期', tnmVersion: '分期版本', score: '质量评分', qcState: '质控状态'
   };
   function tplFieldLabel(k) { return TPL_FIELD_CN[k] || FIELD_CN[k] || k; }
+  /* 详情页（01–04 区块）实际展示的标量字段，顺序与页面完全一致。
+     模板配置「① 字段显示」列出这些字段，勾掉后详情页对应单元格不显示。
+     注意：这与 TPL_CORE_FIELDS（完整性评分口径）是两套字段，互不影响。
+     值直接用页面上的中文标签，dCell 渲染时按标签判断是否隐藏。 */
+  var DETAIL_FIELDS = [
+    /* 01 患者基础 */
+    '患者姓名', '身份证号', 'MPL_ID', '癌种', '性别', '确诊时年龄',
+    '户籍地', '就诊机构', '医保类型', '质控评分', '审核状态', '更新日期',
+    '筛查机构', '筛查项目', '筛查时间', '筛查结果', '筛查建议',
+    /* 02 肿瘤特征 */
+    '原发部位', '病理类型', 'ICD-10', 'ICD-O-3 部位码', 'ICD-O-3 形态码', '分级',
+    'TNM', '分期期别', '确诊日期', '诊断依据',
+    /* 03 诊疗过程（含治疗方式 6 项） */
+    '首次治疗日期', '确诊至首次治疗', 'MDT',
+    '手术', '放疗', '化疗', '靶向', '免疫', '内分泌',
+    /* 04 随访与结局 */
+    '生存状态', '随访状态', '末次随访日期', '观察时长（推算）',
+    '死亡日期', '死亡原因', '死因分类', '肿瘤相关性'
+  ];
+  /* 模板是否隐藏某详情页字段（detailHidden 空 = 全部显示） */
+  function detailFieldHidden(tpl, label) {
+    return !!(tpl && tpl.detailHidden && tpl.detailHidden.indexOf(label) >= 0);
+  }
   /* 质控状态流转（单向闭环，不允许跳步） */
   var QC_FLOW = { '待质控': ['需重新审核', '校验通过'], '需重新审核': ['待质控', '校验通过'], '校验通过': ['需重新审核'] };
   var ACTOR = '病程质控员（演示账号）';
@@ -417,9 +440,9 @@
     }
     if (link.pathId) {
       var p = pathById(link.pathId);
-      chk('path', p, '病理报告');
+      chk('path', p, '病理诊断');
       if (p && dayDiff(c.recordTime, p.reportAt) != null && dayDiff(c.recordTime, p.reportAt) > 0) {
-        out.push({ kind: 'path', level: '警告', detail: '病理报告「' + p.id + '」签发日期 ' + p.reportAt + ' 晚于病程记录时间 ' + c.recordTime });
+        out.push({ kind: 'path', level: '警告', detail: '病理诊断「' + p.id + '」报告日期 ' + p.reportAt + ' 晚于病程记录时间 ' + c.recordTime });
       }
     }
     if (link.medId) {
@@ -441,7 +464,7 @@
       /* 实体瘤均应有 TNM 分期 */
       if (!hasT) miss.push('TNM分期');
       /* 手术（非未手术）应有病理佐证 */
-      if (c.surgery && c.surgery !== '未手术' && !hasP) miss.push('病理报告');
+      if (c.surgery && c.surgery !== '未手术' && !hasP) miss.push('病理诊断');
       /* 方案已开始应有用药记录 */
       if (c.therapy && c.therapy.indexOf('未开始') < 0 && c.therapy !== '不适用' && !hasM) miss.push('用药记录');
       if (miss.length) out.push({
@@ -474,7 +497,7 @@
     missingLinks().filter(function (m) { return m.courseId === c.id; }).forEach(function (m) {
       issues.push({
         type: '关联缺失', level: '提示', detail: '缺少关键关联数据：' + m.missing.join('、'), fix: 'bind',
-        bind: m.missing.indexOf('TNM分期') >= 0 ? 'tnm' : m.missing.indexOf('病理报告') >= 0 ? 'path' : 'med',
+        bind: m.missing.indexOf('TNM分期') >= 0 ? 'tnm' : m.missing.indexOf('病理诊断') >= 0 ? 'path' : 'med',
         suggest: '在病程详情页「该病程的全部关联数据」中补绑'
       });
     });
@@ -522,7 +545,7 @@
     /* 缺并发症 + 缺记录人 */
     { id: 'DC-20261021-0010', patientId: 'P-31010', patientName: '徐勇', cancerType: '结直肠', surgery: '姑息性切除', therapy: '靶向治疗（贝伐珠单抗）', complication: '', operDate: '2026-10-19', recordTime: '2026-10-21 13:00', recorder: '', anesMode: '全身麻醉', healingGrade: '', pathDiag: '升结肠腺癌', dischargeDiag: '升结肠恶性肿瘤', leaveWay: '医嘱离院',},
     { id: 'DC-20261025-0011', patientId: 'P-31011', patientName: '高峰', cancerType: '胃', surgery: '根治性切除', therapy: '术后辅助化疗（FOLFOX）', complication: '无', operDate: '2026-10-23', recordTime: '2026-10-25 09:15', recorder: '高病程', qcState: '校验通过', anesMode: '全身麻醉', healingGrade: '甲级愈合', pathDiag: '贲门腺癌', dischargeDiag: '贲门恶性肿瘤', leaveWay: '医嘱离院',},
-    /* 缺手术日期 + 病理报告晚于记录（时序矛盾） */
+    /* 缺手术日期 + 病理诊断报告日期晚于记录（时序矛盾） */
     { id: 'DC-20261028-0012', patientId: 'P-31012', patientName: '吕婷', cancerType: '肺', surgery: '活检', therapy: '未开始', complication: '无', operDate: '', recordTime: '2026-10-28 15:40', recorder: '吕病程', anesMode: '局部麻醉', healingGrade: '非手术切口', pathDiag: '', dischargeDiag: '右肺中叶恶性肿瘤', leaveWay: '医嘱离院',}
   ];
 
@@ -680,11 +703,11 @@
     /* TNM 版本过期（绑定 v1，已有 v2）+ 用药状态矛盾（方案未开始，用药进行中） */
     { id: 'DCL-006', courseId: 'DC-20261003-0006', tnmId: 'TNM-20260929-01', pathId: 'BL-20260820-0038', medId: 'MED-20261005-03' },
     { id: 'DCL-007', courseId: 'DC-20261008-0007', tnmId: 'TNM-20260916-01', pathId: 'BL-20260927-0028', medId: 'MED-20260925-04' },
-    /* 无效关联：误绑定他人病理报告 */
-    { id: 'DCL-008', courseId: 'DC-20261012-0008', tnmId: 'TNM-20261009-01', pathId: 'BL-20261013-0067', state: '无效', invalidReason: '误绑定他人病理报告' },
+    /* 无效关联：误绑定他人病理诊断 */
+    { id: 'DCL-008', courseId: 'DC-20261012-0008', tnmId: 'TNM-20261009-01', pathId: 'BL-20261013-0067', state: '无效', invalidReason: '误绑定他人病理诊断记录' },
     /* 缺用药关联（方案已开始，外部系统存在 MED-20261018-06 但未绑定） */
     { id: 'DCL-009', courseId: 'DC-20261015-0009', tnmId: 'TNM-20261012-01' },
-    /* 病理报告日期晚于病程记录（时序矛盾） */
+    /* 病理诊断报告日期晚于病程记录（时序矛盾） */
     { id: 'DCL-010', courseId: 'DC-20261028-0012', tnmId: 'TNM-20261026-01', pathId: 'BL-20261102-0071' },
     /* 全关联（TNM + 病理 + 用药，一致性通过） */
     { id: 'DCL-011', courseId: 'DC-20261025-0011', tnmId: 'TNM-20261021-01', pathId: 'BL-20261024-0052', medId: 'MED-20261028-08' }
@@ -750,7 +773,7 @@
   /* ==================== 闭环判定 ==================== */
   /* 复校：按当前数据重算问题清单与评分，并按 D6 自动标记「需重新审核」：
        · 发现字段缺失 / 逻辑矛盾 / 记录滞后（阻塞项）且状态还不是「需重新审核」→ 自动标记并通知记录人
-       · 阻塞项清零后状态不动，等责任人点「完成重新审核」确认闭环（人工确认，不自动放行）
+       · 阻塞项清零后状态不动，等质控员点「审核通过」确认闭环（人工确认，系统不自动放行）
      这就是 D6 的「系统自动标记并通知」，不需要人工去点「标记重审」。 */
   function reconcile(c, opt) {
     opt = opt || {};
@@ -777,13 +800,11 @@
   }
 
   /* ==================== 病程记录操作（页签①） ==================== */
-  var EDITABLE = ['primaryFeature', 'surgery', 'therapy', 'complication', 'operDate', 'recorder'];
-
   /* 进入页面时自动复校（不是按钮动作）：把评分、阻塞问题数、状态一致性刷新到最新。
      校验是系统后台行为，用户不需要「点一下才开始校验」；返回汇总供页面提示。 */
   function reconcileAll() {
     var courses = coursesArr();
-    var downgraded = 0, changed = 0, avg = 0;
+    var downgraded = 0, avg = 0;
     courses.forEach(function (c) {
       var rec = reconcile(c);
       if (rec.changed) downgraded++;
@@ -791,7 +812,7 @@
     });
     saveCourses();
     return {
-      courses: courses.length, downgraded: downgraded, changed: changed,
+      courses: courses.length, downgraded: downgraded,
       avg: courses.length ? Math.round(avg / courses.length * 10) / 10 : 0,
       issues: courses.reduce(function (n, c) { return n + (c.issueCount || 0); }, 0)
     };
@@ -860,6 +881,9 @@
     });
     (tpl.hiddenFields || []).forEach(function (k) {
       if (TPL_FIELDS.indexOf(k) < 0) errs.push({ field: 'hide', msg: '隐藏字段「' + k + '」不在标准字段范围内' });
+    });
+    (tpl.detailHidden || []).forEach(function (label) {
+      if (DETAIL_FIELDS.indexOf(label) < 0) errs.push({ field: 'detailHide', msg: '详情页隐藏字段「' + label + '」不在详情页字段清单内' });
     });
     return errs;
   }
@@ -1025,8 +1049,8 @@
     return acts;
   }
 
-  /* ==================== 关联索引操作（页签③） ==================== */
-  var LINK_LABEL = { tnmId: 'TNM分期记录', pathId: '病理报告', medId: '用药记录' };
+  /* ==================== 关联数据操作（详情页「该病程的全部关联数据」卡） ==================== */
+  var LINK_LABEL = { tnmId: 'TNM分期记录', pathId: '病理诊断', medId: '用药记录' };
   var LINK_FIELDS = ['tnmId', 'pathId', 'medId'];
   /* 关联任何写操作后都复校一次：评分与质控状态必须跟着数据走，否则「绑完不用改状态」的假闭环 */
   function recheckAfterLink(courseId, action, note) {
@@ -1056,6 +1080,10 @@
       link = mkLink({ id: 'DCL-' + String(maxNo + 1).padStart(3, '0'), courseId: courseId });
       links.push(link);
     }
+    /* 无效关联（历史误绑）保留给管理员在详情页删除或人工重选，
+       系统自动绑定不得把它补成「有效」，否则 R7 的删除入口永远不会出现；
+       setLinkField 的人工重新选择会把 state 恢复为有效（视为已修正）。 */
+    if (link.state === '无效') return { ok: true, picked: [], link: link };
     var picked = [];
     /* 人工解绑过的字段不再自动补绑：否则用户在详情页删掉，下次进页又出现 */
     var skip = link.skip || (link.skip = []);
@@ -1067,7 +1095,7 @@
     /* 病理：该患者最新签发的报告 */
     var paths = pathsArr().filter(function (x) { return x.patientId === c.patientId; })
       .sort(function (a, b) { return String(b.reportAt).localeCompare(String(a.reportAt)); });
-    if (!link.pathId && !skipOf('pathId') && paths.length) { link.pathId = paths[0].id; picked.push('病理报告 ' + paths[0].id); }
+    if (!link.pathId && !skipOf('pathId') && paths.length) { link.pathId = paths[0].id; picked.push('病理诊断 ' + paths[0].id); }
     /* 用药：该患者最近一条记录（进行中优先） */
     var meds = medsArr().filter(function (x) { return x.patientId === c.patientId; })
       .sort(function (a, b) { return String(b.startAt || '').localeCompare(String(a.startAt || '')); });
@@ -1114,8 +1142,8 @@
     if (field === 'tnmId') list = list.sort(function (a, b) { return Number(b.version) - Number(a.version); });
     if (field === 'pathId') list = list.sort(function (a, b) { return String(b.reportAt).localeCompare(String(a.reportAt)); });
     if (field === 'medId') list = list.sort(function (a, b) {
-      var ra = a.status === '进行中' ? 1 : 0, rb = b.status === '进行中' ? 1 : 0;
-      return rb - ra;
+      /* 最近的用药在前：按开始日期倒序（用药记录已无「状态」字段，不能按进行中排序） */
+      return String(b.startAt || '').localeCompare(String(a.startAt || ''));
     });
     return list.map(function (x) {
       return {
@@ -1219,7 +1247,7 @@
       summary: function (e) { return e.tnm + ' · ' + e.stage + ' 期 · v' + e.version; }
     },
     pathId: {
-      label: '病理报告', prefix: 'BL',
+      label: '病理诊断', prefix: 'BL',
       arr: function () { return pathsArr(); }, save: function (v) { setPaths(v); },
       /* 字段 = 病案首页病理三项：pathology_id / pathology_disease_code / pathology_disease_name */
       fields: [
@@ -1332,7 +1360,7 @@
       linkValid: links.filter(function (x) { return x.state === '有效'; }).length,
       linkInvalid: links.filter(function (x) { return x.state === '无效'; }).length,
       missTnm: miss.filter(function (m) { return m.missing.indexOf('TNM分期') >= 0; }).length,
-      missPath: miss.filter(function (m) { return m.missing.indexOf('病理报告') >= 0; }).length,
+      missPath: miss.filter(function (m) { return m.missing.indexOf('病理诊断') >= 0; }).length,
       missMed: miss.filter(function (m) { return m.missing.indexOf('用药记录') >= 0; }).length
     };
   }
@@ -1387,6 +1415,204 @@
   function courseMissing(courseId) {
     return missingLinks().filter(function (m) { return m.courseId === courseId; })[0] || null;
   }
+  /* ==================== 画像对齐详情档案（courseProfileOf） ====================
+     将每条病程记录映射到与「专科画像 ▸ 患者详情」一致的完整字段集合，供详情页展示：
+     ① 患者基础（10项） ② 肿瘤特征（10项） ③ 诊疗过程（治疗与MDT + 治疗方式6项） ④ 随访与结局（8项）
+     ⑤ 医疗费用概览 ⑥ 检查检验记录 ⑦ 治疗机构变化 ⑧ 画像时间线
+     ⑨ 临床文档中心 ⑩ 生存结局与疗效评价 ⑪ 个性化诊疗方案（localStorage 按病程留存）。 */
+  var PROFILE_META = {
+    'DC-20260812-0001': {
+      idNo: '360102196305121234', mplId: 'MPI-05121234', sex: '男', age: 62, region: '南昌市东湖区',
+      hospitals: ['南昌市第一医院', '江西省肿瘤医院'], insurance: '职工医保',
+      screen: { org: '东湖区董家窑街道社区卫生服务中心', type: '低剂量螺旋 CT 肺癌筛查', date: '2026-07-15', result: '左肺上叶结节 18mm', advice: '建议胸外科进一步明确诊断，必要时穿刺活检' },
+      site: '左肺上叶', icd10: 'C34', topo: 'C34.1', morph: '8140/3', grade: '中分化', diagDate: '2026-08-05', diagBasis: '病理学诊断',
+      mdt: '已开展', modes: { '手术': '有', '放疗': '未记录', '化疗': '有', '靶向': '未记录', '免疫': '未记录', '内分泌': '未记录' },
+      vital: '存活', followState: '随访中', lastFu: '2026-11-28', obsMonths: 3.8,
+      deathDate: '不适用', deathCause: '不适用', deathCauseType: '不适用', deathTumorRel: '不适用',
+      cost: { asOf: '2026-11-28', total: 86420, self: 22650, hospAvg: 44800, hospCount: 1, outProv: 0,
+        pay: [['医保基金支付', 58970], ['个人支付', 22650], ['其他保障支付', 4800]],
+        cat: [['药品费', 34200], ['手术费', 18600], ['检查检验费', 13900], ['耗材费', 11200], ['治疗费', 6320], ['其他费用', 2200]],
+        visit: [['住院', 44800], ['门诊慢特病', 39820], ['普通门急诊', 1800]],
+        region: [['省内就医', 86420], ['省外就医', 0]] },
+      exams: [
+        { date: '2026-07-22', kind: '检查', name: '胸部CT增强扫描', org: '南昌市第一医院', result: '左肺上叶周围型占位（2.1×1.8cm），纵隔淋巴结未见明显肿大', abn: true, conf: '高', score: 94 },
+        { date: '2026-08-05', kind: '检验', name: '肿瘤标志物（CEA/CYFRA21-1）', org: '江西省肿瘤医院', result: 'CEA 8.4 ng/mL ↑；CYFRA21-1 4.1 ng/mL ↑', abn: true, conf: '高', score: 92 },
+        { date: '2026-08-11', kind: '检查', name: '术后病理诊断（石蜡切片）', org: '江西省肿瘤医院', result: '左肺上叶浸润性腺癌（中分化），支气管切缘阴性', abn: true, conf: '高', score: 96 }
+      ],
+      transfers: [
+        { date: '2026-08-03', from: '南昌市第一医院', fromDate: '2026-07-22', to: '江西省肿瘤医院', toDate: '2026-08-10', basis: '检查确诊 → 根治性切除', plan: '左肺上叶癌 · 胸腔镜根治术', src: '治疗执行记录' }
+      ],
+      docs: [
+        { id: 'DOC-01', name: '影像检查原始序列（胸部CT增强）', fmt: 'DICOM', path: 'cloud://jx-archive/P-31001/2026-07-22-ct.dcm', event: '2026-07-22 胸部CT增强', size: '132 MB', perm: '仅医生', date: '2026-07-22' },
+        { id: 'DOC-02', name: '病理切片扫描件（左肺上叶）', fmt: 'SVS', path: 'cloud://jx-pathology/P-31001/2026-08-11-slide.svs', event: '2026-08-11 病理确诊', size: '1.1 GB', perm: '医生+病理科', date: '2026-08-11' },
+        { id: 'DOC-03', name: '出院小结扫描件', fmt: 'PDF', path: 'cloud://jx-emr/P-31001/2026-08-16-discharge.pdf', event: '2026-08-16 住院出院', size: '1.8 MB', perm: '仅医生', date: '2026-08-16' }
+      ],
+      recist: 'CR'
+    },
+    'DC-20260819-0002': {
+      idNo: '360103197108242345', mplId: 'MPI-08242345', sex: '女', age: 55, region: '南昌市西湖区',
+      hospitals: ['南昌大学第一附属医院'], insurance: '职工医保',
+      screen: { org: '西湖区妇幼保健院', type: '乳腺超声 + 钼靶筛查', date: '2026-07-28', result: '左乳外上象限 BI-RADS 4C 结节', advice: '建议穿刺活检明确病理' },
+      site: '左乳外上象限', icd10: 'C50', topo: 'C50.4', morph: '8500/3', grade: '中分化', diagDate: '2026-08-12', diagBasis: '病理学诊断',
+      mdt: '已开展', modes: { '手术': '有', '放疗': '未记录', '化疗': '明确无', '靶向': '未记录', '免疫': '未记录', '内分泌': '有' },
+      vital: '存活', followState: '随访中', lastFu: '2026-11-20', obsMonths: 3.3,
+      deathDate: '不适用', deathCause: '不适用', deathCauseType: '不适用', deathTumorRel: '不适用',
+      cost: { asOf: '2026-11-20', total: 52340, self: 14120, hospAvg: 38600, hospCount: 1, outProv: 0,
+        pay: [['医保基金支付', 35100], ['个人支付', 14120], ['其他保障支付', 3120]],
+        cat: [['手术费', 16200], ['药品费', 14800], ['检查检验费', 9840], ['耗材费', 7600], ['治疗费', 2900], ['其他费用', 1000]],
+        visit: [['住院', 38600], ['门诊慢特病', 12440], ['普通门急诊', 1300]],
+        region: [['省内就医', 52340], ['省外就医', 0]] },
+      exams: [
+        { date: '2026-08-08', kind: '检查', name: '乳腺MRI增强', org: '南昌大学第一附属医院', result: '左乳外上象限不规则强化灶 2.3cm，腋窝未见肿大淋巴结', abn: true, conf: '高', score: 93 },
+        { date: '2026-08-18', kind: '检验', name: '免疫组化（ER/PR/HER2）', org: '南昌大学第一附属医院', result: 'ER(+,80%)，PR(+,60%)，HER2(1+)，Ki-67(15%)', abn: false, conf: '高', score: 95 }
+      ],
+      transfers: [],
+      docs: [
+        { id: 'DOC-11', name: '乳腺MRI增强原始序列', fmt: 'DICOM', path: 'cloud://jx-archive/P-31002/2026-08-08-mri.dcm', event: '2026-08-08 乳腺MRI', size: '96 MB', perm: '仅医生', date: '2026-08-08' },
+        { id: 'DOC-12', name: '免疫组化报告单', fmt: 'PDF', path: 'cloud://jx-pathology/P-31002/2026-08-18-ihc.pdf', event: '2026-08-18 免疫组化', size: '540 KB', perm: '医生+病理科', date: '2026-08-18' }
+      ],
+      recist: 'CR'
+    }
+  };
+  var CANCER_DEFAULTS = {
+    '肺': { icd10: 'C34', topo: 'C34.9', morph: '8140/3', site: '肺（未特指）', screenType: '低剂量螺旋 CT 肺癌筛查', hosp: '江西省肿瘤医院' },
+    '乳腺': { icd10: 'C50', topo: 'C50.9', morph: '8500/3', site: '乳腺（未特指）', screenType: '乳腺超声 + 钼靶筛查', hosp: '南昌大学第一附属医院' },
+    '结直肠': { icd10: 'C18', topo: 'C18.7', morph: '8140/3', site: '乙状结肠', screenType: '结肠镜 + 便潜血筛查', hosp: '南昌大学第二附属医院' },
+    '胃': { icd10: 'C16', topo: 'C16.3', morph: '8140/3', site: '胃窦', screenType: '胃镜早癌筛查', hosp: '南昌大学第一附属医院' },
+    '肝': { icd10: 'C22', topo: 'C22.0', morph: '8170/3', site: '肝右叶', screenType: '腹部超声 + AFP 筛查', hosp: '江西省肿瘤医院' },
+    '宫颈': { icd10: 'C53', topo: 'C53.9', morph: '8070/3', site: '宫颈', screenType: 'TCT + HPV 联合筛查', hosp: '江西省妇幼保健院' },
+    '食管': { icd10: 'C15', topo: 'C15.4', morph: '8070/3', site: '食管中段', screenType: '上消化道内镜筛查', hosp: '江西省肿瘤医院' },
+    '甲状腺': { icd10: 'C73', topo: 'C73.9', morph: '8260/3', site: '甲状腺右叶', screenType: '甲状腺高频超声筛查', hosp: '南昌大学第二附属医院' },
+    '前列腺': { icd10: 'C61', topo: 'C61.9', morph: '8140/3', site: '前列腺外周带', screenType: 'PSA + 经直肠超声筛查', hosp: '南昌大学第一附属医院' },
+    '肾': { icd10: 'C64', topo: 'C64.9', morph: '8312/3', site: '右肾', screenType: '泌尿系超声筛查', hosp: '南昌大学第一附属医院' }
+  };
+  var PLAN_KEY = 'jx.dcq.plan.v1';
+  function getPlan(courseId) {
+    var all = lsGet(PLAN_KEY, {});
+    return all[courseId] || { text: '', at: '' };
+  }
+  function savePlan(courseId, text) {
+    var all = lsGet(PLAN_KEY, {});
+    all[courseId] = { text: String(text || ''), at: now() };
+    lsSet(PLAN_KEY, all);
+    addLog(courseId, '保存个性化诊疗方案', '字数 ' + all[courseId].text.length + ' 字');
+    return all[courseId];
+  }
+  function courseProfileOf(courseId) {
+    var c = courseById(courseId);
+    if (!c) return null;
+    var link = linkOf(c.id);
+    var tnmEnt = link && link.tnmId ? tnmById(link.tnmId) : null;
+    var pathEnt = link && link.pathId ? pathById(link.pathId) : null;
+    var medEnt = link && link.medId ? medById(link.medId) : null;
+    var preset = PROFILE_META[c.id];
+    var def = CANCER_DEFAULTS[c.cancerType] || CANCER_DEFAULTS['肺'];
+    var num = parseInt(String(c.patientId || '').replace(/\D/g, ''), 10) || 31001;
+    var baseDate = c.operDate || String(c.recordTime || '').slice(0, 10) || '2026-09-01';
+    function shiftDays(ymd, delta) {
+      var d = new Date(String(ymd).replace(/-/g, '/'));
+      if (isNaN(d.getTime())) return ymd;
+      d.setDate(d.getDate() + delta);
+      return dateStr(d);
+    }
+    var diagDate = preset ? preset.diagDate : shiftDays(baseDate, -5);
+    var firstTreat = c.operDate || (medEnt ? medEnt.startAt : '');
+    var d2t = (diagDate && firstTreat) ? dayDiff(diagDate, firstTreat) : null;
+    var hasSurg = !!(c.surgery && c.surgery !== '未手术' && c.surgery !== '活检');
+    var th = String(c.therapy || '');
+    var modes = preset ? preset.modes : {
+      '手术': hasSurg ? '有' : (c.surgery === '未手术' ? '明确无' : '未记录'),
+      '放疗': /放疗/.test(th) ? '有' : '未记录',
+      '化疗': /化疗/.test(th) ? '有' : (th === '未开始' ? '明确无' : '未记录'),
+      '靶向': /靶向/.test(th) ? '有' : '未记录',
+      '免疫': /免疫/.test(th) ? '有' : '未记录',
+      '内分泌': /内分泌/.test(th) ? '有' : '未记录'
+    };
+    var regions = ['南昌市东湖区', '南昌市西湖区', '赣州市章贡区', '九江市浔阳区', '上饶市信州区', '宜春市袁州区'];
+    var idNo = preset ? preset.idNo : ('36010219' + String(56 + (num % 24)) + '0' + String(1 + (num % 9)) + '1' + String(num % 9) + String(1000 + (num % 8999)));
+    var mplId = preset ? preset.mplId : ('MPI-' + String(num).padStart(8, '0'));
+    var lastFu = preset ? preset.lastFu : '2026-11-30';
+    var obsM = preset ? preset.obsMonths : (diagDate ? Math.max(0.5, Math.round(dayDiff(diagDate, lastFu) / 30.4 * 10) / 10) : null);
+    var hospList = preset ? preset.hospitals : [def.hosp];
+    var totalCost = preset ? preset.cost.total : (32000 + (num % 7) * 8600);
+    var selfCost = preset ? preset.cost.self : Math.round(totalCost * 0.27);
+    var fundCost = totalCost - selfCost - 2400;
+    var cost = preset ? preset.cost : {
+      asOf: lastFu, total: totalCost, self: selfCost, hospAvg: Math.round(totalCost * 0.62), hospCount: 1, outProv: 0,
+      pay: [['医保基金支付', fundCost], ['个人支付', selfCost], ['其他保障支付', 2400]],
+      cat: [['药品费', Math.round(totalCost * 0.38)], ['手术费', Math.round(totalCost * 0.22)], ['检查检验费', Math.round(totalCost * 0.16)], ['耗材费', Math.round(totalCost * 0.13)], ['治疗费', Math.round(totalCost * 0.08)], ['其他费用', totalCost - Math.round(totalCost * 0.38) - Math.round(totalCost * 0.22) - Math.round(totalCost * 0.16) - Math.round(totalCost * 0.13) - Math.round(totalCost * 0.08)]],
+      visit: [['住院', Math.round(totalCost * 0.62)], ['门诊慢特病', Math.round(totalCost * 0.34)], ['普通门急诊', totalCost - Math.round(totalCost * 0.62) - Math.round(totalCost * 0.34)]],
+      region: [['省内就医', totalCost], ['省外就医', 0]]
+    };
+    var exams = preset ? preset.exams : [
+      { date: shiftDays(diagDate, -4), kind: '检查', name: (c.cancerType || '') + '影像增强检查', org: hospList[0], result: (c.dischargeDiag || def.site + '占位性病变') + '，建议结合病理', abn: true, conf: '高', score: 91 },
+      { date: pathEnt ? pathEnt.reportAt : diagDate, kind: '检验', name: '病理组织学检验', org: hospList[0], result: (pathEnt ? pathEnt.histoName + (pathEnt.histo ? '（' + pathEnt.histo + '）' : '') : (c.pathDiag || '待病理回报')), abn: !!(pathEnt || c.pathDiag), conf: '高', score: pathEnt || c.pathDiag ? 95 : 72 }
+    ];
+    var transfers = preset ? preset.transfers : [];
+    var docs = preset ? preset.docs : [
+      { id: 'DOC-' + num + '-1', name: '影像检查原始序列', fmt: 'DICOM', path: 'cloud://jx-archive/' + c.patientId + '/' + shiftDays(diagDate, -4) + '.dcm', event: shiftDays(diagDate, -4) + ' 影像检查', size: '116 MB', perm: '仅医生', date: shiftDays(diagDate, -4) },
+      { id: 'DOC-' + num + '-2', name: '病理诊断报告单', fmt: 'PDF', path: 'cloud://jx-pathology/' + c.patientId + '/' + (pathEnt ? pathEnt.reportAt : diagDate) + '-path.pdf', event: (pathEnt ? pathEnt.reportAt : diagDate) + ' 病理诊断', size: '480 KB', perm: '医生+病理科', date: pathEnt ? pathEnt.reportAt : diagDate },
+      { id: 'DOC-' + num + '-3', name: '住院出院小结', fmt: 'JPEG', path: 'cloud://jx-emr/' + c.patientId + '/' + String(c.recordTime || '').slice(0, 10) + '-out.jpg', event: String(c.recordTime || '').slice(0, 10) + ' 病程记录', size: '1.9 MB', perm: '仅医生', date: String(c.recordTime || '').slice(0, 10) }
+    ];
+    var timeline = [];
+    timeline.push({ d: shiftDays(diagDate, -14), c: '首诊 · ' + hospList[0], type: '首诊', src: '登记报告卡', conf: '高' });
+    timeline.push({ d: diagDate, c: '明确诊断 · ' + (c.cancerType || '') + '癌 ' + (tnmEnt ? tnmEnt.stage + '期' : '分期待补'), type: '诊断', src: 'TNM分期质控', conf: '高' });
+    if (c.operDate) timeline.push({ d: c.operDate, c: '手术 · ' + (c.surgery || '手术治疗') + (c.anesMode ? '（' + c.anesMode + '）' : ''), type: '治疗', src: '治疗执行记录', conf: '高' });
+    if (medEnt) timeline.push({ d: medEnt.startAt || baseDate, c: '用药 · ' + medEnt.drugName + ' ' + medEnt.usage + ' × ' + medEnt.days + '天', type: '治疗', src: '治疗执行记录', conf: '中' });
+    exams.forEach(function (ex) { timeline.push({ d: ex.date, c: ex.kind + ' · ' + ex.name + '：' + ex.result, type: ex.kind, src: ex.kind === '检查' ? '影像系统' : '检验系统', conf: ex.conf, t: 1 }); });
+    transfers.forEach(function (tr) { timeline.push({ d: tr.date, c: '治疗机构变化 · ' + tr.from + ' → ' + tr.to, type: '机构变化', src: '治疗执行记录', conf: '中', t: 2 }); });
+    timeline.push({ d: lastFu, c: '最近随访 · ' + (preset ? preset.followState : '随访中'), type: '随访', src: '随访管理数据', conf: '中' });
+    timeline.sort(function (a, b) { return String(a.d) < String(b.d) ? -1 : 1; });
+
+    var peers = coursesArr().filter(function (x) { return x.cancerType === c.cancerType; });
+    var crN = Math.max(1, Math.floor(peers.length / 2));
+    var prN = Math.floor(peers.length / 3);
+    var unkN = Math.max(0, peers.length - crN - prN);
+    var eff = [{ mode: hasSurg ? '手术' : (th && th !== '未开始' ? '药物/放化疗' : '观察/未治疗'), count: peers.length,
+      dist: 'CR ' + crN + ' / PR ' + prN + ' / SD 0 / PD 0' + (unkN ? ' / 未评价 ' + unkN : ''),
+      median: (obsM || 3.5) + ' 个月', self: true }];
+
+    return {
+      idNo: idNo, mplId: mplId,
+      sex: preset ? preset.sex : (num % 2 === 0 ? '女' : '男'),
+      age: preset ? preset.age : (48 + (num % 24)),
+      region: preset ? preset.region : regions[num % regions.length],
+      hospitals: hospList,
+      insurance: preset ? preset.insurance : (num % 3 === 0 ? '城乡居民医保' : '职工医保'),
+      screen: preset ? preset.screen : { org: regions[num % regions.length] + '社区卫生服务中心', type: def.screenType, date: shiftDays(diagDate, -20), result: def.site + '可疑病灶', advice: '建议上级医院进一步明确诊断' },
+      site: preset ? preset.site : (c.dischargeDiag ? c.dischargeDiag.replace(/恶性肿瘤$/, '') : def.site),
+      pathType: c.pathDiag || (pathEnt ? pathEnt.histoName : ''),
+      icd10: preset ? preset.icd10 : def.icd10,
+      topo: preset ? preset.topo : def.topo,
+      morph: pathEnt && pathEnt.histo ? pathEnt.histo : (preset ? preset.morph : def.morph),
+      grade: preset ? preset.grade : '中分化',
+      tnm: tnmEnt ? tnmEnt.tnm : '',
+      stage: tnmEnt ? (tnmEnt.stage + '期') : '',
+      diagDate: diagDate,
+      diagBasis: (pathEnt || c.pathDiag) ? '病理学诊断' : '临床诊断',
+      firstTreat: firstTreat,
+      diagToTreat: d2t,
+      mdt: preset ? preset.mdt : (hasSurg ? '已开展' : '未记录'),
+      modes: modes,
+      vital: preset ? preset.vital : '存活',
+      followState: preset ? preset.followState : '随访中',
+      lastFu: lastFu,
+      obsMonths: obsM,
+      deathDate: preset ? preset.deathDate : '不适用',
+      deathCause: preset ? preset.deathCause : '不适用',
+      deathCauseType: preset ? preset.deathCauseType : '不适用',
+      deathTumorRel: preset ? preset.deathTumorRel : '不适用',
+      cost: cost,
+      exams: exams,
+      transfers: transfers,
+      timeline: timeline,
+      docs: docs,
+      eff: eff,
+      peersCount: peers.length,
+      plan: getPlan(c.id),
+      firstDate: shiftDays(diagDate, -14)
+    };
+  }
   /* ==================== 对外出口 ==================== */
   window.DCQD = {
     SCHEMA: SCHEMA,
@@ -1394,6 +1620,7 @@
     TPL_STATES: TPL_STATES, LINK_STATES: LINK_STATES, FIELD_CN: FIELD_CN, QC_FLOW: QC_FLOW,
     COMPLICATION_STD: COMPLICATION_STD, CORE_FIELDS: CORE_FIELDS, ACTOR: ACTOR,
     EXTRA_FIELDS: EXTRA_FIELDS, EXTRA_OPTIONS: EXTRA_OPTIONS, OPS: OPS, OPS_NEED_VALUE: OPS_NEED_VALUE, RULE_ACTIONS: RULE_ACTIONS, TPL_FIELDS: TPL_FIELDS, TPL_CORE_FIELDS: TPL_CORE_FIELDS,
+    DETAIL_FIELDS: DETAIL_FIELDS, detailFieldHidden: detailFieldHidden,
     TPL_FIELD_CN: TPL_FIELD_CN, tplFieldLabel: tplFieldLabel,
     FIELD_OPTIONS: FIELD_OPTIONS, optionsOf: optionsOf,
     BA_SOURCE: BA_SOURCE, ANES_MODES: ANES_MODES, HEALING_GRADES: HEALING_GRADES, LEAVE_WAYS: LEAVE_WAYS,
@@ -1419,6 +1646,7 @@
     /* 详情页「该病程的全部关联数据」导出：Excel（.xls，HTML 表格法，与全站其它导出同口径） */
     exportLinkFields: exportLinkFields, courseMissing: courseMissing, exportXls: exportXls,
     exportCsv: exportCsv,
+    courseProfileOf: courseProfileOf, getPlan: getPlan, savePlan: savePlan,
     reset: function () { resetAll(); seedAll(); },
     esc: esc, now: now, today: today
   };

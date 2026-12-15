@@ -1107,7 +1107,7 @@ test('MDT工作台并入「MDT指标统计」单一入口，旧 id 重定向且�
   const menu = vm.runInNewContext(menuBlock[0] + '\nmenuData');
   const group = menu.find(item => item.id === 'quality-control');
   assert.ok(group);
-  for (const [id, label] of [['tq-workbench', 'TNM分期质控'], ['qc-mdt', 'MDT指标统计']]) {
+  for (const [id, label] of [['qc-mdt', 'MDT指标统计']]) {
     const item = group.children.find(row => row.id === id);
     assert.ok(item, id + ' 必须是质控管理的直接入口');
     assert.equal(item.label, label);

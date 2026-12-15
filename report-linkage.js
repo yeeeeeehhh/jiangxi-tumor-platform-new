@@ -1,5 +1,5 @@
 /* 报告卡录入/编辑页「关联报告」侧拉抽屉：
-   把当前病案的病理 / 检验 / 影像报告编号绑到一张卡上，形成多源数据关联索引，
+   把当前病案的病理 / 检验 / 影像 / 检查报告编号绑到一张卡上，形成多源数据关联索引，
    并提供格式校验、缺失预警、按住院号查询、与 LIS/PACS 一致性核对、清除误绑。
    数据只在前端演示态（window.RLX_LINKS），不落库、不改报告卡本体字段。 */
 (function () {
@@ -8,11 +8,14 @@
   var RULES = {
     病理: { prefix: 'BL', label: '病理报告', desc: 'BL + 8 位日期 + 4 位流水，共 14 位' },
     检验: { prefix: 'JY', label: '检验报告', desc: 'JY + 8 位日期 + 4 位流水，共 14 位' },
-    影像: { prefix: 'YX', label: '影像报告', desc: 'YX + 8 位日期 + 4 位流水，共 14 位' }
+    影像: { prefix: 'YX', label: '影像报告', desc: 'YX + 8 位日期 + 4 位流水，共 14 位' },
+    检查: { prefix: 'JC', label: '检查报告', desc: 'JC + 8 位日期 + 4 位流水，共 14 位' }
   };
-  var TYPES = ['病理', '检验', '影像'];
-  var REQUIRED = ['病理', '检验'];   /* 影像缺失只提示补录，不拦截提交 */
-  var SOURCES = ['HIS', 'LIS', 'PACS', '手工补录'];
+  var TYPES = ['病理', '检验', '影像', '检查'];
+  var REQUIRED = ['病理', '检验'];   /* 影像 / 检查缺失只提示补录，不拦截提交 */
+  var OPTIONAL_MISS = ['影像', '检查'];
+  /* 来源系统下拉已按需求移除；补录时按报告类型给默认系统 */
+  var DEFAULT_SOURCE = { 病理: 'HIS', 检验: 'LIS', 影像: 'PACS', 检查: 'RIS' };
 
   var state = {
     open: false,
@@ -75,7 +78,7 @@
       boundAt: '2024-' + mon + '-' + day + ' 10:' + pad(20 + serial, 2),
       operator: '当前用户'
     });
-    /* 奇数卡故意没有影像报告，用来演示缺失预警；偶数卡有一条误绑记录 */
+    /* 奇数卡故意没有影像 / 检查报告，用来演示缺失预警；偶数卡有一条误绑记录 */
     if (idx % 2 === 0) {
       list.push({
         id: 'RL-' + pad(serial, 3) + '-YX',
@@ -84,6 +87,15 @@
         source: 'PACS',
         sysNo: 'YX' + date + pad(serial, 4),
         boundAt: '2024-' + mon + '-' + day + ' 11:' + pad(5 + serial, 2),
+        operator: '当前用户'
+      });
+      list.push({
+        id: 'RL-' + pad(serial, 3) + '-JC',
+        type: '检查',
+        no: 'JC' + date + pad(serial, 4),
+        source: 'RIS',
+        sysNo: 'JC' + date + pad(serial, 4),
+        boundAt: '2024-' + mon + '-' + day + ' 11:' + pad(15 + serial, 2),
         operator: '当前用户'
       });
       list.push({
@@ -149,13 +161,13 @@
 
   function checkConsistency(link) {
     if (!link.sysNo) return { tone: 'unknown', text: '无系统记录可比对' };
-    if (link.sysNo === link.no) return { tone: 'ok', text: '与 ' + (link.type === '影像' ? 'PACS' : 'LIS') + ' 一致' };
+    if (link.sysNo === link.no) return { tone: 'ok', text: '与 ' + (link.type === '影像' ? 'PACS' : link.type === '检查' ? 'RIS' : 'LIS') + ' 一致' };
     return { tone: 'bad', text: '系统记录 ' + link.sysNo };
   }
 
   function missingOf(key) {
     var list = linksOf(key).filter(function (l) { return !l.voided; });
-    return REQUIRED.concat(['影像']).filter(function (type) {
+    return REQUIRED.concat(OPTIONAL_MISS).filter(function (type) {
       return !list.some(function (l) { return l.type === type; });
     });
   }
@@ -200,7 +212,7 @@
     '.rlx-tag.warn{background:#fef3c7;color:#b45309}',
     '.rlx-tag.mute{background:#f1f5f9;color:#94a3b8}',
     '.rlx-tag.info{background:#e0f2fe;color:#075985}',
-    '.rlx-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:end;margin-bottom:14px}',
+    '.rlx-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) minmax(0,.8fr);gap:10px;align-items:end;margin-bottom:14px}',
     '.rlx-form label{display:block;font-size:12px;color:#667085;margin-bottom:4px}',
     '.rlx-form input,.rlx-form select{width:100%;height:32px;border:1px solid #d1d8e0;border-radius:4px;padding:0 9px;font-size:13px;box-sizing:border-box}',
     '.rlx-hint{font-size:12px;color:#94a3b8;margin-top:-6px;margin-bottom:12px;line-height:1.6}',
@@ -264,22 +276,12 @@
         '</div>' +
       '</div>' +
       '<button type="button" class="rlx-close" onclick="rlxClose()" aria-label="关闭">×</button></div>' +
-      toolsHtml() +
       '<div class="rlx-body">' + noticeHtml() + bodyHtml() + '</div>' +
       '<div class="rlx-foot">' +
         '<button type="button" class="btn btn-ghost btn-sm" onclick="rlxClose()">关闭</button>' +
         '<button type="button" class="btn btn-primary btn-sm" onclick="rlxConfirm()">完成关联</button>' +
       '</div>' +
     '</aside>';
-  }
-
-  function toolsHtml() {
-    return '<div class="rlx-tools">' +
-      '<button type="button" class="btn btn-primary btn-sm" onclick="rlxSetView(\'list\')">已关联报告</button>' +
-      '<button type="button" class="btn btn-outline btn-sm" onclick="rlxCheckMissing()">缺失预警</button>' +
-      '<input class="rlx-search" id="rlxInpatient" placeholder="按住院号查询该病案" value="' + esc(state.inpatient) + '" onkeydown="if(event.key===\'Enter\')rlxQueryByInpatient()">' +
-      '<button type="button" class="btn btn-ghost btn-sm" onclick="rlxQueryByInpatient()">查询</button>' +
-    '</div>';
   }
 
   function noticeHtml() {
@@ -292,10 +294,12 @@
     return listHtml();
   }
 
-  /* 本卡报告缺失预警条：只针对当前这张报告卡，缺什么写什么 */
+  /* 本卡报告缺失预警条：始终显示，只针对当前这张报告卡，缺什么写什么 */
   function missingBannerHtml(cs) {
     var miss = missingOf(cs.key);
-    if (!miss.length) return '';
+    if (!miss.length) {
+      return '<div class="rlx-notice ok">本卡（' + esc(cs.id) + '）病理 / 检验 / 影像 / 检查报告均已关联，无缺失。</div>';
+    }
     var parts = miss.map(function (t) {
       var key = REQUIRED.indexOf(t) > -1;
       return '<b>' + esc(t) + '报告</b>' + (key ? '（关键，缺失将拦截提交）' : '（一般提示，不拦截提交）');
@@ -314,20 +318,18 @@
       return '<tr>' +
         '<td class="rlx-nowrap"><span class="rlx-tag info">' + esc(l.type) + '</span></td>' +
         '<td class="rlx-code">' + esc(l.no) + '</td>' +
-        '<td class="rlx-nowrap">' + esc(l.source) + '</td>' +
         '<td class="rlx-nowrap"><span class="rlx-tag ' + (fmt.ok ? 'ok' : 'bad') + '">' + (fmt.ok ? '格式合规' : '格式异常') + '</span>' +
           (fmt.ok ? '' : '<div class="rlx-sub-note" style="color:#b42318">' + esc(fmt.msg) + '</div>') + '</td>' +
         '<td class="rlx-nowrap"><span class="rlx-tag ' + (con.tone === 'ok' ? 'ok' : con.tone === 'bad' ? 'bad' : 'mute') + '">' +
           (con.tone === 'ok' ? '一致' : con.tone === 'bad' ? '不一致' : '无记录') + '</span>' +
           '<div class="rlx-sub-note rlx-code">' + esc(con.text) + '</div></td>' +
         '<td class="rlx-code rlx-nowrap" style="color:#667085">' + esc(l.boundAt) + '</td>' +
-        '<td class="rlx-nowrap">' + esc(l.operator) + '</td>' +
         '<td class="rlx-nowrap"><button type="button" class="btn btn-danger btn-xs" onclick="rlxRemove(\'' + esc(l.id) + '\')">清除</button></td>' +
       '</tr>';
     }).join('');
 
     var table = list.length
-      ? '<table class="rlx-tbl"><thead><tr><th>类型</th><th>报告编号</th><th>来源系统</th><th>格式校验</th><th>系统一致性</th><th>关联时间</th><th>操作人</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      ? '<table class="rlx-tbl"><thead><tr><th>类型</th><th>报告编号</th><th>格式校验</th><th>系统一致性</th><th>关联时间</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table>'
       : '<div class="rlx-empty">该病案尚未关联任何报告编号</div>';
 
     return missingBannerHtml(cs) +
@@ -341,12 +343,9 @@
               return '<option value="' + t + '"' + (state.type === t ? ' selected' : '') + '>' + t + '报告</option>';
             }).join('') + '</select></div>' +
             '<div><label>报告编号</label><input id="rlxNo" placeholder="' + esc(RULES[state.type].prefix) + '202406120001" value="' + esc(state.no) + '"></div>' +
-            '<div><label>来源系统</label><select id="rlxSource">' + SOURCES.map(function (s) {
-              return '<option value="' + s + '"' + (state.source === s ? ' selected' : '') + '>' + s + '</option>';
-            }).join('') + '</select></div>' +
             '<div><button type="button" class="btn btn-primary btn-sm" style="width:100%" onclick="rlxAdd()">关联</button></div>' +
           '</div>' +
-          '<div class="rlx-hint">命名规范：病理 ' + RULES.病理.desc + '；检验 ' + RULES.检验.desc + '；影像 ' + RULES.影像.desc + '。</div>'
+          '<div class="rlx-hint">命名规范：病理 ' + RULES.病理.desc + '；检验 ' + RULES.检验.desc + '；影像 ' + RULES.影像.desc + '；检查 ' + RULES.检查.desc + '。</div>'
         : '') +
       '<div class="rlx-tbl-wrap">' + table + '</div>';
   }
@@ -378,16 +377,16 @@
     rlxRender();
   };
 
-  /* 关联一条报告编号。可显式传参（脚本调用 / 自动化测试），不传则读表单。 */
+  /* 关联一条报告编号。可显式传参（脚本调用 / 自动化测试），不传则读表单。
+     来源系统下拉已按需求移除，未显式指定时按报告类型取默认系统。 */
   window.rlxAdd = function (argType, argNo, argSource) {
     var typeEl = document.getElementById('rlxType');
     var noEl = document.getElementById('rlxNo');
-    var srcEl = document.getElementById('rlxSource');
     /* select 读不到值时退回上一次选择，避免类型为空导致后续取值报错 */
     var type = argType && RULES[argType] ? argType
       : (typeEl && TYPES.indexOf(typeEl.value) > -1 ? typeEl.value : state.type);
     var no = argNo != null ? String(argNo).trim() : (noEl ? String(noEl.value || '').trim() : '');
-    var source = argSource || (srcEl && SOURCES.indexOf(srcEl.value) > -1 ? srcEl.value : state.source);
+    var source = argSource || DEFAULT_SOURCE[type] || state.source;
     state.type = type; state.no = no; state.source = source;
 
     if (!no) { state.notice = { tone: 'error', text: '请填写报告编号后再关联' }; state.view = 'list'; rlxRender(); return; }
@@ -480,7 +479,7 @@
     var miss = missingOf(cs.key);
     state.notice = miss.length
       ? { tone: 'warn', text: '本卡（' + cs.id + '）存在报告缺失：' + miss.join('、') + '；请补充佐证材料后再提交上报' }
-      : { tone: 'ok', text: '本卡（' + cs.id + '）的病理 / 检验 / 影像报告均已关联' };
+      : { tone: 'ok', text: '本卡（' + cs.id + '）的病理 / 检验 / 影像 / 检查报告均已关联' };
     state.view = 'list';
     rlxRender();
   };
@@ -494,9 +493,11 @@
     if (state.formOpen && noEl && noEl.focus) { try { noEl.focus(); } catch (e) {} }
   };
 
-  window.rlxQueryByInpatient = function () {
+  /* 按住院号查询：工具栏入口已移除，函数保留供脚本/后续入口调用 */
+  window.rlxQueryByInpatient = function (argKeyword) {
     var input = document.getElementById('rlxInpatient');
-    var keyword = input ? String(input.value || '').trim() : '';
+    var keyword = argKeyword != null ? String(argKeyword).trim()
+      : (input ? String(input.value || '').trim() : '');
     state.inpatient = keyword;
     if (!keyword) { state.notice = { tone: 'error', text: '请输入住院号后再查询' }; state.view = 'list'; rlxRender(); return; }
     var cards = caseList();
@@ -547,7 +548,7 @@
 
   /* 抽屉按钮：编辑态与新建态都显示；编辑态下 OCR 悬浮按钮占了右上，这里错开位置 */
   window.rlxButtonHtml = function (isEdit) {
-    return '<button type="button" class="btn btn-outline rlx-open-btn' + (isEdit ? '' : ' is-top') + '" onclick="rlxOpen(\'list\')" title="关联病理 / 检验 / 影像报告编号">' +
+    return '<button type="button" class="btn btn-outline rlx-open-btn' + (isEdit ? '' : ' is-top') + '" onclick="rlxOpen(\'list\')" title="关联病理 / 检验 / 影像 / 检查报告编号">' +
       '<span class="rlx-open-icon" aria-hidden="true">🔗</span><span class="rlx-open-label">关联报告</span></button>';
   };
 })();

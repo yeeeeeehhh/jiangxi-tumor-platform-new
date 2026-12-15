@@ -487,21 +487,6 @@
   }
 
   /* ==================== 批量质控 ==================== */
-  function runEnrollChecks() {
-    var stat = { total: enrolls.length, serious: 0, warn: 0, pass: 0, late: 0, byCode: {} };
-    enrolls.forEach(function (e) {
-      var r = enrollIssues(e);
-      e.issues = r.issues;
-      var s = r.issues.filter(function (x) { return x.level === SER; }).length;
-      if (s) stat.serious++; else stat.pass++;
-      if (r.issues.some(function (x) { return x.level === WARN; })) stat.warn++;
-      if (!r.time.ok && r.time.hours > TIMELINESS_HOURS) stat.late++;
-      r.issues.forEach(function (x) { stat.byCode[x.code] = (stat.byCode[x.code] || 0) + 1; });
-    });
-    saveEnrolls();
-    return stat;
-  }
-
   function runArchiveChecks() {
     var stat = { total: archives.length, pass: 0, low: 0, stale: 0, drift: 0, avgScore: 0, byCode: {} }, sum = 0;
     archives.forEach(function (a) {
@@ -595,23 +580,6 @@
     return { ok: true, msg: '已标记需整改并指派 ' + e.owner + '（限期 ' + e.dueDate + '）', rec: e };
   }
 
-  /* 自动标记需整改：依据严重缺陷或纳管超时 */
-  function autoRectify() {
-    var n = 0, list = [];
-    enrolls.forEach(function (e) {
-      var bad = (e.issues || []).some(function (x) { return x.level === SER; });
-      if (bad && !e.owner) {
-        e.state = '需整改'; e.owner = pick(ACTORS, seedOf(e.id)); e.dueDate = addDays(today(), 7);
-        e.logs = e.logs || [];
-        e.logs.unshift({ at: now(), actor: '质控机器人', action: '自动标记需整改', note: '缺陷：' + e.issues.filter(function (x) { return x.level === SER; }).map(function (x) { return x.code; }).join('、') });
-        n++; list.push(e);
-      }
-    });
-    if (n) saveEnrolls();
-    return { count: n, list: list };
-  }
-
-  /* 标记低质量档案 + 通知科室 */
   function markLowQuality(id, o) {
     var a = findArchive(id); if (!a) return { ok: false, msg: '档案不存在' };
     o = o || {};
@@ -623,23 +591,6 @@
     saveArchives();
     return { ok: true, msg: '已标记低质量并通知 ' + a.notifyDept, rec: a };
   }
-  function autoMarkLowQuality() {
-    var n = 0, list = [];
-    archives.forEach(function (a) {
-      var r = checkArchive(a);
-      a.issues = r.issues; a.completeness = r.score;
-      if (r.low && a.state !== '低质量') {
-        a.state = '低质量'; a.notifyDept = a.notifyDept || pick(DEPTS, seedOf(a.id)); a.notifiedAt = now();
-        a.logs = a.logs || [];
-        a.logs.unshift({ at: now(), actor: '质控机器人', action: '标记低质量档案并通知 ' + a.notifyDept, note: '完整性 ' + r.score + ' 分' });
-        n++; list.push(a);
-      }
-    });
-    if (n) saveArchives();
-    return { count: n, list: list };
-  }
-
-  /* 标记高风险分组 + 触发紧急审查 */
   function markHighRisk(id, o) {
     var g = findGroup(id); if (!g) return { ok: false, msg: '分组不存在' };
     o = o || {};
@@ -651,23 +602,6 @@
     saveGroups();
     return { ok: true, msg: '已标记高风险，紧急审查流程已触发', rec: g };
   }
-  function autoMarkHighRisk() {
-    var n = 0, list = [];
-    groups.forEach(function (g) {
-      var r = checkGroup(g), a = memberAudit(g);
-      g.issues = r.issues; g.accuracy = a.accuracy;
-      var bad = !r.ok || a.accuracy < 80;
-      if (bad && g.state !== '高风险') {
-        g.state = '高风险'; g.reviewAt = now(); g.reviewNote = '自动触发：' + (r.ok ? '成员准确率 ' + a.accuracy + '%' : '分组逻辑存在严重缺陷');
-        g.logs = g.logs || [];
-        g.logs.unshift({ at: now(), actor: '质控机器人', action: '标记高风险并触发紧急审查', note: g.reviewNote });
-        n++; list.push(g);
-      }
-    });
-    if (n) saveGroups();
-    return { count: n, list: list };
-  }
-
   /* 按条件重算分组成员（分组页的「加载/同步分组记录」）：补漏纳入、移除误纳入 */
   function syncGroupMembers(id) {
     var g = findGroup(id); if (!g) return { ok: false, msg: '分组不存在' };
@@ -680,6 +614,248 @@
     g.logs.unshift({ at: now(), actor: '系统', action: '按条件同步成员', note: '同步前 ' + before + ' 人，同步后 ' + hit.length + ' 人' });
     saveGroups();
     return { ok: true, msg: '成员已按条件同步：' + hit.length + ' 人（原 ' + before + ' 人）', rec: g };
+  }
+
+  /* ==========================================================================
+   * 任务闭环：患者链条 / 断链定位 / 待办队列
+   * 目的：让 24 个功能点落在「一个患者的 纳管→建档→分组→干预」这条链上。
+   * 全部判定复用上文既有规则（checkBasis / checkTimeliness / checkArchive /
+   * checkGroup / memberAudit / groupConflicts），不新增业务口径。
+   * ======================================================================== */
+  var FLOW_STAGES = ['纳管', '建档', '分组', '干预'];
+  var STAGE_KEY = { '纳管': 'enroll', '建档': 'archive', '分组': 'group', '干预': 'intervene' };
+
+  function enrollsOf(pid) { return enrolls.filter(function (e) { return e.patientId === pid; }); }
+  function archiveOf(pid) { for (var i = 0; i < archives.length; i++) if (archives[i].patientId === pid) return archives[i]; return null; }
+  function groupsOf(pid) { return groups.filter(function (g) { return (g.members || []).indexOf(pid) >= 0; }); }
+
+  /* 链条卡点：返回第一个未闭环的环节。上游未闭环时下游结论不采信，这是状态流转规则 */
+  function chainStage(c) {
+    var e = c.enroll, a = c.archive, gs = c.groups || [];
+    if (!e) return { stage: '纳管', state: '未纳管', done: false, hint: '该患者未进入高危人群纳管，建档与分组均无来源依据' };
+    if (e.state !== '已通过') {
+      return {
+        stage: '纳管', state: e.state, done: false, ref: e.id,
+        hint: e.state === '需整改' ? '纳管整改未闭环，建档与分组结论不可采信' : '纳管待质控确认，通过后才进入建档'
+      };
+    }
+    if (!a) return { stage: '建档', state: '未建档', done: false, hint: '纳管已通过但未建档，干预策略缺少数据依据' };
+    if (a.state !== '已通过') {
+      return {
+        stage: '建档', state: a.state, done: false, ref: a.id,
+        hint: a.state === '低质量' ? '档案低质量，分组规则所用字段不可采信' : '档案待质控确认，通过后才进入分组'
+      };
+    }
+    if (!gs.length) return { stage: '分组', state: '未纳组', done: false, hint: '纳管与档案均已通过，但未进入任何分组，干预无法触达' };
+    var bad = gs.filter(function (g) { return g.state !== '已通过'; });
+    if (bad.length) {
+      return {
+        stage: '分组', state: bad[0].state, done: false, ref: bad[0].id,
+        hint: bad[0].state === '高风险' ? '所在分组被标记高风险，成员归属待重算后该患者才能受干预' : '分组待质控确认'
+      };
+    }
+    var gap = gs.filter(function (g) { return !g.followupPlanId || !g.strategy; });
+    if (gap.length) return { stage: '干预', state: '策略未落地', done: false, ref: gap[0].id, hint: '分组已通过，但随访计划或干预策略未挂载，干预无法执行' };
+    return { stage: '完成', state: '闭环完成', done: true, ref: gs[0].id, hint: '纳管、档案、分组、干预四环节均已通过' };
+  }
+
+  function chainOf(pid) {
+    var c = {
+      patientId: pid, patient: patientOf(pid),
+      enroll: enrollsOf(pid)[0] || null, archive: archiveOf(pid), groups: groupsOf(pid)
+    };
+    c.node = chainStage(c);
+    return c;
+  }
+  function chainList() { return patients.map(function (p) { return chainOf(p.id); }); }
+
+  /* 待办队列：把三环节的未闭环事项聚合成「一个对象 + 一件事 + 一个下一步」 */
+  var PRI_ORDER = { blocker: 0, high: 1, normal: 2 };
+  function pendingList() {
+    var out = [];
+    function push(o) { o.priority = o.priority || 'normal'; out.push(o); }
+
+    /* ① 纳管环节 */
+    enrolls.forEach(function (e) {
+      if (e.state === '已通过') return;
+      var p = patientOf(e.patientId) || {};
+      var ser = (e.issues || []).filter(function (x) { return x.level === SER; });
+      var codes = ser.map(function (x) { return x.code; });
+      var over = e.dueDate ? dayDiff(e.dueDate, today()) : null;
+      if (e.state === '需整改' && over != null && over > 0) {
+        push({
+          patientId: e.patientId, name: p.name, stage: '纳管', priority: 'blocker', code: '整改超期',
+          title: '纳管整改超期 ' + over + ' 天（责任人 ' + (e.owner || '未指派') + '）',
+          impact: '纳管未闭环 → 建档结论不可采信 → 下游全部阻断',
+          target: { kind: 'enroll', id: e.id }, auto: null
+        });
+      } else if (e.state === '需整改') {
+        push({
+          patientId: e.patientId, name: p.name, stage: '纳管', priority: 'normal', code: '整改中',
+          title: '纳管需整改，限期 ' + (e.dueDate || '未设'),
+          impact: '整改完成后需重新质控才能推进建档',
+          target: { kind: 'enroll', id: e.id }, auto: null
+        });
+      } else if (ser.length) {
+        push({
+          patientId: e.patientId, name: p.name, stage: '纳管', priority: 'blocker', code: codes.join('、'),
+          title: '纳管存在严重缺陷：' + codes.join('、'),
+          impact: '未处置前该患者不能进入建档环节',
+          target: { kind: 'enroll', id: e.id }, auto: { kind: 'enroll', id: e.id }
+        });
+      } else {
+        push({
+          patientId: e.patientId, name: p.name, stage: '纳管', priority: 'high', code: '待质控确认',
+          title: '纳管待质控确认（依据 ' + (e.basis || '未填') + '）',
+          impact: '确认通过后进入建档环节',
+          target: { kind: 'enroll', id: e.id }, auto: null
+        });
+      }
+    });
+
+    /* ② 建档环节：上游已闭环却无档案 = 断链，优先级最高 */
+    enrolls.forEach(function (e) {
+      if (e.state !== '已通过' || archiveOf(e.patientId)) return;
+      var p = patientOf(e.patientId) || {};
+      push({
+        patientId: e.patientId, name: p.name, stage: '建档', priority: 'blocker', code: '应建档未建档',
+        title: '纳管已通过但未建档',
+        impact: '分组规则读取档案字段，缺档案则该患者无法进入分组',
+        target: { kind: 'enroll', id: e.id }, auto: null
+      });
+    });
+    archives.forEach(function (a) {
+      var p = patientOf(a.patientId) || {};
+      var es = enrollsOf(a.patientId);
+      if (!es.length) {
+        push({
+          patientId: a.patientId, name: p.name, stage: '建档', priority: 'high', code: '无纳管来源',
+          title: '存在健康档案但无对应纳管记录',
+          impact: '建档缺少纳管依据，分组时该患者的纳入合法性无法追溯',
+          target: { kind: 'archive', id: a.id }, auto: null
+        });
+        return;
+      }
+      if (es[0].state !== '已通过') return; /* 上游未闭环，本环节结论暂缓，由纳管待办承接 */
+      var r = checkArchive(a);
+      if (a.state === '已通过') {
+        if (r.days != null && r.days > ARCHIVE_STALE_DAYS) {
+          push({
+            patientId: a.patientId, name: p.name, stage: '建档', priority: 'normal', code: '更新滞后',
+            title: '档案已 ' + r.days + ' 天未更新',
+            impact: '随访与干预依据过期，分组条件可能已不成立',
+            target: { kind: 'archive', id: a.id }, auto: null
+          });
+        }
+        return;
+      }
+      if (a.state === '低质量') {
+        push({
+          patientId: a.patientId, name: p.name, stage: '建档', priority: 'blocker', code: '低质量档案',
+          title: '档案低质量（完整性 ' + (a.completeness || 0) + ' 分）',
+          impact: '分组字段不可采信，该患者的分组结论需重算',
+          target: { kind: 'archive', id: a.id }, auto: { kind: 'archive', id: a.id }
+        });
+      } else {
+        push({
+          patientId: a.patientId, name: p.name, stage: '建档', priority: 'high', code: '待质控确认',
+          title: '档案待质控确认（完整性 ' + (a.completeness || 0) + ' 分）',
+          impact: '确认通过后进入分组环节',
+          target: { kind: 'archive', id: a.id }, auto: null
+        });
+      }
+    });
+
+    /* ③ 分组环节 */
+    groups.forEach(function (g) {
+      var au = memberAudit(g);
+      if (g.state === '高风险') {
+        push({
+          patientId: '', name: g.name, stage: '分组', priority: 'blocker', code: '高风险分组', scope: 'group',
+          title: '分组「' + g.name + '」被标记高风险',
+          impact: '该组 ' + au.members + ' 名成员的干预策略暂停执行',
+          target: { kind: 'group', id: g.id }, auto: null
+        });
+      } else if (g.state === '待质控') {
+        push({
+          patientId: '', name: g.name, stage: '分组', priority: 'high', code: '待质控确认', scope: 'group',
+          title: '分组「' + g.name + '」待质控确认',
+          impact: '确认通过后该组成员才能生成干预任务',
+          target: { kind: 'group', id: g.id }, auto: null
+        });
+      }
+      if (au.wrong.length || au.missing.length) {
+        push({
+          patientId: '', name: g.name, stage: '分组', priority: 'high', code: '成员归属偏差', scope: 'group',
+          title: '分组「' + g.name + '」误纳入 ' + au.wrong.length + ' 人 / 漏纳入 ' + au.missing.length + ' 人',
+          impact: '随访与干预对象错配，准确率 ' + au.accuracy + '%',
+          target: { kind: 'group', id: g.id }, auto: null
+        });
+      }
+    });
+    groupConflicts().forEach(function (x) {
+      var p = patientOf(x.patientId) || {};
+      push({
+        patientId: x.patientId, name: p.name, stage: '分组', priority: 'blocker', code: x.type,
+        title: '患者同时落在「' + x.a.name + '」与「' + x.b.name + '」',
+        impact: '互斥分组的干预策略冲突，需确定唯一归属',
+        target: { kind: 'group', id: x.a.id }, auto: null
+      });
+    });
+
+    /* ④ 干预环节：分组已通过但策略未落地 */
+    groups.forEach(function (g) {
+      if (g.state !== '已通过') return;
+      if (g.followupPlanId && g.strategy) return;
+      push({
+        patientId: '', name: g.name, stage: '干预', priority: 'high', code: '策略未落地', scope: 'group',
+        title: '「' + g.name + '」随访计划' + (g.followupPlanId ? '已挂' : '未挂') + ' / 干预策略' + (g.strategy ? '已填' : '未填'),
+        impact: '分组结论已通过但干预无法执行，闭环断在最后一环',
+        target: { kind: 'group', id: g.id }, auto: null
+      });
+    });
+
+    var stageIdx = {}; FLOW_STAGES.forEach(function (s, i) { stageIdx[s] = i; });
+    out.forEach(function (o) { o.stageIdx = stageIdx[o.stage] == null ? 9 : stageIdx[o.stage]; });
+    out.sort(function (a, b) {
+      return (PRI_ORDER[a.priority] - PRI_ORDER[b.priority]) || (a.stageIdx - b.stageIdx) ||
+        String(a.patientId || a.name).localeCompare(String(b.patientId || b.name));
+    });
+    return out;
+  }
+
+  /* 环节漏斗：每个环节的对象数 / 已通过 / 待处置 / 缺陷，以及卡在该环节的患者数 */
+  function flowStats() {
+    var f = {
+      enroll: { total: 0, pass: 0, wait: 0, bad: 0 },
+      archive: { total: 0, pass: 0, wait: 0, bad: 0 },
+      group: { total: 0, pass: 0, wait: 0, bad: 0 },
+      intervene: { total: 0, ready: 0, gap: 0 },
+      break: { enroll: 0, archive: 0, group: 0, intervene: 0 },
+      closed: 0, patients: patients.length
+    };
+    enrolls.forEach(function (e) {
+      f.enroll.total++;
+      if (e.state === '已通过') f.enroll.pass++; else if (e.state === '需整改') f.enroll.bad++; else f.enroll.wait++;
+    });
+    archives.forEach(function (a) {
+      f.archive.total++;
+      if (a.state === '已通过') f.archive.pass++; else if (a.state === '低质量') f.archive.bad++; else f.archive.wait++;
+    });
+    groups.forEach(function (g) {
+      f.group.total++;
+      if (g.state === '已通过') {
+        f.group.pass++; f.intervene.total++;
+        if (g.followupPlanId && g.strategy) f.intervene.ready++; else f.intervene.gap++;
+      } else if (g.state === '高风险') f.group.bad++;
+      else f.group.wait++;
+    });
+    patients.forEach(function (p) {
+      var n = chainOf(p.id).node;
+      if (n.stage === '完成') f.closed++; else f.break[STAGE_KEY[n.stage]]++;
+    });
+    f.pending = pendingList().length;
+    return f;
   }
 
   /* ==================== 统计与导出 ==================== */
@@ -887,13 +1063,16 @@
     checkBasis: checkBasis, checkTimeliness: checkTimeliness,
     checkArchive: checkArchive, checkGroup: checkGroup, evalRules: evalRules,
     memberAudit: memberAudit, groupConflicts: groupConflicts, strategyFit: strategyFit,
-    runEnrollChecks: runEnrollChecks, runArchiveChecks: runArchiveChecks, runGroupChecks: runGroupChecks,
+    runArchiveChecks: runArchiveChecks, runGroupChecks: runGroupChecks,
     /* 动作 */
-    reloadEnrolls: reloadEnrolls, submitOpinion: submitOpinion, markRectify: markRectify, autoRectify: autoRectify,
-    markLowQuality: markLowQuality, autoMarkLowQuality: autoMarkLowQuality,
-    markHighRisk: markHighRisk, autoMarkHighRisk: autoMarkHighRisk, syncGroupMembers: syncGroupMembers,
+    reloadEnrolls: reloadEnrolls, submitOpinion: submitOpinion, markRectify: markRectify,
+    markLowQuality: markLowQuality,
+    markHighRisk: markHighRisk, syncGroupMembers: syncGroupMembers,
     /* 预警清单 */
     lateList: lateList, staleArchiveList: staleArchiveList,
+    /* 任务闭环：患者链条 / 环节漏斗 / 待办队列 */
+    chainOf: chainOf, chainList: chainList, pendingList: pendingList, flowStats: flowStats,
+    enrollsOf: enrollsOf, archiveOf: archiveOf,
     /* 统计与导出 */
     syncInfo: syncInfo,
     stats: stats, enrollStats: enrollStats, archiveStats: archiveStats, groupStats: groupStats,

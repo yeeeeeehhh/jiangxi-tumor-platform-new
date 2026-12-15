@@ -143,11 +143,10 @@ ok(wvStart >= 0 && wvBlock.indexOf("id:'ca-workbench',label:'专科能力评估�
 ok(wvBlock.indexOf("id:'wv2-model',label:'模型智能预警'") >= 0, '并行写入的 wv2-model 块完整保留（未整段替换）');
 const dataTagPos = html.indexOf('<script src="capability-warning-data.js'),
       uiTagPos = html.indexOf('<script src="capability-warning.js'),
-      /* 注释里也出现过该串（4619 才是真标签），必须取最后一个 */
-      tnmPos = html.lastIndexOf('<script src="tnm-qc.js'),
+      monitorPos = html.lastIndexOf('<script src="qc-monitor.js'),
       bodyEnd = html.lastIndexOf('</body>'); /* 注释里也出现过 </body>，取真正闭合标签 */
-ok(dataTagPos > tnmPos && uiTagPos > dataTagPos && uiTagPos < bodyEnd,
-  '两行 script 位于 tnm-qc.js 之后、</body> 之前，且数据层先于 UI 层');
+ok(dataTagPos > monitorPos && uiTagPos > dataTagPos && uiTagPos < bodyEnd,
+  '两行 script 位于 qc-monitor.js 之后、</body> 之前，且数据层先于 UI 层');
 
 /* ══ 4. 构造 5 个视图，枚举 25 个功能点动作（数据层 API + UI 动作双证）══ */
 D._reset();

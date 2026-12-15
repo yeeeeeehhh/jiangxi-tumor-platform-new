@@ -70,7 +70,6 @@
     return XR.page({
       id: 'xc-archive',
       title: '居民筛查档案',
-      sub: '以 MPI_ID 为主键串起登记 → 评估 → 检查 → 审核 → 转诊 → 闭环的完整轨迹；只读查看，是统计图表的统一下钻终点。',
       step: 'xc-archive',
       body: body
     });

@@ -5,9 +5,8 @@
  *   P16 回溯验证报告页（qcc-retro）
  *       选时间范围 + 适用规则 → QCC.runRetro 重跑 → 命中总数 / 字段分布条形图 /
  *       偏差明细（可展开看事件摘要与时间线）/ 反馈至规则库 / 导出 PDF·Excel。
- *   P17 质控规则配置后台（qcc-rules）
- *       规则列表、编辑弹窗（表达式代码框 + 插入字段 + 适用场景 + 模板 + 生效日期）、
- *       版本历史弹窗（时间线 + 行级 diff 高亮）、启用 / 停用。
+ *   P17 规则优化建议列表（qcc-rules）
+ *       记录人工建议、来源报告 / 事件与真实事中核验规则编号；提供回到原规则库的入口。
  *   P18 量化分析对比页（qcc-compare|<规则ID>）
  *       同一时间窗口内，按两个规则版本做确定性回放推导，并排柱状图对比
  *       错误率 / 完整率，底部「形成优化策略」沉淀进知识库（P07）。
@@ -15,8 +14,8 @@
  * 业务口径：
  *   · 规则版本一律只增不覆盖（QCC.saveRule 已保证），页面只读 versions 数组；
  *   · 回溯命中的「字段」取壳里的 QCC.RETRO_FIELD，与事件详情里的字段名一致；
- *   · 反馈至规则库不改规则数据，只把「哪条报告 / 哪个事件 / 哪个字段」带到 P17，
- *     由质控员自己判断要不要改表达式——原型不做自动改写。
+ *   · 回溯建议只关联事件中的 VR-* 事中规则编号、数据来源、报告与字段；建议单独留存在本地，
+ *     由人工返回画像配置中的原规则库处理，不复制、覆盖或自动改写正式规则。
  *
  * 原型降级（无后端 / 无图表库 / 无 PDF 引擎）：
  *   · 图表全部用原生 SVG 手绘；
@@ -24,7 +23,7 @@
  *   · P18 没有真实回放引擎，指标按「规则表达式宽严 + 版本指纹」确定性推导，
  *     不用随机数，相同选择每次刷新结果一致，页面上明确标注推导口径。
  *
- * 不侵入宿主：不改 app.html / qc-center-shell.js 及其它 qc-center-*.js。
+ * 不改 QCC 共享壳及其它 qc-center 模块；app.html 仅将入口显示名改为「规则优化建议」。
  * ========================================================================== */
 (function () {
   'use strict';
@@ -71,8 +70,11 @@
   };
 
   /* P16 页面状态 */
-  var LS_FB = 'jx.qcc.retro.feedback.v1';   /* 反馈至规则库的预填信息（localStorage，便于刷新重放） */
+  var LS_SUGGESTIONS = 'jx.qcc.retro.rule-suggestions.v1';   /* 回溯反哺建议，与正式事中规则库分开保存 */
+  var suggestionDraft = null;
+  var suggestionModal = null;
   var RETRO = { from: '', to: '', scope: [] };
+  var RETRO_PRESET_APPLIED = '';             /* P18 重跑报告带回的条件只应用一次 */
   var CUR_REPORT = '';                      /* 当前展示的报告 id（空 = 空态） */
   var REPORT_STALE = false;                 /* 范围变化后旧报告不得继续交付 */
   var RULE_F = {};                          /* P17 规则 / 模板查询 */
@@ -143,12 +145,16 @@
     }).join('') + '</div>';
   }
 
-  function detailRow(h, report) {
+  function detailRow(h, report, feedbackSeen) {
     var key = h.eventId + '|' + h.ruleId;
     var open = !!EXPANDED[key];
+    var sourceEvent = QCC.findEvent(h.eventId);
+    var hasVerifyRule = !!(sourceEvent && /^VR-/.test(String(sourceEvent.ruleCode || '')));
+    var showFeedback = hasVerifyRule && !feedbackSeen[h.eventId];
+    if (hasVerifyRule) feedbackSeen[h.eventId] = 1;
     var main = '<tr>' +
-      '<td>' + E(h.ruleName) + '</td>' +
-      '<td><span class="qcc-tag">' + E(h.field || '—') + '</span></td>' +
+      '<td>' + E(hasVerifyRule ? (sourceEvent.ruleName || sourceEvent.summary || h.ruleName) : h.ruleName) + '</td>' +
+      '<td><span class="qcc-tag">' + E(hasVerifyRule ? (sourceEvent.portraitFieldLabel || sourceEvent.portraitField || h.field || '—') : (h.field || '—')) + '</span></td>' +
       '<td><span class="qcc-op-link qcc-mono" data-qcc="qcrGoEvent" data-arg="' + E(h.eventId) + '">' +
         E(h.eventId) + '</span></td>' +
       '<td>' + E(h.patient || '—') + '</td>' +
@@ -159,8 +165,8 @@
       '<td class="qcr-row-ops qcc-nowrap">' +
         '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrExpand" data-arg="' + E(key) + '">' +
           (open ? '收起' : '展开') + '</button> ' +
-        '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrFeedback" data-arg="' +
-          E(h.ruleId + '|' + h.eventId + '|' + (h.field || '')) + '">反馈至规则库</button>' +
+        (showFeedback ? '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrFeedback" data-arg="' +
+          E(h.eventId) + '">登记优化建议</button>' : '') +
       '</td></tr>';
 
     if (!open) return main;
@@ -212,24 +218,20 @@
         '<div class="qcc-kpi-sub">生成人：' + E(report.by || '—') + '</div></div>';
 
     var table;
+    var feedbackSeen = {};
     if (!report.hits.length) {
       table = QCC.empty('该区间内没有规则命中，可放宽时间范围或调整规则范围后重试');
     } else {
       table = '<div class="table-wrap"><table class="data-table qcr-detail-table" style="min-width:1180px">' +
         '<thead><tr><th>规则名称</th><th>字段</th><th>事件编号</th><th>患者</th><th>科室</th>' +
         '<th>严重程度</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>' +
-        report.hits.map(function (h) { return detailRow(h, report); }).join('') +
+        report.hits.map(function (h) { return detailRow(h, report, feedbackSeen); }).join('') +
         '</tbody></table></div>';
     }
 
-    var governance = QCC.panel('数据治理优化链',
-      '<div class="qcc-kpis">' +
-        '<div class="qcc-kpi"><div class="qcc-kpi-label">历史命中</div><div class="qcc-kpi-value">' + report.total + '</div></div>' +
-        '<div class="qcc-kpi"><div class="qcc-kpi-label">潜在偏差</div><div class="qcc-kpi-value">' + QCC.retroFieldDist(report).length + '</div></div>' +
-        '<div class="qcc-kpi"><div class="qcc-kpi-label">规则版本</div><div class="qcc-kpi-value">' + (report.ruleIds || []).length + '</div></div>' +
-        '<div class="qcc-kpi"><div class="qcc-kpi-label">推导口径</div><div class="qcc-kpi-value" style="font-size:15px">样例回放 · 口径待确认</div></div>' +
-      '</div>' +
-      '<div class="qcc-hint">偏差 / 建议由当前样例信号推导；反馈至规则库后形成新版本，再由量化对比复核成效。</div>');
+    var governance = QCC.panel('规则优化流程',
+      '<div class="qcc-hint"><b>反馈偏差</b>（规则、事件、字段） → <b>调整规则</b>（表达式、场景、模板） → ' +
+        '<b>保存新版本</b> → <b>重跑回溯</b>并对比效果。反馈说明会写入版本历史，规则不会自动改写。</div>');
 
     return '<div class="qcc-kpis">' + kpis + '</div>' +
       governance +
@@ -251,8 +253,17 @@
     /* 终末任务页带入的回溯范围；返回时回到来源页，不要求用户重录 */
     var flowPreset = null;
     try { flowPreset = JSON.parse(QCC.store.get('jx.qcc.retro.preset.v1') || 'null'); } catch (e) {}
-    if (flowPreset && flowPreset.from && !RETRO.from) RETRO.from = flowPreset.from;
-    if (flowPreset && flowPreset.to && !RETRO.to) RETRO.to = flowPreset.to;
+    if (flowPreset && flowPreset.presetId && flowPreset.presetId !== RETRO_PRESET_APPLIED) {
+      if (flowPreset.from) RETRO.from = flowPreset.from;
+      if (flowPreset.to) RETRO.to = flowPreset.to;
+      if (flowPreset.ruleId) {
+        RETRO.scope = QCC.db.rules.filter(function (r) { return r.id === flowPreset.ruleId; }).map(ruleLabel);
+      }
+      RETRO_PRESET_APPLIED = flowPreset.presetId;
+    } else {
+      if (flowPreset && flowPreset.from && !RETRO.from) RETRO.from = flowPreset.from;
+      if (flowPreset && flowPreset.to && !RETRO.to) RETRO.to = flowPreset.to;
+    }
     if (!RETRO.from) { RETRO.from = daysAgo(29); RETRO.to = QCC.today(); }
     /* 首次进入时沿用最近一次报告；没有报告则给空态，不自动生成假数据 */
     if (!CUR_REPORT && QCC.db.reports.length) CUR_REPORT = QCC.db.reports[0].id;
@@ -285,10 +296,7 @@
     return QCC.page({
       id: 'qcc-retro',
       title: '回溯验证报告',
-      sub: '对历史样例数据按当前规则范围生成报告；偏差与建议由已有质控信号推导，不作为 AI 生成或真实规则引擎结果。',
-      actions: (flowPreset && flowPreset.returnPage
-          ? '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrBackFlow">返回终末质控</button>' : '') +
-        (report
+      actions: (report
           ? '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrExport"' + (REPORT_STALE ? ' disabled' : '') + '>导出报告</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrGoArchive"' + (REPORT_STALE ? ' disabled' : '') + '>归档交付</button>'
           : ''),
@@ -298,53 +306,40 @@
 
   /* ---------------- P17：规则配置后台 ---------------- */
 
-  function latestReportFor(ruleId) {
-    /* 报告按生成顺序 unshift，最新的在前 */
-    for (var i = 0; i < QCC.db.reports.length; i++) {
-      var rep = QCC.db.reports[i];
-      if ((rep.ruleIds || []).indexOf(ruleId) >= 0) return rep;
-    }
-    return null;
-  }
+  /* 修正记录按事件字段归入规则，供修正日志的规则关联复用。 */
+  var AI_FIELD_RULE = [
+    { rid: 'RULE-01', keys: ['首次治疗日期', '首次治疗'] },
+    { rid: 'RULE-02', keys: ['死亡日期'] },
+    { rid: 'RULE-03', keys: ['生存状态'] },
+    { rid: 'RULE-04', keys: ['远处转移', '分期'] },
+    { rid: 'RULE-05', keys: ['病理分级', '病理类型'] },
+    { rid: 'RULE-06', keys: ['ICD-10', 'ICD-O-3', '形态码', '编码'] },
+    { rid: 'RULE-07', keys: ['末次随访日期', '末次随访'] },
+    { rid: 'RULE-08', keys: ['随访状态'] }
+  ];
 
-  /* 改进建议：命中字段 + 预置文案库。命中字段优先取该规则最近一份报告里
-     属于本规则的命中（不是整份报告的分布，避免多规则报告串字段）。 */
-  function adviceFor(ruleId) {
-    var rep = latestReportFor(ruleId);
-    var field = '', hitCount = 0, reportId = '';
-    if (rep) {
-      var mine = (rep.hits || []).filter(function (h) { return h.ruleId === ruleId; });
-      if (mine.length) {
-        var map = {};
-        mine.forEach(function (h) { map[h.field] = (map[h.field] || 0) + 1; });
-        Object.keys(map).sort(function (a, b) { return map[b] - map[a]; }).forEach(function (f) {
-          if (!field) field = f;
-        });
-        hitCount = mine.length;
-        reportId = rep.id;
+  function aiText(v) { return String(v == null ? '' : v); }
+
+  /* 一条修正记录归到哪条规则：先看事件画像字段，再退到修正原因文本 */
+  QCC.aiRuleOfCorrection = function (corr) {
+    if (!corr) return '';
+    var ev = QCC.findEvent(corr.eventId) || {};
+    var fields = [aiText(ev.portraitField), aiText(ev.portraitFieldLabel)];
+    var i, j, r;
+    for (i = 0; i < fields.length; i++) {
+      if (!fields[i]) continue;
+      for (j = 0; j < AI_FIELD_RULE.length; j++) {
+        r = AI_FIELD_RULE[j];
+        for (var k = 0; k < r.keys.length; k++) if (fields[i].indexOf(r.keys[k]) >= 0) return r.rid;
       }
     }
-    if (!field) field = QCC.RETRO_FIELD[ruleId] || '';
-    return {
-      field: field,
-      hitCount: hitCount,
-      reportId: reportId,
-      text: FIELD_ADVICE[field] || FIELD_ADVICE.__default
-    };
-  }
-
-  function adviceCard(ruleId) {
-    var a = adviceFor(ruleId);
-    return '<aside class="qcr-advice">' +
-      '<div class="qcr-advice-title">改进建议</div>' +
-      '<div class="qcr-advice-row"><span class="qcc-muted">命中 Top 字段</span><b>' + E(a.field || '—') + '</b></div>' +
-      '<div class="qcr-advice-row"><span class="qcc-muted">回溯命中</span><b>' +
-        (a.hitCount ? a.hitCount + ' 条' : '暂无') + '</b></div>' +
-      (a.reportId ? '<div class="qcr-advice-row"><span class="qcc-muted">来源报告</span><b class="qcc-mono">' + E(a.reportId) + '</b></div>' : '') +
-      '<div class="qcr-advice-text">' + E(a.text) + '</div>' +
-      '<div class="qcr-advice-foot">建议由「命中字段 + 预置文案库」匹配得出，未使用 AI 自动生成。</div>' +
-      '</aside>';
-  }
+    var hay = [aiText(ev.summary), aiText(corr.reason), aiText(corr.before), aiText(corr.after)].join(' ');
+    for (j = 0; j < AI_FIELD_RULE.length; j++) {
+      r = AI_FIELD_RULE[j];
+      for (var m = 0; m < r.keys.length; m++) if (hay.indexOf(r.keys[m]) >= 0) return r.rid;
+    }
+    return '';
+  };
 
   var ruleModal = null;
 
@@ -358,8 +353,8 @@
     var noteVal = '';
     if (feedback) {
       noteVal = '回溯反馈：报告 ' + (feedback.reportId || '—') +
-        ' · 事件 ' + (feedback.eventId || '—') +
-        ' · 字段「' + (feedback.field || '—') + '」命中偏差';
+        '；事件 ' + (feedback.eventId || '—') +
+        '；字段「' + (feedback.field || '—') + '」命中偏差。请核对后填写本次调整原因。';
     }
 
     var fieldBtns = FIELD_TOKENS.map(function (f) {
@@ -402,10 +397,7 @@
         }) +
       '</div>';
 
-    var body = '<div class="qcr-edit-cols">' +
-      '<div class="qcr-edit-main">' + form + '</div>' +
-      adviceCard(rule ? rule.id : '') +
-      '</div>';
+    var body = form;
 
     ruleModal = QCC.modal({
       title: isNew ? '新增质控规则' : ('编辑规则 · ' + rule.name + (cur ? '（当前 v' + cur.no + '）' : '')),
@@ -466,76 +458,81 @@
     ], { actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrRuleFilterReset">重置</button>' });
   }
 
-  function renderRules() {
-    /* 反馈预设只消费一次：渲染时读出并立刻删除，避免重渲染后反复弹窗 */
-    var feedback = null;
-    var raw = QCC.store.get(LS_FB);
-    if (raw) {
-      QCC.store.del(LS_FB);
-      try { feedback = JSON.parse(raw); } catch (e) { feedback = null; }
-    }
+  function suggestionList() {
+    try {
+      var rows = JSON.parse(QCC.store.get(LS_SUGGESTIONS) || '[]');
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) { return []; }
+  }
 
-    var kw = String(RULE_F.name || '').toLowerCase();
-    var sceneKw = String(RULE_F.scene || '').toLowerCase();
-    var tplKw = String(RULE_F.tpl || '').toLowerCase();
-    var enabledKw = String(RULE_F.enabled || '');
-    var rules = QCC.db.rules.filter(function (r) {
-      var cur = QCC.ruleCurrent(r);
-      var text = [r.name, r.id, cur ? 'v' + cur.no : ''].join(' ').toLowerCase();
-      if (kw && text.indexOf(kw) < 0) return false;
-      if (sceneKw && !(r.scenes || []).some(function (x) { return String(x).toLowerCase().indexOf(sceneKw) >= 0; })) return false;
-      if (tplKw && String(r.tpl || '').toLowerCase().indexOf(tplKw) < 0) return false;
-      if (enabledKw && ((enabledKw === '启用') !== (r.enabled !== false))) return false;
-      return true;
+  function showSuggestion(id) {
+    var item = suggestionList().filter(function (x) { return x.id === id; })[0];
+    if (!item) { QCC.toast('优化建议不存在或已清理', 'error'); return; }
+    QCC.modal({
+      title: '优化建议 · ' + item.ruleCode,
+      wide: true,
+      body: '<div class="qcr-suggestion-detail">' +
+        '<p><b>事中核验规则：</b>' + E(item.ruleName || item.ruleCode) + '（' + E(item.ruleCode) + '）</p>' +
+        '<p><b>来源：</b>报告 ' + E(item.reportId || '—') + '（' + E(item.reportFrom || '—') + ' 至 ' + E(item.reportTo || '—') + '） · 事件 ' + E(item.eventId || '—') +
+          ' · ' + E(item.field || '—') + '</p>' +
+        '<p><b>数据来源：</b>' + E(item.eventSource || '—') +
+          (item.recordId ? ' · 记录 ' + E(item.recordId) : '') + '</p>' +
+        '<p><b>命中依据：</b>' + E(item.evidence || '—') + '</p>' +
+        '<p><b>人工建议：</b><span class="qcr-suggestion-text">' + E(item.proposal || '—') + '</span></p>' +
+        '<p class="qcc-muted">登记于 ' + E(item.createdAt || '—') + '</p>' +
+        '</div>',
+      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>关闭</button>' +
+        '<button type="button" class="btn btn-primary" data-qcc="qcrOpenVerifyRules">查看事中核验规则库</button>'
     });
+  }
 
-    var rows = rules.map(function (r) {
-      var cur = QCC.ruleCurrent(r);
-      var sceneHtml = (r.scenes && r.scenes.length)
-        ? r.scenes.map(function (s) { return '<span class="qcc-tag">' + E(s) + '</span>'; }).join('')
-        : '<span class="qcc-muted">不限</span>';
+  function renderRules() {
+    var suggestions = suggestionList();
+    var rows = suggestions.map(function (item) {
       return '<tr>' +
-        '<td><b>' + E(r.name) + '</b><div class="qcc-muted qcc-mono qcr-rule-id">' + E(r.id) + '</div></td>' +
-        '<td>' + sceneHtml + '</td>' +
-        '<td class="qcc-mono">v' + (cur ? cur.no : 0) + '</td>' +
-        '<td class="qcc-mono">' + E(r.effectiveAt || '—') + '</td>' +
-        '<td>' + E(r.lastModifiedBy || '—') + '</td>' +
-        '<td>' + (r.enabled === false
-          ? QCC.badge('停用', 'badge-muted')
-          : QCC.badge('启用', 'badge-success')) + '</td>' +
-        '<td class="qcc-nowrap">' +
-          '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrEdit" data-arg="' + E(r.id) + '">编辑</button> ' +
-          '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrHistory" data-arg="' + E(r.id) + '">查看版本历史</button> ' +
-          '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrToggle" data-arg="' + E(r.id) + '">' +
-            (r.enabled === false ? '启用' : '停用') + '</button> ' +
-          '<button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrCompare" data-arg="' + E(r.id) + '">查看优化效果</button>' +
-        '</td></tr>';
+        '<td><b>' + E(item.ruleName || item.ruleCode) + '</b><div class="qcc-muted qcc-mono">' + E(item.ruleCode) + '</div></td>' +
+        '<td>报告 ' + E(item.reportId || '—') + '<div class="qcc-muted qcc-mono">事件 ' + E(item.eventId || '—') + '</div></td>' +
+        '<td>' + E(item.field || '—') + '</td>' +
+        '<td class="qcr-suggestion-text">' + E(item.proposal || '—') + '</td>' +
+        '<td class="qcc-nowrap">' + E(item.createdAt || '—') + '</td>' +
+        '<td><button type="button" class="btn btn-ghost btn-xs" data-qcc="qcrSuggestionView" data-arg="' + E(item.id) + '">查看</button></td>' +
+      '</tr>';
     }).join('');
-
-    var body = ruleFilters() + QCC.panel('质控规则（' + rules.length + ' 条）',
-      '<div class="table-wrap"><table class="data-table qcr-rule-table" style="min-width:1120px">' +
-        '<thead><tr><th>规则名称</th><th>适用场景</th><th>版本号</th><th>生效日期</th>' +
-        '<th>最后修改人</th><th>状态</th><th>操作</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
-      '<span class="qcc-muted qcr-panel-note">保存后版本号自动 +1，历史版本保留</span>');
-
-    /* 导航完成后再开弹窗：本函数返回的是 HTML 字符串，此时 DOM 尚未替换 */
-    if (feedback) {
-      var fbRule = QCC.findRule(feedback.ruleId);
-      if (fbRule) {
-        setTimeout(function () { openRuleForm(fbRule.id, feedback); }, 50);
-      } else {
-        QCC.toast('反馈关联的规则不存在（可能已被移除）', 'error');
-      }
-    }
-
+    if (!rows) rows = '<tr><td colspan="6"><div class="qcc-empty">暂无优化建议。请从回溯报告的事中核验规则命中记录登记。</div></td></tr>';
+    var body = QCC.panel('建议记录（' + suggestions.length + ' 条）',
+      '<div class="table-wrap"><table class="data-table qcr-suggestion-table" style="min-width:900px">' +
+        '<thead><tr><th>事中核验规则</th><th>来源报告 / 事件</th><th>字段</th><th>人工建议</th><th>登记时间</th><th>详情</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
+      '<span class="qcc-muted qcr-panel-note">建议单独留痕；此处不会修改事中核验规则</span>');
     return QCC.page({
-      id: 'qcc-rules',
-      title: '质控规则配置',
-      sub: '维护质控规则表达式与关联模板；表达式仅用于配置展示与版本对比，原型不真实解析执行。每次保存生成新版本，历史版本保留。',
-      actions: '<button type="button" class="btn btn-primary btn-sm" data-qcc="qcrNew">新增规则</button>',
+      id: 'qcc-rules', title: '规则优化建议',
+      sub: '根据回溯命中登记线索；确认后由授权人员回到画像配置中的原规则库维护。',
+      actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrOpenRetro">查看回溯报告</button> ' +
+        '<button type="button" class="btn btn-primary btn-sm" data-qcc="qcrOpenVerifyRules">查看事中核验规则库</button>',
       body: body
     });
   }
+
+  function openSuggestionForm(item) {
+    suggestionDraft = item;
+    suggestionModal = QCC.modal({
+      title: '登记规则优化建议',
+      wide: true,
+      body: '<div class="qcr-suggestion-detail">' +
+        '<p><b>事中核验规则：</b>' + E(item.ruleName) + '（' + E(item.ruleCode) + '）</p>' +
+        '<p><b>来源：</b>报告 ' + E(item.reportId || '—') + '（' + E(item.reportFrom || '—') + ' 至 ' + E(item.reportTo || '—') + '） · 事件 ' + E(item.eventId) + ' · ' + E(item.field || '—') + '</p>' +
+        '<p><b>数据来源：</b>' + E(item.eventSource || '—') +
+          (item.recordId ? ' · 记录 ' + E(item.recordId) : '') + '</p>' +
+        '<p><b>命中依据：</b>' + E(item.evidence || '—') + '</p>' +
+        '<label class="qcr-suggestion-label" for="qcrSuggestionText">人工建议</label>' +
+        '<textarea id="qcrSuggestionText" class="qcr-suggestion-input" placeholder="填写建议调整的规则条件或适用范围"></textarea>' +
+        '<div class="qcc-muted">建议只保存在回溯记录中，保存后可返回原事中核验规则库处理。</div>' +
+        '</div>',
+      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>取消</button>' +
+        '<button type="button" class="btn btn-primary" data-qcc="qcrSuggestionSave">保存建议</button>',
+      onClose: function () { suggestionDraft = null; suggestionModal = null; }
+    });
+  }
+
 
   /* ---------------- 极简 diff ----------------
      词级 LCS（标识符 / 数字 / 标点 / 空白各算一个 token）：
@@ -819,7 +816,6 @@
           '；对比区间 ' + E(st.from) + ' ~ ' + E(st.to) + '。' +
           '已有回溯记录 · 样例推导 · 口径待确认' +
           (noChange ? '；当前所选两版表达式一致，未做差值推导。' : '') + '</div>' +
-        '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrNextRound">下一轮</button>' +
         '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrRerunReport">重跑报告</button>' +
         (noChange
           ? '<button type="button" class="btn btn-primary btn-sm" disabled title="表达式相同，没有可沉淀的优化结论">形成优化策略</button>'
@@ -829,7 +825,6 @@
     return QCC.page({
       id: pageId,
       title: '量化分析对比 · ' + rule.name,
-      sub: '选择同一规则的两个版本与对比窗口，查看错误率、完整率的变化；结论可沉淀为知识库条目，供其他科室复制。',
       actions: '<button type="button" class="btn btn-ghost btn-sm" data-qcc="qcrBackRules">返回规则配置</button>',
       body: body
     });
@@ -855,14 +850,6 @@
     QCC.multiSync('rrScenes');
   };
 
-  QCC.actions.qcrBackFlow = function () {
-    var target = 'qcc-rounds';
-    try {
-      var preset = JSON.parse(QCC.store.get('jx.qcc.retro.preset.v1') || 'null');
-      if (preset && preset.returnPage) target = preset.returnPage;
-    } catch (e) {}
-    go(target);
-  };
   QCC.actions.qcrGoArchive = function () {
     QCC.store.set('jx.qcc.archive.preset.v1', JSON.stringify({
       sourcePage: 'qcc-retro', returnPage: 'qcc-retro', reportId: CUR_REPORT
@@ -900,21 +887,52 @@
     if (id) go('qcc-event|' + id);
   };
 
-  QCC.actions.qcrFeedback = function (arg) {
+  QCC.actions.qcrFeedback = function (eventId) {
     if (REPORT_STALE) { QCC.toast('范围已变化，请重新生成报告', 'error'); return; }
-    var parts = String(arg || '').split('|');
-    var preset = {
-      ruleId: parts[0] || '',
-      eventId: parts[1] || '',
-      field: parts[2] || '',
-      hitId: parts[1] + '|' + parts[0], problem: parts[2] || '', evidence: parts[3] || '',
-      templateId: (QCC.findRule(parts[0]) || {}).tpl || '',
-      from: RETRO.from, to: RETRO.to, ruleIds: RETRO.scope || [],
-      reportId: CUR_REPORT || '',
-      at: QCC.nowStr()
-    };
-    QCC.store.set(LS_FB, JSON.stringify(preset));
-    go('qcc-rules');
+    var ev = QCC.findEvent(String(eventId || ''));
+    if (!ev || !/^VR-/.test(String(ev.ruleCode || ''))) {
+      QCC.toast('该偏差事件没有关联事中核验规则，无法登记反哺建议', 'error'); return;
+    }
+    var report = CUR_REPORT ? QCC.findReport(CUR_REPORT) : null;
+    var hit = report && (report.hits || []).filter(function (x) { return x.eventId === ev.id; })[0];
+    var ref = ev.recordRef || {};
+    openSuggestionForm({
+      ruleCode: ev.ruleCode,
+      ruleName: ev.ruleName || ev.summary || ev.ruleCode,
+      eventId: ev.id,
+      field: ev.portraitFieldLabel || ev.portraitField || (hit && hit.field) || '—',
+      eventSource: ev.source || ev.sourceModule || '—',
+      recordId: ref.recordId || ref.cardNo || '',
+      evidence: ev.description || ev.summary || (hit && hit.summary) || '—',
+      reportId: report ? report.id : CUR_REPORT,
+      reportFrom: report ? report.from : RETRO.from,
+      reportTo: report ? report.to : RETRO.to,
+      retroRuleId: hit ? hit.ruleId : '',
+      createdAt: QCC.nowStr()
+    });
+  };
+  QCC.actions.qcrSuggestionSave = function () {
+    if (!suggestionDraft) return;
+    var input = el('qcrSuggestionText');
+    var proposal = input ? input.value.trim() : '';
+    if (!proposal) { QCC.toast('请填写人工建议', 'error'); return; }
+    var rows = suggestionList();
+    var item = Object.assign({}, suggestionDraft, {
+      id: 'RS-' + Date.now(), proposal: proposal
+    });
+    rows.unshift(item);
+    if (!QCC.store.set(LS_SUGGESTIONS, JSON.stringify(rows))) {
+      QCC.toast('建议未能保存，请检查本地存储空间', 'error'); return;
+    }
+    if (suggestionModal) suggestionModal.close();
+    QCC.toast('优化建议已登记，事中规则未修改');
+    QCC.rerender();
+  };
+  QCC.actions.qcrSuggestionView = function (id) { showSuggestion(id); };
+  QCC.actions.qcrOpenRetro = function () { go('qcc-retro'); };
+  QCC.actions.qcrOpenVerifyRules = function () {
+    if (typeof window._spOpenVerifyRules === 'function') window._spOpenVerifyRules();
+    else QCC.toast('无法定位画像配置中的事中核验规则库', 'error');
   };
 
   /* 导出：Excel 走 CSV + BOM；PDF 走浏览器打印（原型无 PDF 引擎） */
@@ -1065,13 +1083,10 @@
   };
 
   /* P18 动作 */
-  QCC.actions.qcrNextRound = function () {
-    QCC.store.set('jx.qcc.rounds.preset.v1', JSON.stringify({ ruleId: CMP_RULE_ID, returnPage: 'qcc-rules' }));
-    go('qcc-rounds');
-  };
   QCC.actions.qcrRerunReport = function () {
+    var st = CMP[CMP_RULE_ID] || { from: daysAgo(89), to: QCC.today() };
     QCC.store.set('jx.qcc.retro.preset.v1', JSON.stringify({
-      from: QCC.fmtDate(new Date(Date.now() - 29 * 86400000)), to: QCC.today(),
+      presetId: String(Date.now()), from: st.from, to: st.to,
       sourcePage: 'qcc-rules', returnPage: 'qcc-rules', ruleId: CMP_RULE_ID
     }));
     go('qcc-retro');
@@ -1204,15 +1219,7 @@
     '.qcr-tl-time{font-family:var(--font-num,monospace);color:#94a3b8}',
     /* 规则列表 */
     '.qcr-rule-id{font-size:11.5px;margin-top:2px}',
-    /* 编辑弹窗两栏 */
-    '.qcr-edit-cols{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:16px;align-items:start}',
-    '.qcr-advice{border:1px solid #d9e2ec;border-radius:8px;background:#f8fafc;padding:12px 14px;font-size:12.5px;line-height:1.7}',
-    '.qcr-advice-title{font-size:13px;font-weight:700;color:var(--color-text-title);margin-bottom:8px}',
-    '.qcr-advice-row{display:flex;justify-content:space-between;gap:8px;padding:3px 0;color:#475569}',
-    '.qcr-advice-row b{color:var(--color-text-title);font-weight:600}',
-    '.qcr-advice-text{margin-top:8px;padding-top:8px;border-top:1px dashed #d9e2ec;color:var(--color-text-body)}',
-    '.qcr-advice-foot{margin-top:8px;font-size:11.5px;color:#94a3b8}',
-    /* 表达式代码框 */
+    /* 编辑字段 */
     '.qcr-fields{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:7px}',
     '.qcr-fields-tip{font-size:11.5px}',
     '.qcr-fbtn{height:24px;padding:0 8px;border:1px solid #d1d8e0;border-radius:4px;background:#fff;' +
@@ -1227,6 +1234,10 @@
     '.qcr-diffbox{background:#f8fafc;border:1px solid var(--border);border-radius:5px;padding:8px 10px;' +
       'font-family:var(--font-num,Consolas,monospace);font-size:12px;line-height:1.9;' +
       'white-space:pre-wrap;word-break:break-word;margin-top:7px}',
+    '.qcr-suggestion-label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px;color:var(--color-text-title)}',
+    '.qcr-suggestion-input{display:block;width:100%;min-height:110px;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border);border-radius:6px;font:inherit;line-height:1.6;resize:vertical}',
+    '.qcr-suggestion-text{white-space:pre-wrap;word-break:break-word;max-width:520px}',
+    '.qcr-suggestion-detail p{margin:0 0 10px;line-height:1.7}',
     /* 对比页 */
     '.qcr-cmp-kpis{margin-bottom:14px}',
     '.qcr-legend{display:inline-flex;align-items:center;gap:6px}',
@@ -1251,7 +1262,7 @@
     '.qcr-note{font-size:12px;line-height:1.8}',
     '.qcr-export .form-group{margin-bottom:14px}',
     '.qcr-scope-id{font-size:12px}',
-    '@media(max-width:1100px){.qcr-edit-cols{grid-template-columns:1fr}.qcr-deltas{grid-template-columns:1fr}}'
+    '@media(max-width:1100px){.qcr-deltas{grid-template-columns:1fr}}'
   ].join('\n');
 
   var styleEl = document.createElement('style');

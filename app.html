@@ -771,7 +771,7 @@ button,input,select,textarea{font-family:inherit}
     @media (max-width:960px){.pt-row2{grid-template-columns:1fr}}
 </style>
 <link rel="stylesheet" href="portrait-cost.css?v=20261030v17">
-<link rel="stylesheet" href="portrait-overview.css?v=20261106-report2">
+<link rel="stylesheet" href="portrait-overview.css?v=20261211-nlp">
 <link rel="stylesheet" href="specialty-overview.css?v=20261207">
 <link rel="stylesheet" href="ocr-assist.css?v=20261106h">
 </head>
@@ -846,20 +846,11 @@ const menuData=[
   /* 2026-11-11 数据共享管理：对照《肿瘤数据共享》6 项功能点（18—23）全部新建
      （data-sharing-module.js）。平台接入 → 共享申请三级审批 → 按策略交付 →
      使用行为监控 → 元数据血缘，形成共享全链路闭环。 */
-  {id:'data-sharing',label:'数据共享管理',icon:'⇄',children:[
-    {id:'sh-platform',label:'外部平台接入配置'},
-    {id:'sh-apply',label:'数据共享申请审批'},
-    {id:'sh-policy',label:'数据共享策略中心'},
-    {id:'sh-delivery',label:'共享交付与令牌'},
-    {id:'sh-monitor',label:'使用行为监控'},
-    {id:'sh-lineage',label:'共享数据元数据血缘'},
-    {id:'sh-trail',label:'共享操作审计'}
-  ]},
 
   // 审核质控入口暂时隐藏
   // {id:'quality',label:'审核质控',icon:'●',children:[{id:'quality-todo',label:'待办工作台'},{id:'quality-rules',label:'质控规则'},{id:'quality-log',label:'质控审计日志'}]},
   {id:'content-news-survey',label:'资讯与问卷',icon:'📰',children:[{id:'notice-center',label:'公告通知'},{id:'publish-news',label:'资讯管理'},{id:'content-display',label:'展示配置'},{id:'survey-group',label:'问卷管理',children:[{id:'survey-list',label:'问卷列表'},{id:'survey-responses',label:'答卷管理'},{id:'survey-stats',label:'统计分析'}]}]},
-  {id:'system',label:'系统管理',icon:'●',children:[{id:'master',label:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},{id:'dict',label:'字典管理',icon:'●',children:[{id:'dict-common',label:'常规字典'},{id:'dict-anatomy',label:'解剖部位'},{id:'dict-pathology',label:'病理类型'},{id:'dict-logic',label:'逻辑字典'},{id:'dict-condition',label:'自定义条件'},{id:'dict-change-log',label:'码表变更记录'}]},{id:'dup-params',label:'查重参数配置',icon:'●',children:[{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'}]},{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-perm',label:'权限扩展',icon:'●',children:[{id:'system-role-change-log',label:'权限变更记录'},{id:'system-role-ext-config',label:'权限扩展配置'}]},{id:'system-menu',label:'菜单栏管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'audit',label:'系统审计',icon:'●',children:[{id:'audit-card',label:'报卡记录日志'},{id:'audit-address',label:'空间地址日志'},{id:'audit-followup',label:'随访记录日志'},{id:'audit-system',label:'系统操作日志'}]}]},
+  {id:'system',label:'系统管理',icon:'●',children:[{id:'master',label:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},{id:'dict',label:'字典管理',icon:'●',children:[{id:'dict-common',label:'常规字典'},{id:'dict-anatomy',label:'解剖部位'},{id:'dict-pathology',label:'病理类型'},{id:'dict-logic',label:'逻辑字典'},{id:'dict-condition',label:'自定义条件'},{id:'dict-change-log',label:'码表变更记录'}]},{id:'dup-params',label:'查重参数配置',icon:'●',children:[{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'}]},{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-perm',label:'权限扩展',icon:'●',children:[{id:'system-role-change-log',label:'权限变更记录'},{id:'system-role-ext-config',label:'权限扩展配置'}]},{id:'system-menu',label:'菜单栏管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'integration',label:'集成管理',icon:'●',children:[{id:'int-app',label:'第三方集成应用'},{id:'int-entry',label:'集成入口展示配置'},{id:'int-security',label:'集成安全与参数映射'}]},{id:'data-sharing',label:'数据共享管理',icon:'⇄',children:[{id:'sh-platform',label:'外部平台接入配置'},{id:'sh-apply',label:'数据共享申请审批'},{id:'sh-policy',label:'数据共享策略中心'},{id:'sh-delivery',label:'共享交付与令牌'},{id:'sh-monitor',label:'使用行为监控'},{id:'sh-lineage',label:'共享数据元数据血缘'},{id:'sh-trail',label:'共享操作审计'}]},{id:'audit',label:'系统审计',icon:'●',children:[{id:'audit-card',label:'报卡记录日志'},{id:'audit-address',label:'空间地址日志'},{id:'audit-followup',label:'随访记录日志'},{id:'audit-system',label:'系统操作日志'}]}]},
   {id:'annual-report',label:'年报',icon:'●',children:[{id:'ar-tasks',label:'年报任务'},{id:'ar-workbench',label:'编制工作台'},{id:'ar-templates',label:'模板管理'},{id:'ar-archives',label:'归档记录'}]},
   /* 2026-10-28 按用户要求先隐藏「预警监测」(旧引擎 monitor) 与「监测预警2」(monitor2) 两个侧栏入口。
      页面与 js 全部保留，只从侧栏撤掉；旧 hash 或他处跳转（warning-records / m2-hall 等）仍可直达。
@@ -936,22 +927,7 @@ const menuData=[
     {id:'qcc-root',label:'数据质控中心',children:[
       {id:'qcc-events',label:'偏差事件'},
       {id:'qcc-logs',label:'修正日志'},
-      {id:'qcc-kb',label:'知识库'},
-      {id:'qcc-versions',label:'画像版本快照'},
-      {id:'qcc-perf',label:'质控绩效报告'},
-      {id:'qcc-terminal-group',label:'终末期数据与多轮质控',children:[
-        {id:'qcc-terminal',label:'终末数据采集'},
-        {id:'qcc-rounds',label:'多轮质控任务'},
-        {id:'qcc-alerts',label:'预警中心'}
-      ]},
-      {id:'qcc-retro-group',label:'回溯验证与规则库',children:[
-        {id:'qcc-retro',label:'回溯验证报告'},
-        {id:'qcc-rules',label:'质控规则配置'}
-      ]},
-      {id:'qcc-archive-group',label:'终末画像归档',children:[
-        {id:'qcc-archives',label:'归档列表'},
-        {id:'qcc-audit',label:'操作留痕'}
-      ]}
+      {id:'qcc-archives',label:'终末画像归档'}
     ]},
     {id:'cap-group',label:'肿瘤专科能力分析',children:[{id:'cap-catalog',label:'肿瘤诊疗技术目录'},{id:'cap-records',label:'机构技术开展记录'},{id:'cap-quality',label:'医疗质量核心指标明细'},{id:'cap-complex',label:'疑难病例收治特征库'},{id:'cap-assessment',label:'肿瘤专科综合评估管理'}]}]},
   {id:'quality-control',label:'质控管理',icon:'●',children:[
@@ -975,46 +951,31 @@ const menuData=[
        旧 id qc-tnm / mdt-qc 由 LEGACY_MAP 重定向到本页。 */
     {id:'qc-mdt',label:'MDT指标统计'},
     {id:'qc-rules',label:'质控规则配置'},
-    {id:'qc-issues',label:'整改问题'},
-    /* 确诊病例质控：单页 4 页签（主数据 / 审核流程 / 规则与修复 / 生命周期分析），
-       另有隐藏详情页 cq-case|<主数据ID>（diagnosis-qc.js）。 */
-    {id:'cq-workbench',label:'确诊病例质控'},
-    /* 报告卡病理质控：单页 3 页签（核心信息 / 附件索引 / 规则配置），
-       与「报告卡管理」联动——质控对象就是报告卡，结果回写列表与详情页，
-       另有隐藏详情页 pq-case|<报告卡编号>（pathology-qc.js）。 */
-    {id:'pq-workbench',label:'报告卡病理质控'},
-    /* 2026-11-12 专病病程质控：对照《专病病程质控》3 张信息表 / 21 个功能点
-       单页 3 页签（病程记录 / 模板配置 / 关联索引），全部小实现（course-qc.js）。
-       病程记录 ⇄ 模板配置 ⇄ TNM/病理/用药关联索引联动，另有隐藏详情页 dcq-case|<病程ID>。 */
-    {id:'dcq-workbench',label:'专病病程质控'},
+    /* 2026-12-11 已下线：整改问题（qc-issues）、确诊病例质控（cq-workbench）两个入口及对应页面/详情页一并移除。 */
+    /* 2026-12-11 专病病程质控：原页内两页签（病程记录 / 模板配置）改为
+       父级 + 两个下级菜单（与「六大绩效质控」同构），各自独立 pageId。
+       dcq-workbench 仍作为父级兼容 id（重定向到病程记录），
+       另有隐藏详情页 dcq-case|<病程ID>。 */
+    {id:'dcq-workbench',label:'专病病程质控',icon:'●',children:[
+      {id:'dcq-course',label:'病程记录'},
+      {id:'dcq-template',label:'模板配置'}
+    ]},
     /* 2026-11-12 肿瘤病案首页质控（自独立菜单组迁入，同日删除「数据采集元信息」页签）：
        对照 4 张信息表 / 30 个功能点，单页 4 页签工作台（基础临床信息 / 报告编号索引 /
        质控结果明细 / 存储与脱敏），另有隐藏详情页 mrqc-case|<采集ID>（medical-record-qc.js）。 */
     {id:'mrqc-workbench',label:'病案首页质控'},
     /* 2026-11-13 人群纳管与分组质控：
        对照 3 张信息表 / 24 个功能点，单页 3 页签工作台（高危人群纳管质控 / 健康档案质控 /
-       分组与干预策略质控），另有隐藏详情页 pg-case|<enroll|archive|group>|<ID>
+       分组与干预策略质控），按「质控员的一天」组织：工作台（环节漏斗+待办队列）/
+ 环节处理台 pg-stage|<enroll|archive|group> / 患者链路 pg-case|patient|<患者ID> /
+ 记录详情 pg-case|<enroll|archive|group>|<ID>
        （population-group-qc-data.js + population-group-qc.js）。 */
     {id:'pg-workbench',label:'人群纳管与分组质控'},
-    /* 2026-11-16 远程会诊质控：按「一次会诊」组织而非按 3 张信息表分页——起点是
-       「发起远程会诊」，主视图是会诊台账（会诊名称 / 患者姓名 / 会诊时间筛选 +
-       新建 + 分页，列与登记系统台账页一致），第二页签是按处置优先级分桶的质控待处置
-       队列，第三页签是统计与报表；从台账行或队列进入会诊质控处置单 rcq-case|<会诊ID>
-       （三段台账：申请 / 专家反馈 / 归档 + 审计流水）。
-       24 个功能点全部落在对应任务上下文中，处置意见统一挂在会诊上并带阶段字段
-       （remote-consult-qc-data.js + remote-consult-qc.js）。 */
-    {id:'rcq-workbench',label:'远程会诊质控'},
     /* MDT申请与结论闭环工作台已于 2026-12-08 下线（另一套演示数据），
        功能点融进「MDT指标统计」的病例详情；mdt-qc 仅保留旧链接重定向。 */
-    {id:'qc-monitor',label:'全域数据质控与绩效监测'},
-    /* 2026-11-13 TNM分期质控：对照 3 张信息表 / 22 个功能点，单页 2 页签工作台
-       （TNM分期主记录 / TNM分期模板配置），另有隐藏详情页 tq-case|<分期ID>
-       （tnm-qc-data.js + tnm-qc.js）。
-       2026-12-08 用户确认：佐证材料（DB-AZSC-0043）取消独立页签，只在病例详情维护；
-       数据层仍为分期从属子表（一条分期可挂多份佐证，如影像 CT + 病理切片）。 */
-    {id:'tq-workbench',label:'TNM分期质控'}
+    {id:'qc-monitor',label:'全域数据质控与绩效监测'}
   ]},
-  {id:'integration',label:'集成管理',icon:'●',children:[{id:'int-app',label:'第三方集成应用'},{id:'int-entry',label:'集成入口展示配置'},{id:'int-security',label:'集成安全与参数映射'}]}
+
 ];
 const hisRecords=[
   {id:1,checked:false,validation:'错误',duplicate:'无重卡',uploadType:'HIS',name:'赵伟',idNo:'360102196509051234',sex:'男',birth:'1965-09-05',age:58,marriage:'已婚',nation:'汉族',job:'工人',workUnit:'南昌市钢铁厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/民巷社区',site:'肺',pathology:'腺癌',icd10:'',diagnosisDate:'2024-05-16',reportDate:'2024-05-19',reportUnit:'测试机构',doctor:'王医生',outpatientNo:'MZ240501',inpatientNo:'ZY240088',uploadTime:'2024-06-12 09:18',fileName:'HIS_20240612.xlsx',rowNo:8,error:'ICD10 编号为空；发病部位与亚部位未能匹配'},
@@ -3709,7 +3670,7 @@ function userGoPage(page){const total=getFilteredUsers().length;const totalPages
 let roleData=[
 {id:3,code:'REGISTRY',name:'登记处',status:'enabled',order:0,desc:'疾控/肿瘤登记中心工作人员，拥有病例上报、审核、本地统计权限',menus:['collection-entry','datamgmt-card','datamgmt-card-migrate','datamgmt-source','quality-dup-card','analysis']},
 {id:4,code:'HOSPITAL',name:'医院',status:'enabled',order:0,desc:'医疗机构填报人员，仅可录入、提交本院肿瘤病例',menus:['collection-entry','datamgmt-card']},
-{id:5,code:'ALL',name:'超级权限',status:'enabled',order:0,desc:'超级权限',menus:['dashboard','collection-entry','datamgmt-card','datamgmt-card-migrate','datamgmt-source','collection-batch','collection-death','datamgmt-import','datamgmt-patient','datamgmt-followup','quality-dup-card','quality-dup-param','quality-dup-field','analysis','master-hospital','master-pop','master-address','publish-news','content-display','system-users','system-online','system-roles','system-logs','system-config']}
+{id:5,code:'ALL',name:'超级权限',status:'enabled',order:0,desc:'超级权限',menus:['dashboard','collection-entry','datamgmt-card','datamgmt-card-migrate','datamgmt-source','collection-batch','collection-death','datamgmt-import','datamgmt-patient','datamgmt-followup','quality-dup-card','quality-dup-param','quality-dup-field','int-app','int-entry','int-security','sh-platform','sh-apply','sh-policy','sh-delivery','sh-monitor','sh-lineage','sh-trail','analysis','master-hospital','master-pop','master-address','publish-news','content-display','system-users','system-online','system-roles','system-logs','system-config']}
 ];
 let roleState={mode:'list',editingId:null,permRoleId:null,filters:{keyword:'',status:''},page:1,pageSize:10,selectedIds:[]};
 const roleMenuTree=[
@@ -3721,7 +3682,7 @@ const roleMenuTree=[
 {group:'审核质控',icon:'●',children:[{id:'quality-todo',label:'待办工作台'},{id:'quality-rules',label:'质控规则'},{id:'quality-log',label:'质控审计日志'}]},
 {group:'基础数据',icon:'●',children:[{id:'master-hospital',label:'机构管理'},{id:'master-pop',label:'人口基数管理'},{id:'master-address',label:'行政区划管理'}]},
 {group:'信息发布',icon:'●',children:[{id:'publish-news',label:'资讯管理'},{id:'content-display',label:'展示配置'},{id:'survey-list',label:'问卷列表'},{id:'survey-responses',label:'答卷管理'},{id:'survey-stats',label:'统计分析'}]},
-{group:'系统管理',icon:'●',children:[{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'}]}
+{group:'系统管理',icon:'●',children:[{id:'system-users',label:'用户管理'},{id:'system-online',label:'在线用户'},{id:'system-roles',label:'角色与权限管理'},{id:'system-logs',label:'操作日志'},{id:'system-config',label:'系统配置'},{id:'quality-dup-param',label:'自动查重参数'},{id:'quality-dup-field',label:'合并字段参数'},{id:'int-app',label:'第三方集成应用'},{id:'int-entry',label:'集成入口展示配置'},{id:'int-security',label:'集成安全与参数映射'},{id:'sh-platform',label:'外部平台接入配置'},{id:'sh-apply',label:'数据共享申请审批'},{id:'sh-policy',label:'数据共享策略中心'},{id:'sh-delivery',label:'共享交付与令牌'},{id:'sh-monitor',label:'使用行为监控'},{id:'sh-lineage',label:'共享数据元数据血缘'},{id:'sh-trail',label:'共享操作审计'}]}
 ];
 const allMenuIds=roleMenuTree.flatMap(g=>g.children.map(c=>c.id));
 function getRoleFiltered(){const kw=roleState.filters.keyword.toLowerCase();return roleData.filter(r=>{if(kw&&!r.name.toLowerCase().includes(kw)&&!r.code.toLowerCase().includes(kw))return false;if(roleState.filters.status&&r.status!==roleState.filters.status)return false;return true})}
@@ -3921,7 +3882,7 @@ function followupBatchExecute(){const c=document.querySelectorAll('.batch-follow
 
 function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-reg-qc-log'){if(typeof window.renderRegQcLogPage==='function'){window.renderRegQcLogPage();return}html=''}else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(typeof id==='string'&&id.indexOf('xc-')===0)html=(typeof window.renderScreeningPage==='function'?window.renderScreeningPage(id):renderGeneric('筛查中心'));else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qccPageIds&&window.qccPageIds.indexOf(id)>=0)html=window.renderQCCPage(id);else if(typeof id==='string'&&window.qccPagePrefixes&&window.qccPagePrefixes.some(function(p){return id.indexOf(p)===0}))html=window.renderQCCPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-dashboard'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-config'?'config':id==='sp-dashboard'?'dashboard':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
 function updateTime(){document.getElementById('currentTime').textContent=new Date().toLocaleString('zh-CN')}
-function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('qcc-event|')===0||_h.indexOf('qcc-kb|')===0||_h.indexOf('qcc-version|')===0||_h.indexOf('qcc-')===0||_h.indexOf('cq-case|')===0||_h.indexOf('pq-case|')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('rcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('tq-case|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-issues'||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
+function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('qcc-event|')===0||_h.indexOf('qcc-version|')===0||_h.indexOf('qcc-')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('pg-stage|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
 setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initApp);
 </script>
 <script src="quality-score.js?v=20261210a"></script>
@@ -3930,15 +3891,15 @@ setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initAp
 <script src="content-display.js?v=20261111a"></script>
 <script src="interactions.js"></script>
 <script src="dictionary-management.js"></script>
-<script src="report-data-management.js?v=20261204p"></script>
+<script src="report-data-management.js?v=20261210b"></script>
 <script src="report-card-migrate.js?v=20261019r"></script>
 
 <script src="report-card-detail.js?v=20261201a"></script>
 <script src="report-card-detail-tabs.js"></script>
 <script src="registration-qc-log.js?v=20261204q"></script>
 <script src="followup-module.js?v=20260910b"></script>
-<script src="followup-death.js?v=20261117a"></script>
-<script src="death-module.js?v=20261130b"></script>
+<script src="followup-death.js?v=20261214c"></script>
+<script src="death-module.js?v=20261214b"></script>
 <!-- 死亡统计报表与分析报告：必须紧跟 death-module.js（它读 window.deathStatsSource）。
      人口分母取 window.DKH_DATA，但该数据源在本文件更靠后的 decision-kpi-data.js 加载，
      故 death-stats.js 内部对 DKH_DATA 为惰性读取（渲染时才取），不依赖加载顺序。
@@ -4051,7 +4012,7 @@ renderPage = function (id) {
     window.__hcRenderInstalled = true;
     /* 兜底必须接住「安装时刻」的 window.renderPage，不能用上面的 legacyRenderPage 快照：
        本 IIFE 在 app.html 中段执行，安装发生在 DOMContentLoaded（kb-service.js 更靠后加载），
-       那时质控（qc-performance / qc-mdt / qc-issues）、监测融合、年报、国家上报、首页大屏、
+       那时质控（qc-performance / qc-mdt）、监测融合、年报、国家上报、首页大屏、
        驾驶舱的 renderPage 包装都已在链上。退回 legacyRenderPage 会把整条链一次性抹掉，
        导致六大绩效质控等页面全部掉进 renderGeneric 兜底页。 */
     var chained = window.renderPage;
@@ -4351,22 +4312,20 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
 </script>
   <script src="portrait-transfers.js?v=20261030"></script>
   <script src="portrait-cost.js?v=20261206"></script>
-  <script src="qc-center-shell.js?v=20261207b"></script>
-  <script src="qc-center-events.js?v=20261207b"></script>
-  <script src="qc-center-knowledge.js?v=20261207b"></script>
-  <script src="qc-center-versions.js?v=20261207b"></script>
-  <script src="qc-center-perf.js?v=20261207b"></script>
-  <script src="qc-center-terminal.js?v=20261207d"></script>
-  <script src="qc-center-retro.js?v=20261207d"></script>
-  <script src="qc-center-archive.js?v=20261207d"></script>
+  <script src="qc-center-shell.js?v=20261215a"></script>
+  <script src="qc-center-events.js?v=20261211v"></script>
+  <script src="qc-center-knowledge.js?v=20261211m"></script>
+  <script src="qc-center-versions.js?v=20261211a"></script>
+  <script src="qc-center-perf.js?v=20261211f"></script>
+  <script src="qc-center-archive.js?v=20261215c"></script>
   <!-- 筛查中心（2026-12-07）：数据层必须先于四个页面模块加载；页面挂 QCC 路由，依赖 qc-center-shell.js -->
   <script src="xc-data.js?v=20261207a"></script>
   <script src="xc-routes.js?v=20261207a"></script>
-  <script src="xc-page-archive.js?v=20261207a"></script>
-  <script src="xc-workbench.js?v=20261207a"></script>
-  <script src="xc-referral.js?v=20261207a"></script>
-  <script src="xc-stats-config.js?v=20261207a"></script>
-  <script src="specialty-portrait.js?v=20261206"></script>
+  <script src="xc-page-archive.js?v=20261211a"></script>
+  <script src="xc-workbench.js?v=20261211a"></script>
+  <script src="xc-referral.js?v=20261211a"></script>
+  <script src="xc-stats-config.js?v=20261211a"></script>
+  <script src="specialty-portrait.js?v=20261215a"></script>
   <script src="specialty-overview.js?v=20261207"></script>
   <script src="monitor-module.js?v=20260829b"></script>
 <script src="monitor2-module.js?v=20261022"></script>
@@ -4391,48 +4350,42 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="qc-l3.js?v=20260928qc"></script>
   <script src="qc-l4.js?v=20260928qc"></script>
   <script src="qc-l5.js?v=20260928qc"></script>
-  <script src="qc-performance.js?v=20261208am"></script>
+  <script src="qc-performance.js?v=20261211a"></script>
   <!-- MDT 多学科诊疗质控（2026-12-08 功能点融合）：唯一菜单入口「MDT指标统计」，
        单页三段——① 指标统计 / ② 质控待办 / ③ 质控报表，全部读同一批病例（qc-mdt-data.js）；
        质控处置（审核意见 / 指派责任人 / 提交整改 / 复核）在病例详情页内完成并留痕。 -->
   <script src="qc-mdt-data.js?v=20261208k"></script>
   <script src="qc-mdt.js?v=20261208q"></script>
-  <script src="qc-issues.js?v=20261026a"></script>
   <script src="quality-control.js?v=20261012a"></script>
   <script src="data-sharing-module.js?v=20261111f"></script>
   <!-- 2026-11-12 肿瘤病案首页质控：单页 4 页签工作台 + 隐藏详情页（mrqc-workbench / mrqc-case|<采集ID>），
        对照 4 张信息表 / 30 个功能点小实现。数据层内置，接真实病案系统时整体替换本文件。 -->
   <script src="medical-record-qc.js?v=20261120r"></script>
-  <!-- 确诊病例质控：单页 4 页签 + 隐藏详情页（cq-workbench / cq-case|<id>）。
-       数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 接口时只替换 diagnosis-qc-data.js。 -->
-  <script src="diagnosis-qc-data.js?v=20261112f"></script>
-  <script src="diagnosis-qc.js?v=20261113b"></script>
-  <!-- 报告卡病理质控：单页 3 页签 + 隐藏详情页（pq-workbench / pq-case|<报告卡编号>）。
-       与报告卡管理联动，脚本与联动层统一放在 body 末尾（见文件尾部）。 -->
-  <!-- 专病病程质控：单页 3 页签 + 隐藏详情页（dcq-workbench / dcq-case|<id>）。
+  <!-- 确诊病例质控（diagnosis-qc-data.js / diagnosis-qc.js）已于 2026-12-11 下线，脚本不再加载。 -->
+  <!-- 专病病程质控：侧栏父级 + 两个下级菜单（dcq-course 病程记录 / dcq-template 模板配置）
+       + 隐藏详情页（dcq-case|<id>）；dcq-workbench 仅作旧链接兼容。
        数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 病程模块时只替换 course-qc-data.js。 -->
-  <script src="course-qc-data.js?v=20261210b"></script>
-  <script src="course-qc.js?v=20261210b"></script>
-  <!-- 人群纳管与分组质控：单页 3 页签 + 隐藏详情页（pg-workbench / pg-case|<kind>|<id>）。
+  <script src="course-qc-data.js?v=20261211j"></script>
+  <script src="course-qc.js?v=20261211j"></script>
+  <!-- 人群纳管与分组质控：工作台 + 环节处理台 + 患者链路 + 记录详情（pg-workbench / pg-stage|<kind> / pg-case|patient|<pid> / pg-case|<kind>|<id>）。
        数据层独立于 qc-data.js 主脊，接真实筛查/主数据系统时只替换 population-group-qc-data.js。 -->
-  <script src="population-group-qc-data.js?v=20261113a"></script>
-  <script src="population-group-qc.js?v=20261113a"></script>
+  <script src="population-group-qc-data.js?v=20261210a"></script>
+  <script src="population-group-qc.js?v=20261210b"></script>
   <script>
-  /* ===== 质控管理：三大入口（六大绩效质控 / 质控规则配置 / 整改问题）=====
-   * 页面实现：qc-performance.js / quality-control.js / qc-issues.js；
+  /* ===== 质控管理入口（六大绩效质控 / 质控规则配置 / MDT指标统计）=====
+   * 页面实现：qc-performance.js / quality-control.js / qc-mdt.js；
    * qc-data.js 为唯一数据脊柱，qc-ui.js 为共享渲染层，qc-l1..l5 保留作旧页兼容。 */
   (function () {
-    /* ===== 质控管理：三个入口 =====
+    /* ===== 质控管理入口 =====
      * ① qc-performance 六大绩效质控（qc-performance.js）
      * ② qc-rules     质控规则配置（quality-control.js，6 组与指标一一对应）
-     * ③ qc-issues    整改问题（qc-issues.js）
+     * ③ qc-mdt       MDT指标统计（qc-mdt.js）
      *
      * 旧五层页面（qc-l1..qc-l5.js）脚本仍加载，pageId 保留映射到新入口，
      * 目的是旧链接/旧面包屑不 404；不再出现在侧栏。 */
     var MODS = [
       { key: 'qcPerformance', label: '六大绩效质控' },
       { key: 'qcMdtPage', label: 'MDT指标统计' },
-      { key: 'qcIssues', label: '整改问题' },
       { key: 'qcL1', label: '诊疗质控（旧）' },
       { key: 'qcL2', label: '编码质控（旧）' },
       { key: 'qcL3', label: '登记质控（旧）' },
@@ -4467,15 +4420,14 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
       'qc-pipe-sources': 'qc-pf-nq01', 'qc-pipe-batch': 'qc-pf-nq01',
       'qc-pipe-standard': 'qc-pf-nq01', 'qc-pipe-empi': 'qc-pf-nq01',
       'qc-pipe-empi-detail': 'qc-pf-nq01',
-      'qc-g-loop': 'qc-issues', 'qc-l5-loop': 'qc-issues',
-      'qc-loop-problem': 'qc-issues', 'qc-loop-task': 'qc-issues',
-      'qc-loop-plan': 'qc-issues', 'qc-loop-tasks': 'qc-issues',
-      'qc-loop-sampling': 'qc-issues', 'qc-loop-analysis': 'qc-issues',
       'qc-g-rules': 'qc-rules', 'qc-g-audit': 'qc-rules',
       /* 2026-11-26 MDT 合并：旧菜单 id qc-tnm / mdt-qc（原独立工作台入口）→ qc-mdt
          （MDT指标统计，页内三页签已承载申请/结论闭环质控）；qc-mdt 指标页保留不重名。 */
       'qc-tnm': 'qc-mdt',
       'mdt-qc': 'qc-mdt',
+      /* 2026-12-11 专病病程质控：原单页入口 dcq-workbench 变成父级菜单，
+         兼容由 course-qc.js 自己的路由处理（isDcqPage 覆盖 dcq-workbench），
+         这里不进 LEGACY_MAP —— 否则会被 qc 顶层拦截渲染成绩效质控首页。 */
       /* MDT：qc-mdt 本身就是菜单页，不进 LEGACY_MAP（进了会被重定向到自己）。
          旧菜单页 id（qc-mdt-overview / -missing / -quality / -rules / -ind01 / -ind02）
          由 qc-mdt.js 的 PAGEMAP 兜底到唯一菜单页；
@@ -4492,7 +4444,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
       'qc-pf-nq03': '术后病理分期率', 'qc-pf-nq04': '围手术期死亡率',
       'qc-pf-nq05': '分子病理检测率', 'qc-pf-nq06': '淋巴结清扫规范率',
       'qc-pf-detail': '被质控数据明细', 'qc-pf-case': '病例质控详情',
-      'qc-rules': '质控规则配置', 'qc-issues': '整改问题',
+      'qc-rules': '质控规则配置',
       'qc-mdt': 'MDT指标统计',
       'qc-mdt-detail': '被质控数据', 'qc-mdt-case': '病例详情',
       'qc-mdt-whitelist': '科室白名单配置'
@@ -4571,7 +4523,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
         /* 旧 MDT 工作台的病例详情深链（mdt-qc-case|<kind>|<id>）已随工作台下线：
            那套记录不存在了，落到 MDT 主页面而不是让 shell 渲染成无关页面。 */
         if (typeof id === 'string' && id.indexOf('mdt-qc-case|') === 0) id = 'qc-mdt';
-        var isQc = id === 'qc-performance' || id === 'qc-rules' || id === 'qc-issues'
+        var isQc = id === 'qc-performance' || id === 'qc-rules'
           || PF_IDS.indexOf(id) >= 0
           || (window.qcPageIds && window.qcPageIds.indexOf(id) >= 0)
           || (window.qcMdtPage && window.qcMdtPage.pageIds.indexOf(id) >= 0)
@@ -4650,29 +4602,11 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 病案首页导入（HIS 临时表）列表的「导出」悬浮下拉：源文件 / 脱敏文件 / JSON / 配置清单 -->
   <script src="list-export.js?v=20261210a"></script>
   <!-- 报告卡录入/编辑页「关联报告」侧拉抽屉：病理 / 检验 / 影像报告编号绑定、格式校验、缺失预警、一致性核对 -->
-  <script src="report-linkage.js?v=20261210d"></script>
+  <script src="report-linkage.js?v=20261210j"></script>
 <script src="integration-management.js"></script>
-  <!-- 报告卡病理质控联动层：列表「病理质控」列 / 问题回写。
-       详情页「病理质控结果」导航项与区块已于 2026-12-10 按需求下线。
-       必须放在所有 cardCells / renderPage 包装之后（最外层）。 -->
-  <script src="pathology-qc-data.js?v=20261113b"></script>
-  <script src="pathology-qc.js?v=20261113b"></script>
-  <script src="card-pathology-qc-link.js?v=20261210a"></script>
-  <!-- 远程会诊质控：从「发起远程会诊」开始，主视图=会诊台账（照登记系统的台账页：
-       会诊名称 / 患者姓名 / 会诊时间筛选 + 新建 + 分页），第二页签=质控待处置队列，
-       第三页签=统计与报表；详情=会诊质控处置单 rcq-case|<会诊ID>（申请 / 专家反馈 / 归档三段）。
-       数据层独立于 qc-data.js 主脊，接真实远程会诊/专家反馈/归档系统时只替换
-       remote-consult-qc-data.js。 -->
-  <script src="remote-consult-qc-data.js?v=20261117h"></script>
-  <script src="remote-consult-qc.js?v=20261117i"></script>
   <!-- 全域数据质控与绩效监测：单页 3 页签（质控指标定义库 / 机构质控绩效快照 /
        质控预警与报告生成），对照 3 张信息表 / 24 个功能点小实现（qc-monitor.js）。 -->
-  <script src="qc-monitor.js?v=20261127d"></script>
-  <!-- TNM分期质控：单页 2 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
-       数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。
-       2026-12-08 佐证材料（DB-AZSC-0043）取消独立页签，只在病例详情维护。 -->
-  <script src="tnm-qc-data.js?v=20261208c"></script>
-  <script src="tnm-qc.js?v=20261208c"></script>
+  <script src="qc-monitor.js?v=20261210d"></script>
   <!-- MDT 旧的独立工作台（qc-mdt-workflow.js + mdt-qc.js）已于 2026-12-08 下线：
        它是另一套 localStorage 演示数据，与指标统计的病例池毫无关系，并入只会造成
        「同一页面两套互不相干的记录」。8 个功能点已改为融进病例详情页
@@ -4731,52 +4665,8 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="card-audit-ticket.js?v=20261207p"></script>
   <!-- 29 项功能点验收自测（仅 ?feat-audit=1 时运行，正常使用不加载逻辑） -->
   <script src="feature-audit.js?v=20261207a"></script>
-  <!-- 数据质控中心 · 偏差事件来源接入（2026-12-02）：把专科画像的质控结果
-       （字段缺失 / 内置异常规则 / 采集核验规则）接成偏差事件，形成
-       发现 → 派单 → 修正 → 回写画像 → 验证 → 关闭 的闭环。
-       必须最后加载：
-         · 晚于 specialty-portrait.js，才能拿到 SP_QC_API；
-         · 晚于 qc-center-events.js，才能包装 QCC.renderPage / submitCorrection / transition。
-       数据源只有专科画像，不读登记质控 / 死亡一致性 / 多源对账。 -->
-  <script src="qc-center-sources.js?v=20261207a"></script>
-  <script src="qc-center-todo.js?v=20261207d"></script>
+  <!-- 偏差事件改为校验上游原始数据：不再由专科画像同步问题接入，
+       原 qc-center-sources.js（画像同步 / 回写 / 回查桥）已停用，文件保留备查。 -->
+  <script src="qc-center-todo.js?v=20261215a"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

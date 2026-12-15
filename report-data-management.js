@@ -1,5 +1,5 @@
 // Unified report-data workspace: operational report cards and immutable source records.
-var reportDataState={view:'cards',keyword:'',sourceType:'',validation:'',cardStatus:'',cardType:'',selectedSourceId:null,editing:false};
+var reportDataState={view:'cards',keyword:'',sourceType:'',validation:'',cardStatus:'',cardType:'',errorReason:'',selectedSourceId:null,editing:false};
 var sourceDataRecords=[
 {id:'SRC-20240612-0008',batch:'BAT-20240612-01',sourceType:'HIS',fileName:'HIS_20240612.xlsx',rowNo:8,uploadTime:'2024-06-12 09:18',org:'测试机构',name:'赵伟',idNo:'360102196509051234',original:{site:'肺',pathology:'腺癌',icd10:'-'},current:{site:'肺',pathology:'腺癌',icd10:'-'},validation:'错误',duplicate:'无重卡',linkedCards:[],version:1,history:[]},
 {id:'SRC-20240612-0009',batch:'BAT-20240612-01',sourceType:'HIS',fileName:'HIS_20240612.xlsx',rowNo:9,uploadTime:'2024-06-12 09:18',org:'江西省肿瘤医院',name:'张伟',idNo:'360102196503121234',original:{site:'肺',pathology:'鳞状细胞癌',icd10:'C34.9'},current:{site:'肺',pathology:'鳞状细胞癌',icd10:'C34.9'},validation:'通过',duplicate:'无重卡',linkedCards:['JX-2026-000091'],version:1,history:[]},
@@ -100,14 +100,136 @@ function sourceBadge(text){var cls=text==='通过'?'badge-success':text==='警�
 function reportCardTypeBadge(record,card){if(record&&record.duplicate==='疑似重卡')return '<span class="badge badge-warning">重卡</span>';var type=card&&card.cardType?card.cardType.replace(/<[^>]+>/g,'').trim():'';if(!type)type=record&&record.sourceType==='克隆'?'克隆卡':(record&&record.linkedCards.length>1?'合并卡':'原始卡');var cls=type.indexOf('合并')>-1?'badge-success':type.indexOf('重卡')>-1||type==='克隆卡'?'badge-warning':'badge-info';return '<span class="badge '+cls+'">'+type+'</span>'}
 function sourceHasChange(record){return record.original.site!==record.current.site||record.original.pathology!==record.current.pathology||record.original.icd10!==record.current.icd10}
 function getSourceCardType(record){if(record.duplicate==='疑似重卡')return '重卡';var card=(window.reportCardListData||[]).find(function(item){return item.idNo===record.idNo||record.linkedCards.includes(item.id)});var type=card&&card.cardType?card.cardType.replace(/<[^>]+>/g,'').trim():'';return type||'原始卡'}
-function getVisibleSourceData(){var keyword=(reportDataState.keyword||'').toLowerCase();return sourceDataRecords.filter(function(record){if(reportDataState.sourceType&&record.sourceType!==reportDataState.sourceType)return false;if(reportDataState.cardStatus==='linked'&&!record.linkedCards.length)return false;if(reportDataState.cardStatus==='unlinked'&&record.linkedCards.length)return false;if(reportDataState.cardType&&getSourceCardType(record)!==reportDataState.cardType)return false;if(keyword&&![record.id,record.batch,record.name,record.idNo,record.fileName].some(function(value){return String(value).toLowerCase().includes(keyword)}))return false;return true})}
+function getVisibleSourceData(){var keyword=(reportDataState.keyword||'').toLowerCase();return sourceDataRecords.filter(function(record){if(reportDataState.sourceType&&record.sourceType!==reportDataState.sourceType)return false;if(reportDataState.cardStatus==='linked'&&!record.linkedCards.length)return false;if(reportDataState.cardStatus==='unlinked'&&record.linkedCards.length)return false;if(reportDataState.cardType&&getSourceCardType(record)!==reportDataState.cardType)return false;if(reportDataState.errorReason&&!sourceErrorReasons(record).some(function(hit){return hit.code===reportDataState.errorReason}))return false;if(keyword&&![record.id,record.batch,record.name,record.idNo,record.fileName].some(function(value){return String(value).toLowerCase().includes(keyword)}))return false;return true})}
 
 /* First renderSourceDataManagement removed — kept the merged definitive version below */
 /* var rows = getVisibleSourceData();  var linked=... (removed) */
 
 
 
-function resetSourceFilters(){reportDataState.keyword='';reportDataState.sourceType='';reportDataState.cardStatus='';reportDataState.cardType='';renderPage('datamgmt-source')}
+/* 「上报来源」下拉：选项取自当前源数据里实际出现的 sourceType（HIS / 手工登记 / 批量导入 …），
+   新渠道进数据后无需改代码即出现在筛选项里。 */
+function getSourceTypeOptions(){
+var seen={};var list=[];
+sourceDataRecords.forEach(function(record){var value=record&&record.sourceType?String(record.sourceType):'';if(!value||seen[value])return;seen[value]=1;list.push(value)});
+list.sort(function(a,b){return a.localeCompare(b,'zh-Hans-CN')});
+return list.map(function(value){return '<option value="'+value+'" '+(reportDataState.sourceType===value?'selected':'')+'>'+value+'</option>'}).join('')
+}
+/* ---------- 「错误原因」筛选项：数据源是「字典管理 ▸ 逻辑字典」（dictLogicData） ----------
+   逻辑字典维护的是「解剖部位 × 病理类型」的规范组合**白名单**，所以按部位整体判定，
+   不逐条规则去卡记录——同部位有多条合法组合时，一条完全合规的记录会被每条规则各判一次，
+   选项重复、结果集还完全一样，纯属噪声。选项因此按部位去重，一个部位一个选项：
+
+     · 记录部位在字典里没有任何规则 → 无从判定，不算任何原因；
+     · 记录组合命中该部位某条启用规则 → 合规，不报原因
+       （仅当它同时也正好等于一条**已停用**组合时，报「组合已停用」）；
+     · 记录组合落在该部位所有启用规则之外 → 报该部位一条原因；
+     · 该部位规则全部停用 → 部位匹配就报「规范组合已全部停用」，提示先去修字典。
+
+   部位相同按 ICD10 前三位判断（C34.9 / C34.1 同属 C34）；ICD10 缺失（如 '-'）时按部位名称比对。
+   选项 value = 解剖部位编码（与逻辑字典 anatomy 同值），字典改了选项跟着变。 */
+function sourceReasonEscape(value){return String(value==null?'':value).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+/* 码表取用：dictAnatomyData / dictPathologyData 由 modules.js 以顶层 const 声明，
+   与本源是同一全局词法作用域，typeof 即可安全探测（未加载时返回空数组，不影响筛选面板渲染）。 */
+function sourceAnatomyDict(){try{return typeof dictAnatomyData!=='undefined'&&dictAnatomyData?dictAnatomyData:[]}catch(error){return[]}}
+function sourcePathologyDict(){try{return typeof dictPathologyData!=='undefined'&&dictPathologyData?dictPathologyData:[]}catch(error){return[]}}
+function sourceDictName(code,list){var hit=null;(list||[]).forEach(function(item){if(hit)return;if(String(item.code)===String(code))hit=item});return hit?String(hit.name||''):''}
+function sourceAnatomyKey(code){var m=/^([A-Za-z]\d{2})/.exec(String(code||''));return m?m[1].toUpperCase():''}
+function sourceReasonRules(){
+ var rules=[];try{if(typeof dictLogicData!=='undefined'&&dictLogicData)rules=dictLogicData}catch(error){rules=[]}
+ return rules.filter(function(rule){return rule&&rule.anatomy&&rule.pathology})
+}
+/* 按解剖部位分组：[{code,name,rules}]，顺序沿用逻辑字典里首次出现的顺序 */
+function sourceReasonGroups(){
+ var groups=[],index={};
+ sourceReasonRules().forEach(function(rule){
+  var code=String(rule.anatomy);
+  if(!index[code]){index[code]={code:code,name:sourceDictName(code,sourceAnatomyDict()),rules:[]};groups.push(index[code])}
+  index[code].rules.push(rule)
+ });
+ return groups
+}
+function sourceReasonPathologyText(rule){
+ return sourceDictName(rule.pathology,sourcePathologyDict())||String(rule.pathology)
+}
+/* 选项文案保持短：部位简称 + 合法组合数（完整编码 / 名称 / 具体组合放 <option title>）。
+   部位名在码表里常写成「肺，未特指」，选项里只取逗号前那段，
+   否则 180px 的下拉装不下、选中后被截成「肺，未特指（合法组合…」看不清数字。 */
+function sourceReasonLabel(group){
+ var short=String(group.name||'').split(/[，,（(]/)[0]||group.code;
+ var enabled=group.rules.filter(function(rule){return rule.status==='启用'});
+ return short+(enabled.length?'（合法组合 '+enabled.length+' 条）':'（组合已全部停用）')
+}
+/* 完整口径（放在 <option title> 里，鼠标悬停即可看到部位编码与该部位维护的合法组合） */
+function sourceReasonGroupHint(group){
+ var enabled=group.rules.filter(function(rule){return rule.status==='启用'});
+ var names=enabled.map(function(rule){return sourceReasonPathologyText(rule)});
+ return group.code+(group.name?' — '+group.name:'')+(enabled.length?'｜合法组合：'+names.join('、'):'｜规范组合已全部停用，请先在逻辑字典处理');
+}
+function sourceReasonSameAnatomy(record,code){
+ var current=(record&&record.current)||{};
+ var ruleKey=sourceAnatomyKey(code);
+ if(ruleKey){
+  var recordKey=sourceAnatomyKey(current.icd10);
+  if(recordKey)return recordKey===ruleKey;
+ }
+ var site=String(current.site||'').trim();
+ if(!site)return false;
+ var anatomyName=sourceDictName(code,sourceAnatomyDict());
+ var head=String(anatomyName||'').split(/[，,（(]/)[0];
+ if(!head)return false;
+ return site.indexOf(head)===0||head.indexOf(site)===0||site.indexOf(head)>=0
+}
+function sourceReasonSamePathology(rule,record){
+ var current=(record&&record.current)||{};
+ var pathology=String(current.pathology||'').trim();
+ if(!pathology)return false;
+ if(String(rule.pathology)===pathology)return true;
+ return sourceDictName(rule.pathology,sourcePathologyDict())===pathology
+}
+/* 一条记录命中的「错误原因」：{code,label,why,disabled}；按部位去重后通常 0 或 1 条 */
+function sourceErrorReasons(record){
+ var out=[];
+ sourceReasonGroups().forEach(function(group){
+  if(!sourceReasonSameAnatomy(record,group.code))return;
+  var enabled=group.rules.filter(function(rule){return rule.status==='启用'});
+  var hitDisabled=group.rules.filter(function(rule){return rule.status!=='启用'&&sourceReasonSamePathology(rule,record)});
+  var compliant=enabled.some(function(rule){return sourceReasonSamePathology(rule,record)});
+  if(compliant){
+   /* 合规，但正好等于一条已停用的组合：这仍要提醒——字典已经停用它了 */
+   if(hitDisabled.length)out.push({code:group.code,label:sourceReasonLabel(group),why:'该部位×病理组合已在逻辑字典中停用，建议改用启用中的组合',disabled:true});
+   return
+  }
+  if(!enabled.length){
+   out.push({code:group.code,label:sourceReasonLabel(group),why:'该部位的规范组合已全部停用，请先在逻辑字典里启用或补充合法组合',disabled:true});
+   return
+  }
+  if(hitDisabled.length){
+   out.push({code:group.code,label:sourceReasonLabel(group),why:'该记录的组合已在逻辑字典中停用（该部位合法组合：'+enabled.map(function(rule){return sourceReasonPathologyText(rule)}).join('、')+'）',disabled:true});
+   return
+  }
+  out.push({code:group.code,label:sourceReasonLabel(group),why:'该记录的部位×病理组合不在逻辑字典的规范组合内（该部位已维护 '+enabled.length+' 条合法组合）',disabled:false});
+ });
+ return out
+}
+/* 下拉选项 = 逻辑字典里出现过的解剖部位；当前选中项即使部位已被删也保留一条，
+   避免筛选条件被静默清空。 */
+function getSourceErrorReasonOptions(){
+ var groups=sourceReasonGroups(),html=[],hit=false;
+ groups.forEach(function(group){
+  if(reportDataState.errorReason===group.code)hit=true;
+  html.push('<option value="'+sourceReasonEscape(group.code)+'" title="'+sourceReasonEscape(sourceReasonGroupHint(group))+'" '+(reportDataState.errorReason===group.code?'selected':'')+'>'+sourceReasonEscape(sourceReasonLabel(group))+'</option>')
+ });
+ if(reportDataState.errorReason&&!hit)html.push('<option value="'+sourceReasonEscape(reportDataState.errorReason)+'" selected>（该部位已不在逻辑字典）</option>');
+ return html.join('')
+}
+function renderSourceErrorReasonFilter(){
+ var options=getSourceErrorReasonOptions();
+ if(!options)return '<select disabled title="逻辑字典里还没有规则，请先到「字典管理 ▸ 逻辑字典」维护部位 × 病理组合"><option value="">暂无逻辑字典规则</option></select>';
+ return '<select id="sourceErrorReasonFilter" class="his-reason-select" style="max-width:180px" title="按命中逻辑字典的部位筛选：该记录的部位×病理组合不在规范组合内，或该组合已在字典中停用" onchange="reportDataState.errorReason=this.value;renderPage(\'datamgmt-source\')"><option value="">全部原因</option>'+options+'</select>'
+}
+
+function resetSourceFilters(){reportDataState.keyword='';reportDataState.sourceType='';reportDataState.cardStatus='';reportDataState.cardType='';reportDataState.errorReason='';renderPage('datamgmt-source')}
 
 /* 作废源数据：从上报数据列表移除，转入「作废卡管理」。记录作废时间与操作人，便于留痕。 */
 var voidedSourceRecords=[];
@@ -221,7 +343,7 @@ var rows=getVisibleSourceData();
 var tableRows=rows.map(function(record){var card=(window.reportCardListData||[]).find(function(item){return item.idNo===record.idNo||record.linkedCards.includes(item.id)})||{};var age=card.birth?Math.floor((new Date()-new Date(card.birth))/(365.25*24*3600*1000)):'-';var follow=(window.reportCardFollowup||{})[card.id]||{};var linkedCardId=record.linkedCards.length?record.linkedCards[0]:'';var editAction=linkedCardId?'cardListEdit(\''+linkedCardId+'\')':'toast(\'请先生成报告卡后再编辑\',\'error\')';var viewBtn='<button class="btn btn-ghost btn-xs" onclick="openSourceDataDetail(\''+record.id+'\')">查看</button> ';var editBtn='<button class="btn btn-primary btn-xs" onclick="'+editAction+'">编辑</button> ';var voidBtn='<button class="btn btn-danger btn-xs" onclick="voidSourceData(\''+record.id+'\')">作废</button>';var sourceActions='<td class="sticky-col">'+viewBtn+(linkedCardId?editBtn+voidBtn:'<span class="badge badge-muted">不可编辑</span>'+voidBtn)+'</td>';return '<tr><td>'+sourceBadge(record.validation)+'</td><td>'+record.name+'</td><td>'+record.idNo+'</td><td>'+(card.sex||'-')+'</td><td>'+age+'</td><td>'+(card.birth||'-')+'</td><td>'+record.current.site+'</td><td>'+(record.current.icd10||'-')+'</td><td>'+(card.diagnosisDate||'-')+'</td><td>'+(follow.state||'-')+'</td><td>'+(follow.dlc||'-')+'</td><td>'+record.org+'</td><td>'+record.sourceType+'</td><td>'+record.uploadTime.slice(0,10)+'</td>'+sourceActions+'</tr>'}).join('');
 /* 「+ 添加」「批量添加」入口已下线：上报数据只能经「批量登记」页面导入（collection-batch）。
    顶部工具条随之整体移除，页面直接从筛选面板开始；导出Excel 仍保留在筛选区操作按钮里。 */
-return '<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter" style="min-width:200px"><label>行政区划</label>'+renderRegionCascader()+'</div><div class="form-group"><label>校验状态</label><select onchange="reportDataState.cardStatus=this.value;renderPage(\'datamgmt-source\')"><option value="">全部状态</option><option value="linked" '+(reportDataState.cardStatus==='linked'?'selected':'')+'>已关联报告卡</option><option value="unlinked" '+(reportDataState.cardStatus==='unlinked'?'selected':'')+'>未关联报告卡</option></select></div><div class="form-group"><label>日期类型</label><select><option>上传日期</option><option>确诊日期</option></select></div><div class="form-group date-group"><label>日期区间</label>'+renderDateRangePicker('dr_source','','')+'</div><div class="form-group search-group"><label>检索内容</label><input type="text" placeholder="源数据编号 / 姓名 / 身份证号" value="'+reportDataState.keyword+'" oninput="reportDataState.keyword=this.value;renderPage(\'datamgmt-source\')"></div><div class="filter-actions"><button class="btn btn-ghost btn-sm" onclick="resetSourceFilters()">重置</button><button class="btn btn-outline btn-sm" onclick="toast(\'导出Excel中...\')">导出Excel</button></div></div><div style="margin-bottom:8px;color:#667085;font-size:13px">共 '+rows.length+' 条源数据</div><div class="table-wrap"><table class="data-table" style="margin:0;min-width:1900px"><thead><tr><th class="code">校验状态</th><th class="txt">姓名</th><th class="txt">身份证号码</th><th class="code">性别</th><th class="num">年龄</th><th class="code">出生日期</th><th class="txt">发病部位</th><th class="txt">ICD10</th><th class="code">确诊日期</th><th class="code">最后接触状态</th><th class="code">最后接触时间</th><th class="txt">报告单位</th><th class="txt">来源类型</th><th class="code">上传日期</th><th class="sticky-col">操作</th></tr></thead><tbody>'+(tableRows||'<tr><td colspan="15" style="text-align:center;padding:36px;color:#98a2b3">当前筛选条件下没有源数据</td></tr>')+'</tbody></table></div></div></div>'
+return '<div class="panel"><div class="panel-body"><div class="filter-toolbar"><div class="form-group region-filter" style="min-width:200px"><label>行政区划</label>'+renderRegionCascader()+'</div><div class="form-group"><label>上报来源</label><select onchange="reportDataState.sourceType=this.value;renderPage(\'datamgmt-source\')"><option value="">全部来源</option>'+getSourceTypeOptions()+'</select></div><div class="form-group"><label>校验状态</label><select onchange="reportDataState.cardStatus=this.value;renderPage(\'datamgmt-source\')"><option value="">全部状态</option><option value="linked" '+(reportDataState.cardStatus==='linked'?'selected':'')+'>已关联报告卡</option><option value="unlinked" '+(reportDataState.cardStatus==='unlinked'?'selected':'')+'>未关联报告卡</option></select></div><div class="form-group reason-group"><label>错误原因</label>'+renderSourceErrorReasonFilter()+'</div><div class="form-group"><label>日期类型</label><select><option>上传日期</option><option>确诊日期</option></select></div><div class="form-group date-group"><label>日期区间</label>'+renderDateRangePicker('dr_source','','')+'</div><div class="form-group search-group"><label>检索内容</label><input type="text" placeholder="源数据编号 / 姓名 / 身份证号" value="'+reportDataState.keyword+'" oninput="reportDataState.keyword=this.value;renderPage(\'datamgmt-source\')"></div><div class="filter-actions"><button class="btn btn-ghost btn-sm" onclick="resetSourceFilters()">重置</button><button class="btn btn-outline btn-sm" onclick="toast(\'导出Excel中...\')">导出Excel</button></div></div><div style="margin-bottom:8px;color:#667085;font-size:13px">共 '+rows.length+' 条源数据</div><div class="table-wrap"><table class="data-table" style="margin:0;min-width:1900px"><thead><tr><th class="code">校验状态</th><th class="txt">姓名</th><th class="txt">身份证号码</th><th class="code">性别</th><th class="num">年龄</th><th class="code">出生日期</th><th class="txt">发病部位</th><th class="txt">ICD10</th><th class="code">确诊日期</th><th class="code">最后接触状态</th><th class="code">最后接触时间</th><th class="txt">报告单位</th><th class="txt">来源类型</th><th class="code">上传日期</th><th class="sticky-col">操作</th></tr></thead><tbody>'+(tableRows||'<tr><td colspan="15" style="text-align:center;padding:36px;color:#98a2b3">当前筛选条件下没有源数据</td></tr>')+'</tbody></table></div></div></div>'
 }
 
 /* 「我的待办」页签在接单 / 复核后要就地重绘本页：

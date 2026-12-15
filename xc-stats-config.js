@@ -46,7 +46,6 @@
     return XR.page({
       id: 'xc-stats-config',
       title: '统计分析与数据管理',
-      sub: '分析、导出、配置三个分区平级展示：统计类重结果、弱化操作；配置类虽低频但对系统管理员是主职，不做折叠隐藏。',
       step: 'xc-stats-config',
       actions: '<button class="btn btn-ghost btn-sm" data-xc="dictHelp">口径说明 ⓘ</button>',
       body: body

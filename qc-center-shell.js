@@ -68,9 +68,7 @@
   var LS_ESC = 'jx.qcc.escalate.v1';
   QCC.SLA_DEFAULT = { '一般': 72, '重要': 48, '严重': 24 };
   QCC.ESCALATE_DEFAULT = {
-    onOverdue: true,        /* 超过处理时限 → 状态转「已升级」并通知责任人 */
-    notifyReviewer: true,   /* 升级时通知督办人（质控员） */
-    remindAt2x: true        /* 超时达到时限两倍 → 上报管理员督办 */
+    onOverdue: true         /* 超过处理时限 → 状态转「已升级」并通知责任人 */
   };
   function readCfg(key, def) {
     var raw = QCC.store.get(key);
@@ -146,6 +144,32 @@
   /* 审核人（质控员）的信箱：待验证 / 督办 / 转派申请类通知都发给这位。
      与种子时间线里的「质控员 · 黄文斌」是同一个人。 */
   QCC.REVIEWER_ID = 'S010';
+
+  /* 户籍城市 → 对应登记处。归属按患者户籍地自动路由到登记处，不人工挑机构。
+     表里没覆盖到（户籍缺失 / 外省 / 未知城市）的，兜底到省级登记中心。 */
+  QCC.CITY_REGISTRY = {
+    '南昌市': '南昌市肿瘤登记处',
+    '赣州市': '赣州市肿瘤登记处',
+    '九江市': '九江市肿瘤登记处',
+    '上饶市': '上饶市肿瘤登记处',
+    '宜春市': '宜春市肿瘤登记处',
+    '景德镇市': '景德镇市肿瘤登记处',
+    '萍乡市': '萍乡市肿瘤登记处',
+    '抚州市': '抚州市肿瘤登记处',
+    '吉安市': '吉安市肿瘤登记处',
+    '鹰潭市': '鹰潭市肿瘤登记处',
+    '新余市': '新余市肿瘤登记处'
+  };
+  QCC.FALLBACK_REGISTRY = '江西省肿瘤登记中心';
+
+  /* 按事件户籍地路由归属登记处：返回 { city, org, dept, matched }。
+     只落归属机构 / 科室，不指定具体责任人；责任人由登记处内部接单。 */
+  QCC.routeRegistry = function (e) {
+    var ref = (e && e.recordRef) || {};
+    var city = ref.city || '';
+    var org = QCC.CITY_REGISTRY[city] || QCC.FALLBACK_REGISTRY;
+    return { city: city, org: org, dept: '登记处', matched: !!QCC.CITY_REGISTRY[city] };
+  };
 
   /* ---------------- 在岗状态 ----------------
      目录里写死的 duty 是默认值；界面上改过的（标记休假 / 恢复在岗）只把差异存进存档，
@@ -420,89 +444,101 @@
       var sla = QCC.slaOf(severity);
       var created = parseTime(createdAt);
       var due = new Date(created.getTime() + sla * 3600000);
+      var st = QCC.STAFF.filter(function (s) { return s.id === ownerId; })[0];
+      /* 无责任人：归属按户籍自动路由到登记处，不派具体人；有责任人：保留历史归属与责任人 */
+      var route = QCC.routeRegistry({ recordRef: ref });
+      var timeline = tl || [{ t: createdAt, type: '创建', by: '登记处 · 县级', note: '录入偏差事件' }];
+      if (!st) {
+        var rt = route.matched ? '按户籍（' + (route.city || '—') + '）自动分派至 ' + route.org
+          : '未匹配到户籍地登记处，兜底至 ' + route.org;
+        timeline.push({ t: createdAt, type: '自动分派', by: '系统', note: rt });
+      }
       var e = {
         id: id, summary: summary, recordRef: ref,
-        dept: dept, doctor: doctor, hospital: hospital,
+        dept: st ? dept : route.dept, doctor: st ? doctor : '', hospital: st ? hospital : route.org,
         severity: severity, status: status,
-        ownerId: ownerId || '', ownerName: '',
+        ownerId: st ? st.id : '', ownerName: st ? st.name : '',
         createdAt: createdAt, createdBy: '登记处 · 县级',
         dueAt: fmt(due),
         description: extra && extra.description || summary,
         source: extra && extra.source || '登记报告卡',
-        timeline: tl || [{ t: createdAt, type: '创建', by: '登记处 · 县级', note: '录入偏差事件' }]
+        trigger: extra && extra.trigger || 'manual',
+        ruleCode: extra && extra.ruleCode || '',
+        portraitField: extra && extra.portraitField || '',
+        portraitFieldLabel: extra && extra.portraitFieldLabel || extra && extra.portraitField || '',
+        recordOrg: st ? hospital : route.org,
+        timeline: timeline
       };
-      var st = QCC.STAFF.filter(function (s) { return s.id === e.ownerId; })[0];
-      if (st) e.ownerName = st.name;
       return e;
     }
 
     var events = [
       ev('DX-2026-0001', '病理分级「中分化」与病理报告原文「低分化」不一致',
-        { patient: '陈建国', cardNo: 'JX-2026-000318', recordId: 'TE001' },
+        { patient: '陈建国', cardNo: 'JX-2026-000318', recordId: 'TE001', city: '南昌市' },
         '病理科', '吴丽华', '江西省肿瘤医院', '严重', '已升级', 'S007', -3, 9,
         [{ t: stamp(-3, 9, 0), type: '创建', by: '登记处 · 县级', note: '影像与病理比对发现分级不符' },
          { t: stamp(-3, 9, 30), type: '分配', by: '质控员 · 黄文斌', note: '指定责任科室：病理科' },
          { t: stamp(-2, 9, 30), type: '升级', by: '系统定时任务', note: '超过 24 小时处理时限，自动升级' }],
-        { description: '登记卡病理分级为「中分化」，病理报告原文为「低分化腺癌」。分级直接影响分期与预后判断，需核对原始报告后修正。' }),
+        { description: '登记卡病理分级为「中分化」，病理报告原文为「低分化腺癌」。分级直接影响分期与预后判断，需核对原始报告后修正。', portraitField: '病理类型', portraitFieldLabel: '病理类型' }),
       ev('DX-2026-0002', '死亡日期早于末次随访日期',
-        { patient: '赵德顺', cardNo: 'JX-2026-000781', recordId: 'TE003' },
+        { patient: '赵德顺', cardNo: 'JX-2026-000781', recordId: 'TE003', city: '九江市' },
         '肿瘤内科', '王建国', '江西省肿瘤医院', '严重', '处理中', 'S001', -1, 14,
         [{ t: stamp(-1, 14, 0), type: '创建', by: '登记处 · 县级', note: '死亡登记与随访记录时间倒挂' },
          { t: stamp(-1, 15, 10), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：王建国' }],
-        { description: '死亡登记日期 2026-08-26，随访记录末次联系时间 2026-10-20，二者矛盾。' }),
+        { description: '死亡登记日期 2026-08-26，随访记录末次联系时间 2026-10-20，二者矛盾。', trigger: 'scan', ruleCode: 'R-DATE', portraitField: '末次随访日期', portraitFieldLabel: '末次随访日期' }),
       ev('DX-2026-0003', 'ICD-10 编码 C34 与病理类型「小细胞癌」不匹配',
-        { patient: '李志强', cardNo: 'JX-2026-000488', recordId: 'TE005' },
+        { patient: '李志强', cardNo: 'JX-2026-000488', recordId: 'TE005', city: '宜春市' },
         '病案室', '孙玉梅', '江西省肿瘤医院', '重要', '已修正', 'S009', -6, 11,
         [{ t: stamp(-6, 11, 0), type: '创建', by: '登记处 · 县级', note: '编码校验规则命中' },
          { t: stamp(-6, 13, 0), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：孙玉梅' },
          { t: stamp(-4, 10, 20), type: '提交修正', by: '孙玉梅', note: '核对病案首页后按病理报告修正形态码' }],
-        { description: '部位码 C34.9 无误，形态码与小细胞癌不符，需修正为 8041/3。' }),
-      ev('DX-2026-0004', '同一患者两份报告卡身份证号不一致',
-        { patient: '刘雅琴', cardNo: 'JX-2026-000356', recordId: 'TE002' },
+        { description: '部位码 C34.9 无误，形态码与小细胞癌不符，需修正为 8041/3。', portraitField: 'ICD-O-3', portraitFieldLabel: 'ICD-O-3' }),
+      ev('DX-2026-0004', '病理类型记录与病理报告原文不符',
+        { patient: '刘雅琴', cardNo: 'JX-2026-000356', recordId: 'TE002', city: '赣州市' },
         '登记处', '黄文斌', '江西省肿瘤登记中心', '重要', '已验证', 'S010', -9, 10,
-        [{ t: stamp(-9, 10, 0), type: '创建', by: '登记处 · 县级', note: '跨系统身份匹配冲突' },
+        [{ t: stamp(-9, 10, 0), type: '创建', by: '登记处 · 县级', note: '核对病理记录时发现病理类型不一致' },
          { t: stamp(-9, 10, 40), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：黄文斌' },
-         { t: stamp(-8, 15, 0), type: '提交修正', by: '黄文斌', note: '以身份证原件为准统一为 360702197808152345' },
-         { t: stamp(-7, 9, 20), type: '验证通过', by: '质控员 · 黄文斌', note: '已核对原件' }],
-        { description: '报告卡 A 末四位 2345，报告卡 B 末四位 2354，疑为录入错位。' }),
+         { t: stamp(-8, 15, 0), type: '提交修正', by: '黄文斌', note: '核对病理报告后修正病理类型' },
+         { t: stamp(-7, 9, 20), type: '验证通过', by: '质控员 · 黄文斌', note: '已核对病理报告' }],
+        { description: '报告卡病理类型与病理报告原文不一致，需核对病理报告后修正。', portraitField: '病理类型', portraitFieldLabel: '病理类型' }),
       ev('DX-2026-0005', '治疗方式「靶向」但无分子病理检测记录',
-        { patient: '王秀兰', cardNo: 'JX-2026-000342', recordId: 'TE004' },
+        { patient: '王秀兰', cardNo: 'JX-2026-000342', recordId: 'TE004', city: '上饶市' },
         '肿瘤内科', '李慧敏', '江西省肿瘤医院', '一般', '待分配', '', -0.2, 8,
         [{ t: stamp(0, 8, 0), type: '创建', by: '登记处 · 县级', note: '治疗与检测记录不匹配' }],
-        { description: '登记靶向治疗，但分子病理检测结果为空，需确认是否漏填检测记录。' }),
+        { description: '登记靶向治疗，但分子病理检测结果为空，需确认是否漏填检测记录。', portraitField: '治疗方式', portraitFieldLabel: '治疗方式' }),
       ev('DX-2026-0006', '分期 IV 期但远处转移记录为「无」',
-        { patient: '赵德顺', cardNo: 'JX-2026-000781', recordId: 'TE003' },
+        { patient: '赵德顺', cardNo: 'JX-2026-000781', recordId: 'TE003', city: '九江市' },
         '影像科', '郑海涛', '江西省肿瘤医院', '重要', '处理中', 'S008', -2, 16,
         [{ t: stamp(-2, 16, 0), type: '创建', by: '质控员 · 黄文斌', note: '分期与转移字段矛盾' },
          { t: stamp(-2, 16, 30), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：郑海涛' }],
-        { description: '分期判定 IV 期，但远处转移字段填「无远处转移」，二者不能同时成立。' }),
-      ev('DX-2026-0007', '报告卡编号重复但患者信息不同',
-        { patient: '李志强', cardNo: 'JX-2026-000488', recordId: 'TE005' },
+        { description: '分期判定 IV 期，但远处转移字段填「无远处转移」，二者不能同时成立。', portraitField: '分期', portraitFieldLabel: '分期' }),
+      ev('DX-2026-0007', '治疗方式记录与执行记录不一致',
+        { patient: '李志强', cardNo: 'JX-2026-000488', recordId: 'TE005', city: '宜春市' },
         '登记处', '黄文斌', '江西省肿瘤登记中心', '严重', '关闭', 'S010', -14, 9,
-        [{ t: stamp(-14, 9, 0), type: '创建', by: '登记处 · 县级', note: '查重规则命中' },
+        [{ t: stamp(-14, 9, 0), type: '创建', by: '登记处 · 县级', note: '治疗记录与执行记录比对' },
          { t: stamp(-14, 9, 30), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：黄文斌' },
-         { t: stamp(-13, 11, 0), type: '提交修正', by: '黄文斌', note: '确认为录入串号，已作废重复卡' },
-         { t: stamp(-12, 10, 0), type: '验证通过', by: '质控员 · 黄文斌', note: '重复卡已作废' },
+         { t: stamp(-13, 11, 0), type: '提交修正', by: '黄文斌', note: '核对治疗执行记录后修正治疗方式' },
+         { t: stamp(-12, 10, 0), type: '验证通过', by: '质控员 · 黄文斌', note: '执行记录已核对一致' },
          { t: stamp(-12, 10, 30), type: '关闭', by: '管理员 · 系统治理', note: '闭环归档' }],
-        { description: '两条记录共用同一报告卡编号，姓名与身份证号不同，判定为串号。' }),
+        { description: '治疗方式填报与实际执行记录不一致，需核对治疗执行明细后修正。', portraitField: '治疗方式', portraitFieldLabel: '治疗方式' }),
       ev('DX-2026-0008', '首次治疗日期早于确诊日期',
-        { patient: '刘雅琴', cardNo: 'JX-2026-000356', recordId: 'TE002' },
+        { patient: '刘雅琴', cardNo: 'JX-2026-000356', recordId: 'TE002', city: '赣州市' },
         '外科', '陈志远', '江西省肿瘤医院', '重要', '已升级', 'S005', -2, 10,
         [{ t: stamp(-2, 10, 0), type: '创建', by: '登记处 · 县级', note: '诊疗时序异常' },
          { t: stamp(-2, 10, 30), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：陈志远' },
          { t: stamp(-1, 10, 30), type: '升级', by: '系统定时任务', note: '超过 48 小时处理时限，自动升级' }],
-        { description: '手术日期 2026-04-08，确诊日期 2026-03-27，治疗记录中存在更早的操作日期 2026-03-18。' }),
+        { description: '手术日期 2026-04-08，确诊日期 2026-03-27，治疗记录中存在更早的操作日期 2026-03-18。', trigger: 'scan', ruleCode: 'R-DATE', portraitField: '首次治疗日期', portraitFieldLabel: '首次治疗日期' }),
       ev('DX-2026-0009', '随访状态「失访」但最近一次随访为 7 天内',
-        { patient: '周文君', cardNo: 'JX-2026-000912', recordId: '' },
+        { patient: '周文君', cardNo: 'JX-2026-000912', recordId: '', city: '赣州市' },
         '肿瘤内科', '徐静', '赣州市人民医院', '一般', '处理中', 'S011', -4, 15,
         [{ t: stamp(-4, 15, 0), type: '创建', by: '登记处 · 县级', note: '随访状态与随访时间矛盾' },
          { t: stamp(-4, 15, 20), type: '分配', by: '质控员 · 黄文斌', note: '指定责任人：徐静' }],
-        { description: '随访状态标记失访，但末次随访日期距今日仅 6 天，需确认状态是否误标。' }),
+        { description: '随访状态标记失访，但末次随访日期距今日仅 6 天，需确认状态是否误标。', portraitField: '随访状态', portraitFieldLabel: '随访状态' }),
       ev('DX-2026-0010', '病理报告缺失但 TNM 分期已填写',
         { patient: '何伟东', cardNo: 'JX-2026-001103', recordId: '' },
         '病理科', '吴丽华', '江西省肿瘤医院', '一般', '待分配', '', -0.8, 9,
         [{ t: stamp(0, 9, 0), type: '创建', by: '质控员 · 黄文斌', note: '分期依据不足' }],
-        { description: 'TNM 分期为 pT2N0M0，但病理报告未归档，分期缺少病理依据。' })
+        { description: 'TNM 分期为 pT2N0M0，但病理报告未归档，分期缺少病理依据。', trigger: 'scan', ruleCode: 'R-MISS', portraitField: '诊断依据', portraitFieldLabel: '诊断依据' })
     ];
 
     var corrections = [
@@ -557,14 +593,11 @@
 
     return {
       version: 2,
-      seq: { 'DX': 10, 'CX': 5, 'KB': 6, 'QC': 8, 'AL': 6 },
+      seq: { 'DX': 10, 'CX': 5, 'KB': 6, 'QC': 8 },
       events: events,
       corrections: corrections,
       kb: kb,
       versions: {},
-      terminal: seedTerminal(),   /* P13 终末期数据，按患者 idNo 存 */
-      rounds: seedRounds(),       /* P14 多轮质控任务 */
-      alerts: seedAlerts(),       /* P15 预警中心 */
       rules: seedRules(),         /* P16/P17 质控规则库与版本历史 */
       archives: seedArchives(),   /* P19/P20/P21 终末画像归档 */
       reports: [],                /* P16 回溯验证报告（按需生成） */
@@ -576,99 +609,6 @@
       /* 休假的预计返岗日期（按人），到期未恢复在岗时提醒 */
       staffLeave: {}
     };
-  }
-
-  /* ---------------- 模块五种子：终末期数据 / 多轮质控 / 预警 ---------------- */
-  /* 终末数据 P13：按患者身份证号存一份，字段来自方案 6.2。
-     生存状态选「死亡」后，死亡相关字段才展开——展开逻辑在视图层，这里只存全量字段。 */
-  function seedTerminal() {
-    var out = {};
-    function put(idNo, d) { out[idNo] = d; }
-    put('360102196305121234', {           /* 陈建国：存活，随访中 */
-      vitalStatus: '存活', ecog: 1, ecogDate: stamp(-30, 9, 0),
-      deathDate: '', deathCause: '', deathCauseCode: '', deathTumorRel: '',
-      treatmentEffect: { best: 'SD', last: 'SD', evalDate: stamp(-30, 9, 0) },
-      followUps: [
-        { date: stamp(-30, 9, 0), text: '术后辅助化疗第 3 周期，耐受可，ECOG 1' },
-        { date: stamp(-75, 10, 0), text: '复查 CT 未见复发征象，继续辅助化疗' }
-      ],
-      updatedAt: stamp(-30, 9, 0), updatedBy: '王建国'
-    });
-    put('360402195502283456', {           /* 赵德顺：死亡，IV 期胃癌 */
-      vitalStatus: '死亡', ecog: 3, ecogDate: stamp(-110, 10, 0),
-      deathDate: stamp(-95, 14, 0), deathCause: '胃恶性肿瘤', deathCauseCode: 'C16.9',
-      deathTumorRel: '肿瘤相关', deathPlace: '医院',
-      treatmentEffect: { best: 'PD', last: 'PD', evalDate: stamp(-120, 10, 0) },
-      followUps: [
-        { date: stamp(-110, 10, 0), text: '姑息一线化疗后出现腹膜转移进展，ECOG 3' },
-        { date: stamp(-100, 9, 0), text: '转入安宁疗护，对症支持' }
-      ],
-      updatedAt: stamp(-95, 14, 0), updatedBy: '王建国'
-    });
-    put('360702197808152345', {           /* 刘雅琴：存活，内分泌维持 */
-      vitalStatus: '存活', ecog: 0, ecogDate: stamp(-20, 9, 0),
-      deathDate: '', deathCause: '', deathCauseCode: '', deathTumorRel: '',
-      treatmentEffect: { best: 'CR', last: 'CR', evalDate: stamp(-20, 9, 0) },
-      followUps: [{ date: stamp(-20, 9, 0), text: '内分泌维持治疗中，无不适，ECOG 0' }],
-      updatedAt: stamp(-20, 9, 0), updatedBy: '李慧敏'
-    });
-    put('361100198006125871', {           /* 王秀兰：存活，术后随访 */
-      vitalStatus: '存活', ecog: 0, ecogDate: stamp(-40, 9, 0),
-      deathDate: '', deathCause: '', deathCauseCode: '', deathTumorRel: '',
-      treatmentEffect: { best: 'CR', last: 'CR', evalDate: stamp(-40, 9, 0) },
-      followUps: [{ date: stamp(-40, 9, 0), text: 'TACE 后复查 CR，继续随访' }],
-      updatedAt: stamp(-40, 9, 0), updatedBy: '王建国'
-    });
-    return out;
-  }
-
-  /* 多轮质控 P14：同一患者可被多轮质控，round 递增；
-     任务详情复用事件详情结构，这里存质控专属字段（round / risk / 关联事件）。 */
-  function seedRounds() {
-    function r(id, patient, idNo, tumorId, round, risk, status, dept, doctor, createdDays, eventId, note) {
-      return {
-        id: id, patient: patient, patientIdNo: idNo, tumorId: tumorId || '',
-        round: round, risk: risk, status: status,
-        dept: dept, doctor: doctor,
-        createdAt: stamp(createdDays, 10, 0),
-        eventId: eventId || '', note: note || '',
-        timeline: [{ t: stamp(createdDays, 10, 0), type: '创建', by: '质控员 · 黄文斌', note: '第 ' + round + ' 轮质控发起' }]
-      };
-    }
-    return [
-      r('QC-2026-0001', '赵德顺', '360402195502283456', 'TE003', 2, '高', '关闭', '肿瘤内科', '王建国', -30, 'DX-2026-0002', '第 2 轮复核死亡一致性'),
-      r('QC-2026-0002', '赵德顺', '360402195502283456', 'TE003', 3, '高', '处理中', '肿瘤内科', '王建国', -6, 'DX-2026-0006', '第 3 轮：分期与转移字段矛盾'),
-      r('QC-2026-0003', '陈建国', '360102196305121234', 'TE001', 1, '中', '已修正', '病理科', '吴丽华', -12, 'DX-2026-0001', '第 1 轮：病理分级核对'),
-      r('QC-2026-0004', '陈建国', '360102196305121234', 'TE001', 2, '中', '处理中', '病案室', '孙玉梅', -4, '', '第 2 轮：编码与首页一致性'),
-      r('QC-2026-0005', '刘雅琴', '360702197808152345', 'TE002', 1, '低', '已验证', '外科', '陈志远', -18, 'DX-2026-0008', '第 1 轮：诊疗时序核对'),
-      r('QC-2026-0006', '王秀兰', '361100198006125871', 'TE004', 1, '低', '关闭', '肿瘤内科', '李慧敏', -25, '', '第 1 轮：治疗与检测匹配'),
-      r('QC-2026-0007', '李志强', '361000196011152330', 'TE005', 1, '高', '待分配', '外科', '陈志远', -1, '', '第 1 轮：病理与编码不符'),
-      r('QC-2026-0008', '陈建国', '360102196305121234', 'TE001B', 1, '中', '待分配', '病案室', '孙玉梅', -0.5, '', '第 1 轮：第二原发瘤例入组核对')
-    ];
-  }
-
-  /* 预警中心 P15：触发规则 + 关联患者 / 任务 + 处理状态 */
-  function seedAlerts() {
-    function a(id, content, rule, patient, tumorId, eventId, taskId, days, status, level) {
-      return {
-        id: id, content: content, rule: rule,
-        patient: patient, tumorId: tumorId || '',
-        eventId: eventId || '', taskId: taskId || '',
-        createdAt: stamp(days, 9, 0),
-        status: status || '待处理',
-        level: level || '中',
-        handledAt: status === '已处理' ? stamp(days + 1, 10, 0) : '',
-        handledBy: status === '已处理' ? '黄文斌' : ''
-      };
-    }
-    return [
-      a('AL-2026-0001', '生存状态为存活但已登记死亡日期，二者不能同时成立', '生存与死亡结局一致性', '赵德顺', 'TE003', 'DX-2026-0002', 'QC-2026-0002', -2, '待处理', '高'),
-      a('AL-2026-0002', '分期为 IV 期，但远处转移字段填写「无远处转移」', '分期与转移字段匹配', '赵德顺', 'TE003', 'DX-2026-0006', 'QC-2026-0002', -2, '待处理', '高'),
-      a('AL-2026-0003', '病理分级与病理报告原文不一致，已升级超过 24 小时未处理', '处理时限超时', '陈建国', 'TE001', 'DX-2026-0001', 'QC-2026-0003', -1, '待处理', '高'),
-      a('AL-2026-0004', '死亡原因编码缺失，终末数据不完整', '终末数据完整度', '赵德顺', 'TE003', '', '', -5, '已处理', '中'),
-      a('AL-2026-0005', '末次随访日期距统计截止日超过 180 天，可能已失访', '随访时效', '王秀兰', 'TE004', '', '', -8, '已处理', '低'),
-      a('AL-2026-0006', '同一患者存在两份报告卡，身份证号不一致', '跨系统身份匹配冲突', '刘雅琴', 'TE002', 'DX-2026-0004', 'QC-2026-0005', -10, '已处理', '中')
-    ];
   }
 
   /* ---------------- 模块六种子：质控规则库 ---------------- */
@@ -727,6 +667,8 @@
         status: status,                       /* 待归档 | 已归档 */
         snapshotAt: snapDays != null ? stamp(snapDays, 9, 0) : '',
         sources: sources,
+        /* 已完成质控轮次：待归档记录的本次质控 = 该值 + 1 */
+        qcRound: archived ? (archived.round || 1) : undefined,
         archivedAt: archived ? archived.at : '',
         archivedBy: archived ? archived.by : '',
         access: archived ? archived.access : '',
@@ -734,7 +676,9 @@
         logs: archived ? archived.logs : []
       };
     }
-    function log(t, type, by, note) { return { t: t, type: type, by: by, note: note || '' }; }
+    function log(t, type, by, note, round) {
+      return { t: t, type: type, by: by, note: note || '', round: round == null ? undefined : Number(round) };
+    }
     return [
       arc('AR-2026-0001', '陈建国', '360102196305121234', '肿瘤内科', 'TE001', '待归档', -2, [
         src('登记报告卡', { grade: '中分化', stage: 'III期', diagDate: '2026-02-02', deathDate: '', vitalStatus: '存活' }),
@@ -751,11 +695,11 @@
         src('病理系统', { stage: 'II期', path: '浸润性导管癌', diagDate: '2026-03-27', vitalStatus: '存活' }),
         src('随访系统', { stage: 'II期', path: '浸润性导管癌', diagDate: '2026-03-27', vitalStatus: '存活' })
       ], {
-        at: stamp(-11, 15, 0), by: '黄文斌', access: '全院可见',
+        at: stamp(-11, 15, 0), by: '黄文斌', access: '全院可见', round: 1,
         logs: [
-          log(stamp(-12, 9, 0), '生成快照', '黄文斌', '含 12 个字段 × 3 个数据源'),
-          log(stamp(-12, 9, 30), '一致性校验', '黄文斌', '共校验 12 个字段，无差异'),
-          log(stamp(-11, 15, 0), '归档', '黄文斌', '访问权限：全院可见')
+          log(stamp(-12, 9, 0), '生成快照', '黄文斌', '第 1 轮质控 · 含 12 个字段 × 3 个数据源', 1),
+          log(stamp(-12, 9, 30), '一致性校验', '黄文斌', '第 1 轮质控 · 共校验 12 个字段，无差异', 1),
+          log(stamp(-11, 15, 0), '归档', '黄文斌', '第 1 轮质控通过 · 访问权限：全院可见', 1)
         ]
       }),
       arc('AR-2026-0004', '王秀兰', '361100198006125871', '肿瘤内科', 'TE004', '待归档', -5, [
@@ -768,11 +712,14 @@
         src('病理系统', { stage: 'III期', path: '鳞状细胞癌', diagDate: '2026-04-18', vitalStatus: '存活' }),
         src('随访系统', { stage: 'III期', path: '鳞状细胞癌', diagDate: '2026-04-18', vitalStatus: '存活' })
       ], {
-        at: stamp(-19, 11, 0), by: '黄文斌', access: '仅本科室可见',
+        at: stamp(-19, 11, 0), by: '黄文斌', access: '仅本科室可见', round: 2,
         logs: [
-          log(stamp(-20, 9, 0), '生成快照', '黄文斌', '含 12 个字段 × 3 个数据源'),
-          log(stamp(-20, 9, 20), '一致性校验', '黄文斌', '共校验 12 个字段，无差异'),
-          log(stamp(-19, 11, 0), '归档', '黄文斌', '访问权限：仅本科室可见'),
+          log(stamp(-21, 9, 0), '生成快照', '黄文斌', '第 1 轮质控 · 含 12 个字段 × 3 个数据源', 1),
+          log(stamp(-21, 9, 20), '一致性校验', '黄文斌', '第 1 轮质控 · 共校验 12 个字段，2 处差异已人工选定', 1),
+          log(stamp(-21, 10, 0), '差异选值', '黄文斌', '第 1 轮质控 · 2 处差异已选定统一口径', 1),
+          log(stamp(-20, 9, 0), '生成快照', '黄文斌', '第 2 轮质控 · 含 12 个字段 × 3 个数据源', 2),
+          log(stamp(-20, 9, 20), '一致性校验', '黄文斌', '第 2 轮质控 · 共校验 12 个字段，无差异', 2),
+          log(stamp(-19, 11, 0), '归档', '黄文斌', '第 2 轮质控通过 · 访问权限：仅本科室可见', 2),
           log(stamp(-18, 14, 0), '导出', '陈志远', '导出归档 PDF')
         ]
       })
@@ -781,7 +728,7 @@
 
   /* ---------------- 数据层 ---------------- */
   QCC.db = {
-    events: [], corrections: [], kb: [], versions: {}, terminal: {}, rounds: [], alerts: [],
+    events: [], corrections: [], kb: [], versions: {},
     rules: [], archives: [], reports: [], notifications: [], seq: {}
   };
 
@@ -1020,11 +967,6 @@
             corrections: d.corrections || [],
             kb: d.kb || [],
             versions: d.versions || {},
-            /* 模块五的数据在已存的旧库（version 1）里不存在，按空值回填，
-               由 seedTerminal / seedRounds / seedAlerts 的兜底补齐，避免老存档一片空白 */
-            terminal: d.terminal || {},
-            rounds: d.rounds || [],
-            alerts: d.alerts || [],
             /* 模块六~七同样按空值回填，老存档不会因为缺键而白屏 */
             rules: d.rules || [],
             archives: d.archives || [],
@@ -1035,6 +977,13 @@
             staffDuty: d.staffDuty || {},
             staffLeave: d.staffLeave || {}
           };
+          /* 存量清洗：早先版本会把患者姓名用括号拼进偏差原因标题（如「XX（陈爱国）」），
+             新口径标题只写问题、患者由记录归属单独展示。载入老存档时剥掉末尾的人名括号。 */
+          (QCC.db.events || []).forEach(function (e) {
+            var ref = e.recordRef || {};
+            var m = /^(.*?)（([^（）]+)）\s*$/.exec(String(e.summary || ''));
+            if (m && ref.patient && m[2] === ref.patient) e.summary = m[1];
+          });
           QCC.applyDuty();
           return QCC.db;
         }
@@ -1156,12 +1105,17 @@
       if (!isFinite(assignHours) || assignHours < 1 || assignHours > 720) assignHours = QCC.slaOf(e.severity);
       e.slaHours = assignHours;                       /* 记下这一次实际用的时限，详情页据此显示 */
       e.dueAt = fmt(new Date(Date.now() + assignHours * 3600000));
+      /* 本条升级取向：payload.escOn 缺省 = 跟随全局；true/false = 本条单独覆盖 */
+      if (payload.escOn === undefined || payload.escOn === null) { delete e.escOn; }
+      else { e.escOn = !!payload.escOn; }
       var an = '指定责任人：' + st.name + '（' + st.dept + '）；处理时限 ' + assignHours + ' 小时，自接单起算，至 ' + e.dueAt;
       if (st.dept && st.dept !== oldDept) {
         /* 事件原本没填科室（发现人上报常见）：这是补登，不是「跨科室」 */
         an += oldDept ? '；责任科室 ' + oldDept + ' → ' + st.dept + '（跨科室指派）' : '；责任科室登记为 ' + st.dept;
       }
       if (wasEsc) an += '；升级态解除';
+      if (payload.escOn === false) an += '；本条超时不升级（单独设置）';
+      else if (payload.escOn === true) an += '；本条超时自动升级（单独设置）';
       if (payload.note) an += '；派单说明：' + payload.note;
       if (payload.reason) an += '；派单依据：' + payload.reason;
       (e.timeline = e.timeline || []).push({ t: now, type: '分配', by: by, note: an });
@@ -1297,9 +1251,8 @@
       if (e.status !== '处理中') return { ok: false, msg: '仅「处理中」事件可手动升级' };
       e.status = '已升级';
       e.timeline.push({ t: now, type: '升级', by: by, note: payload.note || '人工升级，触发上级通知' });
-      /* 升级通知：发给原责任人（处理人）与全部管理员（演示按 S010 登记处负责人代收） */
+      /* 升级只通知原责任人（处理人），不再单独通知督办人 */
       QCC.notify('escalate', e.id, e.ownerId, { note: payload.note || '超过处理时限或人工升级，请尽快处理' });
-      QCC.notify('escalate', e.id, QCC.REVIEWER_ID, { note: '升级待关注：' + (payload.note || '请跟进督办') });
     } else if (action === 'verify') {
       if (e.status !== '已修正') return { ok: false, msg: '仅「已修正」事件可验证' };
       var cur = QCC.eventCorrections(e.id)[0];
@@ -1321,15 +1274,6 @@
       if (e.status !== '已验证') return { ok: false, msg: '仅「已验证」事件可关闭' };
       e.status = '关闭';
       e.timeline.push({ t: now, type: '关闭', by: by, note: payload.note || '闭环归档' });
-      /* 事件关闭时，由它触发的预警一并结案。
-         否则事件已闭环、预警中心还挂着「待处理」，两处口径对不上。 */
-      (QCC.db.alerts || []).forEach(function (a) {
-        if (a.eventId !== e.id || a.status !== '待处理') return;
-        a.status = '已处理';
-        a.handledAt = now;
-        a.handledBy = by;
-        a.handleNote = '关联偏差事件 ' + e.id + ' 已关闭，自动结案';
-      });
       /* 办结回执：发现人上报的问题到此有了结果，这是「发现 → 办结」的最后一环 */
       if (isReporterCreated(e)) {
         QCC.notify('receipt', e.id, QCC.REPORTER_INBOX, { note: '已办结关闭，处理过程可在事件详情的时间线查看' });
@@ -1375,24 +1319,6 @@
           return '延期申请已 ' + waited + ' 小时未审批：' + e.ownerName + ' 申请延长 ' + e.extension.hours + ' 小时';
         }
       };
-      /* 两倍超时：上报管理员督办 */
-      var REPORT_2X = {
-        verify: function (e, st, waited) {
-          return '验证已超时 ' + waited + ' 小时（时限 ' + QCC.STAGE_SLA.verify + ' 小时的两倍）：' +
-            (e.ownerName || '责任人') + ' 提交的修正仍无人验证，请督办：' + e.summary;
-        },
-        close: function (e, st, waited) {
-          return '事件已验证 ' + waited + ' 小时仍未关闭（时限 ' + QCC.STAGE_SLA.close + ' 小时的两倍）：' + e.summary;
-        },
-        transfer: function (e, st, waited) {
-          return '转派申请已等待 ' + waited + ' 小时未处理（时限 ' + QCC.STAGE_SLA.transfer + ' 小时的两倍）：' +
-            e.ownerName + ' 申请转派，请督办';
-        },
-        extend: function (e, st, waited) {
-          return '延期申请已 ' + waited + ' 小时未审批（时限 ' + QCC.STAGE_SLA.extend + ' 小时的两倍）：' +
-            e.ownerName + ' 申请延长 ' + e.extension.hours + ' 小时，请督办';
-        }
-      };
       var ESC = QCC.escalationCfg();
       QCC.db.events.forEach(function (e) {
         /* 延期申请在审批时限内暂不升级：责任人已经说明了办不完的原因，等审核人定。
@@ -1400,8 +1326,10 @@
         var ext = e.extension && e.extension.status === 'pending' ? e.extension : null;
         var extAt = ext ? parseTime(ext.at) : null;
         var extShield = !!(ext && extAt && (now.getTime() - extAt.getTime()) < QCC.STAGE_SLA.extend * 3600000);
-        /* 升级机制由「时限与升级设置」控制：关掉 onOverdue 后超时只留时间线，不改状态不发通知 */
-        if (ESC.onOverdue && (e.status === '处理中' || e.status === '待分配') && !extShield) {
+        /* 升级机制：全局 onOverdue 为默认口径；本条 escOn 显式设置时覆盖全局。
+           关掉后超时只留时间线，不改状态不发通知。 */
+        var allowEsc = (e.escOn === undefined || e.escOn === null) ? ESC.onOverdue : !!e.escOn;
+        if (allowEsc && (e.status === '处理中' || e.status === '待分配') && !extShield) {
           var due = parseTime(e.dueAt);
           if (due && due < now) {
             /* 无人认领超时与处理超时要分开说：前者催的是「快指派」，后者催的是「快处理」 */
@@ -1415,49 +1343,30 @@
                 : expired ? '超过处理时限，自动升级；延期申请已超过审批时限仍未批准，不再豁免'
                 : '超过处理时限，自动升级'
             });
-            /* 自动升级同样要通知：责任人 + 督办人（督办人可在设置里关掉） */
+            /* 自动升级通知责任人；无主事件待指派，不单独通知督办人 */
             if (!noOwner) {
               QCC.notify('escalate', e.id, e.ownerId, {
                 note: '超过处理时限 ' + e.dueAt + '，系统自动升级' + (expired ? '；延期申请尚未批准' : '')
               });
             }
-            if (ESC.notifyReviewer) {
-              QCC.notify('escalate', e.id, QCC.REVIEWER_ID, {
-                note: (noOwner ? '待指派超时，请尽快指定责任人：'
-                  : expired ? '延期申请超时未批，事件已自动升级，请督办并审批：'
-                  : '系统自动升级，请督办：') + e.summary
-              });
-            }
             changed++;
           }
         }
-        /* 审核侧环节超时：催办。待指派超时已由上面的升级催办覆盖，不重复。
-           分两档：刚超时催处理人；超时达到时限的两倍，上报管理员督办。每档只发一次。
-           存量数据第一次扫描就已两倍超时的：处理人那档照发一次（他可能一直没看到），管理员那档同时发。 */
+        /* 审核侧环节超时：催办对应环节处理人，只发一次。待指派超时已由上面的升级催办覆盖，不重复。 */
         var st = QCC.stageOf(e);
         if (!st || st.kind === 'assign' || !(st.dueAt && parseTime(st.dueAt) < now)) return;
         var began = parseTime(st.at) || now;
         var waited = Math.max(1, Math.floor((now.getTime() - began.getTime()) / 3600000));
-        var level = (now.getTime() - began.getTime()) >= st.hours * 2 * 3600000 ? 2 : 1;
         e.stageReminded = e.stageReminded || {};
         var rk = st.kind + '@' + (st.at || st.dueAt);
-        var seen = e.stageReminded[rk] || 0;
-        if (seen >= level) return;
-        e.stageReminded[rk] = level;
-        /* 关闭环节的处理人就是管理员：两倍超时那一档发给管理员本人，处理人那档不重复发 */
+        if (e.stageReminded[rk]) return;
+        e.stageReminded[rk] = 1;
+        /* 关闭环节的处理人就是管理员，提醒发到管理员本人 */
         var handler = st.kind === 'close' ? QCC.ADMIN_INBOX : QCC.REVIEWER_ID;
-        if (seen < 1 && !(level === 2 && st.kind === 'close')) {
-          QCC.notify('remind', e.id, handler, {
-            note: REMIND[st.kind](e, st, waited),
-            brief: { verify: '待验证超时', close: '待关闭超时', transfer: '转派申请超时', extend: '延期申请超时' }[st.kind]
-          });
-        }
-        if (level === 2 && ESC.remindAt2x) {
-          QCC.notify('remind', e.id, QCC.ADMIN_INBOX, {
-            note: REPORT_2X[st.kind](e, st, waited),
-            brief: { verify: '待验证超时已翻倍', close: '待关闭超时已翻倍', transfer: '转派申请超时已翻倍', extend: '延期申请超时已翻倍' }[st.kind]
-          });
-        }
+        QCC.notify('remind', e.id, handler, {
+          note: REMIND[st.kind](e, st, waited),
+          brief: { verify: '待验证超时', close: '待关闭超时', transfer: '转派申请超时', extend: '延期申请超时' }[st.kind]
+        });
         reminded++;
       });
       if (changed || reminded) QCC.save();
@@ -1471,14 +1380,22 @@
     var now = new Date();
     var due = new Date(now.getTime() + sla * 3600000);
     var st = QCC.STAFF.filter(function (s) { return s.id === data.ownerId; })[0];
+    /* 户籍地随记录一起带上：归属按 city 自动路由到登记处 */
+    var ref = data.recordRef || {};
+    var recordRef = Object.assign(
+      { patient: '', cardNo: '', recordId: '' }, ref,
+      { city: data.city || ref.city || '', region: data.region || ref.region || '' }
+    );
+    /* 未指定责任人时，归属按户籍自动落到登记处，不预设责任科室、不派具体人 */
+    var route = QCC.routeRegistry({ recordRef: recordRef });
     var e = {
       id: QCC.uid('DX'),
       summary: data.summary || '',
-      recordRef: data.recordRef || { patient: '', cardNo: '', recordId: '' },
-      /* 建单即指派时，责任科室与责任医生跟随责任人——与「指定责任人」动作同一口径 */
-      dept: (st && st.dept) || data.dept || '',
+      recordRef: recordRef,
+      dept: st ? st.dept : '登记处',
       doctor: data.doctor || (st ? st.name : ''),
-      hospital: data.hospital || (st ? st.hospital : ''),
+      hospital: st ? st.hospital : route.org,
+      recordOrg: route.org,
       severity: severity,
       status: st ? '处理中' : '待分配',
       ownerId: st ? st.id : '',
@@ -1488,10 +1405,19 @@
       dueAt: fmt(due),
       description: data.description || '',
       source: data.source || '登记报告卡',
+      /* 触发方式：manual 人工登记 / scan 规则扫描 / import 模块汇入；ruleCode 为空表示人工判断 */
+      trigger: data.trigger || 'manual',
+      ruleCode: data.ruleCode || '',
+      portraitField: data.portraitField || '',
+      portraitFieldLabel: data.portraitFieldLabel || data.portraitField || '',
       timeline: [{ t: fmt(now), type: '创建', by: QCC.currentUserLabel(), note: '录入偏差事件' }]
     };
     if (st) {
       e.timeline.push({ t: fmt(now), type: '分配', by: QCC.currentUserLabel(), note: '创建时指定责任人：' + st.name });
+    } else {
+      var rt = route.matched ? '按户籍（' + (route.city || '—') + '）自动分派至 ' + route.org
+        : '未匹配到户籍地登记处，兜底至 ' + route.org;
+      e.timeline.push({ t: fmt(now), type: '自动分派', by: '系统', note: rt });
     }
     QCC.db.events.unshift(e);
     QCC.save();
@@ -1551,6 +1477,16 @@
       e.extension.resolvedBy = c.by;
     }
     QCC.save();
+    /* 修正落库后，为该患者画像自动留档一条旧版本快照（画像详情·历史快照）；
+       画像模块后加载，接口可能不存在，这里容错跳过，不影响修正主流程。 */
+    var ref0 = e.recordRef || {};
+    if (typeof window._spAutoSnapForRecord === 'function') {
+      try {
+        window._spAutoSnapForRecord(ref0.recordId, {
+          sourceEventId: e.id, reason: data.reason, before: data.before, after: data.after
+        });
+      } catch (snapErr) { /* 快照失败不阻断修正闭环 */ }
+    }
     /* 通知审核人来验证。不发这条，「已修正」只是一个状态字：
        审核人不主动去列表里筛，事件就一直停在「已修正」没人验。 */
     QCC.notify('submit', e.id, QCC.REVIEWER_ID, { note: '提交人 ' + (e.ownerName || c.by) + '；请回查画像后验证' });
@@ -1603,80 +1539,6 @@
 
   QCC.patientKeyOf = function (rec) {
     return String(rec && (rec.idNo || rec.id) || '');
-  };
-  QCC.terminalOf = function (idNo) {
-    return QCC.db.terminal[String(idNo || '')] || null;
-  };
-  QCC.saveTerminal = function (idNo, data) {
-    if (!idNo) return { ok: false, msg: '缺少患者标识' };
-    var key = String(idNo);
-    var prev = QCC.db.terminal[key] || {};
-    var next = Object.assign({}, prev, data);
-    if (next.vitalStatus === '死亡') {
-      if (!next.deathDate) return { ok: false, msg: '生存状态为死亡时必须填写死亡日期' };
-      if (!next.deathCause) return { ok: false, msg: '生存状态为死亡时必须选择死亡原因' };
-      /* 编码只认字典：即便调用方没带 code，也按名称回填，杜绝「有死因无编码」的脏数据 */
-      var dict = QCC.deathCauseOf(next.deathCause);
-      next.deathCauseCode = dict ? dict.code : '';
-    } else {
-      /* 存活时不保留死亡字段，避免「存活 + 有死亡日期」的自相矛盾 */
-      next.deathDate = ''; next.deathCause = ''; next.deathCauseCode = '';
-      next.deathTumorRel = ''; next.deathPlace = '';
-    }
-    next.updatedAt = QCC.nowStr();
-    next.updatedBy = QCC.currentUserLabel();
-    QCC.db.terminal[key] = next;
-    QCC.save();
-    return { ok: true, data: next };
-  };
-
-  /* 多轮质控：已关闭的任务可再发起下一轮（方案 6.3），round_no + 1 关联同一患者 */
-  QCC.findRound = function (id) {
-    return QCC.db.rounds.filter(function (r) { return r.id === id; })[0] || null;
-  };
-  QCC.roundsOf = function (idNo) {
-    return QCC.db.rounds.filter(function (r) { return r.patientIdNo === idNo; })
-      .sort(function (a, b) { return a.round - b.round; });
-  };
-  QCC.startNextRound = function (taskId) {
-    var t = QCC.findRound(taskId);
-    if (!t) return { ok: false, msg: '任务不存在' };
-    if (t.status !== '关闭' && t.status !== '已验证') {
-      return { ok: false, msg: '仅「已验证 / 关闭」的任务可发起新一轮' };
-    }
-    var same = QCC.roundsOf(t.patientIdNo);
-    var maxRound = same.reduce(function (m, r) { return Math.max(m, r.round || 0); }, 0);
-    var now = QCC.nowStr();
-    var nt = {
-      id: QCC.uid('QC'),
-      patient: t.patient, patientIdNo: t.patientIdNo, tumorId: t.tumorId,
-      round: maxRound + 1, risk: t.risk, status: '待分配',
-      dept: t.dept, doctor: t.doctor,
-      createdAt: now, eventId: '', note: '由第 ' + t.round + ' 轮发起',
-      timeline: [{ t: now, type: '创建', by: QCC.currentUserLabel(), note: '发起第 ' + (maxRound + 1) + ' 轮质控' }]
-    };
-    QCC.db.rounds.unshift(nt);
-    QCC.save();
-    return { ok: true, task: nt };
-  };
-
-  /* 预警中心：标记已处理不跳页（方案 6.4） */
-  QCC.findAlert = function (id) {
-    return QCC.db.alerts.filter(function (a) { return a.id === id; })[0] || null;
-  };
-  QCC.markAlertHandled = function (id, note) {
-    var a = QCC.findAlert(id);
-    if (!a) return { ok: false, msg: '预警不存在' };
-    if (a.status === '已处理') return { ok: false, msg: '该预警已处理' };
-    a.status = '已处理';
-    a.handledAt = QCC.nowStr();
-    a.handledBy = QCC.currentUserLabel();
-    if (note) a.handleNote = note;
-    QCC.save();
-    return { ok: true, alert: a };
-  };
-  QCC.openAlertCount = function () {
-    return QCC.db.alerts.filter(function (a) { return a.status === '待处理'; }).length;
   };
 
   QCC.createKb = function (data) {
@@ -1855,13 +1717,44 @@
   };
   QCC.fieldLabel = function (k) { return QCC.FIELD_LABEL[k] || k; };
 
-  QCC.archiveLog = function (archiveId, type, note) {
+  QCC.archiveLog = function (archiveId, type, note, round) {
     var a = QCC.findArchive(archiveId);
     if (!a) return null;
     a.logs = a.logs || [];
-    a.logs.push({ t: QCC.nowStr(), type: type, by: QCC.currentUserLabel(), note: note || '' });
+    a.logs.push({
+      t: QCC.nowStr(), type: type, by: QCC.currentUserLabel(), note: note || '',
+      round: round == null ? undefined : Number(round)
+    });
     QCC.save();
     return a;
+  };
+
+  /* 质控轮次：a.qcRound 记「已完成的质控轮次数」。
+     待归档记录的本次质控 = 已完成轮次 + 1；已归档记录的轮次即已完成轮次（至少 1）。
+     旧数据没有 qcRound 字段时按留痕里的质控类记录推断，种子记录也能显示轮次。 */
+  QCC.QC_LOG_TYPES = ['生成快照', '生成最终快照', '一致性校验', '差异选值'];
+  QCC.qcRoundDone = function (a) {
+    if (!a) return 0;
+    if (a.qcRound != null && a.qcRound !== '') return Number(a.qcRound) || 0;
+    /* 旧数据：取质控类留痕里最大的 round；留痕没带轮次但有质控记录，按已完成 1 轮算 */
+    var max = 0, any = false;
+    (a.logs || []).forEach(function (l) {
+      if (QCC.QC_LOG_TYPES.indexOf(l.type) < 0) return;
+      any = true;
+      var r = Number(l.round);
+      if (r > max) max = r;
+    });
+    if (max) return max;
+    return any ? 1 : 0;
+  };
+  QCC.qcRoundOf = function (archive) {
+    var a = typeof archive === 'string' ? QCC.findArchive(archive) : archive;
+    if (!a) return 0;
+    var done = QCC.qcRoundDone(a);
+    return a.status === '已归档' ? Math.max(done, 1) : done + 1;
+  };
+  QCC.qcRoundText = function (archive) {
+    return '第 ' + QCC.qcRoundOf(archive) + ' 轮质控';
   };
 
   /* 归档：必须先过一致性校验。存在差异时必须把每个差异字段的取值选定（resolved），
@@ -1889,16 +1782,22 @@
       });
     }
     if (!a.snapshotAt) a.snapshotAt = QCC.nowStr();
+    var round = QCC.qcRoundOf(a);           /* 本次质控轮次：待归档 = 已完成轮次 + 1 */
+    a.qcRound = round;                      /* 归档后记录的「已完成质控轮次」 */
     a.status = '已归档';
     a.archivedAt = QCC.nowStr();
     a.archivedBy = QCC.currentUserLabel();
     a.access = opts.access || '仅本科室可见';
     a.logs = a.logs || [];
-    a.logs.push({ t: QCC.nowStr(), type: '生成快照', by: QCC.currentUserLabel(), note: '含 ' + chk.fields + ' 个字段 × ' + (a.sources || []).length + ' 个数据源' });
-    a.logs.push({ t: QCC.nowStr(), type: '一致性校验', by: QCC.currentUserLabel(), note: chk.ok ? '共校验 ' + chk.fields + ' 个字段，无差异' : '共校验 ' + chk.fields + ' 个字段，' + chk.diffs.length + ' 处差异已人工选定' });
-    a.logs.push({ t: QCC.nowStr(), type: '归档', by: QCC.currentUserLabel(), note: '访问权限：' + a.access });
+    a.logs.push({ t: QCC.nowStr(), type: '生成快照', by: QCC.currentUserLabel(), round: round,
+      note: '第 ' + round + ' 轮质控 · 含 ' + chk.fields + ' 个字段 × ' + (a.sources || []).length + ' 个数据源' });
+    a.logs.push({ t: QCC.nowStr(), type: '一致性校验', by: QCC.currentUserLabel(), round: round,
+      note: chk.ok ? '第 ' + round + ' 轮质控 · 共校验 ' + chk.fields + ' 个字段，无差异'
+        : '第 ' + round + ' 轮质控 · 共校验 ' + chk.fields + ' 个字段，' + chk.diffs.length + ' 处差异已人工选定' });
+    a.logs.push({ t: QCC.nowStr(), type: '归档', by: QCC.currentUserLabel(), round: round,
+      note: '第 ' + round + ' 轮质控通过 · 访问权限：' + a.access });
     QCC.save();
-    return { ok: true, archive: a };
+    return { ok: true, archive: a, round: round };
   };
 
   QCC.ACCESS_OPTIONS = ['仅本科室可见', '全院可见', '自定义人员'];
@@ -2024,7 +1923,8 @@
         '<div class="qcc-tl-body">' +
           '<div class="qcc-tl-head"><b>' + E(n.type) + '</b><span class="qcc-tl-time">' + E(n.t) + '</span></div>' +
           (n.note ? '<div class="qcc-tl-note">' + E(n.note) + '</div>' : '') +
-          '<div class="qcc-tl-meta">操作人：' + E(n.by || '—') + '</div>' +
+          '<div class="qcc-tl-meta">操作人：' + E(n.by || '—') +
+            (n.round != null ? ' · 第 ' + E(n.round) + ' 轮质控' : '') + '</div>' +
         '</div></div>';
     }).join('') + '</div>';
   };
@@ -2235,14 +2135,11 @@
      可做的动作由事件当前状态决定：待分配给「指定责任人」，处理中给「提交修正」，
      已修正给「验证」，已验证给「关闭」——同一页面上全部给出来，不用切身份。 */
   QCC.page = function (opts) {
-    var me = QCC.staffOf(QCC.currentOwnerId()) || QCC.STAFF[0];
-    var idChip = '<span class="qcc-idchip" title="当前处理人（原型固定为一人）">' +
-      E('处理人 · ' + me.name) + '</span>';
     return '<div class="qcc-page" data-page="' + E(opts.id || '') + '">' +
       '<div class="qcc-head"><div class="qcc-head-main">' +
       '<div class="qcc-head-title">' + E(opts.title || '') + '</div>' +
       (opts.sub ? '<div class="qcc-head-sub">' + E(opts.sub) + '</div>' : '') +
-      '</div><div class="qcc-head-actions">' + (opts.actions || '') + idChip + '</div></div>' +
+      '</div><div class="qcc-head-actions">' + (opts.actions || '') + '</div></div>' +
       (opts.tabs || '') +
       '<div class="qcc-body">' + (opts.body || '') + '</div></div>';
   };
@@ -2371,11 +2268,7 @@
   /* 隐藏页的面包屑 / 菜单高亮映射 */
   QCC.CRUMB = {
     'qcc-event|': { menuId: 'qcc-events', label: '偏差事件详情' },
-    'qcc-kb|': { menuId: 'qcc-logs', label: '知识条目详情' },
     'qcc-version|': { menuId: 'qcc-versions', label: '画像版本详情' },
-    /* 模块六~七的隐藏页：不占菜单，面包屑挂在各自的父级菜单下。
-       注意 P17 的「版本历史」是弹窗、不是页面，因此没有 qcc-rule| 前缀。 */
-    'qcc-compare|': { menuId: 'qcc-rules', label: '量化分析对比' },
     'qcc-archived|': { menuId: 'qcc-archives', label: '归档详情' }
   };
   QCC.crumbOf = function (id) {

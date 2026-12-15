@@ -726,6 +726,27 @@
   }
   window.syncFollowupToCardArchive = syncCardFollowupMap;
   window.ensureFollowupStore = ensureFollowupStore;
+  window.writeDeathSourceToCard = function (r, values) {
+    if (!r || !values || r.voided || r.status !== '死亡' || ensureFollowupStore().indexOf(r) < 0) return false;
+    var latest = null;
+    (r.events || []).forEach(function (e) {
+      if (e.status === '死亡' && !e.voided && (!latest || (e.lastContact || e.date || '') >= (latest.lastContact || latest.date || ''))) latest = e;
+    });
+    ['deathDate', 'cause', 'causeIcd', 'place'].forEach(function (key) {
+      if (Object.prototype.hasOwnProperty.call(values, key)) r[key] = values[key];
+      if (latest) latest[key] = r[key];
+    });
+    if (typeof window.qctSyncDeathCode === 'function') window.qctSyncDeathCode(r);
+    syncCardFollowupMap();
+    return true;
+  };
+  window.syncDeathSourceToCard = function (r) {
+    try {
+      if (window.writeDeathSourceToCard(r, r)) return true;
+    } catch (err) { console.error('死亡信息同步失败', err); }
+    setTimeout(function () { toast('死亡信息已保存，但关联记录同步失败，请重试', 'error'); }, 0);
+    return false;
+  };
 
   function alignPlanTasks() {
     var list = window.followupPlanData;
@@ -1245,6 +1266,7 @@
       r.cause = '-';
       r.causeIcd = '-';
     }
+    if (data.status === '死亡') window.syncDeathSourceToCard(r);
     syncCardFollowupMap();
     return true;
   };

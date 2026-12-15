@@ -2453,8 +2453,17 @@
     row.judgeRuleVer = rec.judgeRuleVer;
     row.judgeLinkState = rec.judgeLinkState;
     row.judgeTime = rec.judgeTime || row.judgeTime || row.updateTime || row.createTime || '';
+    if (row.status === '死亡' && !row.voided) window.syncDeathSourceToCard(row);
     if (typeof syncArchive === 'function') syncArchive();
   }
+
+  window.qctSyncDeathCode = function (r) {
+    var rec = (window.deathCauseCodeStore || {})[r.reportCardId || r.id];
+    if (!rec || (rec.rootName === r.cause && rec.rootCode === r.causeIcd)) return;
+    rec.rootName = r.cause;
+    rec.rootCode = r.causeIcd;
+    rec.rootCat = r.causeCat = rootCatOfCode(r.causeIcd) || (r.cause === '死因不详' ? '死因不详' : '');
+  };
 
   window.deathCauseCodeDetail = function (cardId) {
     try {
@@ -2764,6 +2773,7 @@
       cause.linkedCardId = hit.reportCardId || hit.id;
       cause.existStatus = '存在';
       syncArchive();
+      window.syncDeathSourceToCard(hit);
       return { ok: true, cardId: hit.id };
     }
     // 2) 报告卡库精确匹配后新建随访死亡记录
@@ -2792,6 +2802,7 @@
     cause.linkedCardId = card.id;
     cause.existStatus = '存在';
     syncArchive();
+    window.syncDeathSourceToCard(rec);
     return { ok: true, cardId: card.id };
   }
 

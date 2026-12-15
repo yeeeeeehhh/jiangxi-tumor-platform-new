@@ -780,16 +780,7 @@
       '</div>';
   }
 
-  /* 六大绩效 ↔ TNM分期质控：按病案号（mrn）关联同一位患者的分期记录。   有记录→显示组合码与质控状态，可点进 TNM 病例详情；无记录→「无分期记录」，
-   这正是 NQ-01/NQ-03 分子缺口在病例级的呈现。 */
-function tnmCell(r) {
-  var D = window.TQD;
-  var rec = (D && D.findByMrn) ? D.findByMrn(r.mrn) : null;
-  if (!rec) return '<span style="color:#94a3b8">无分期记录</span>';
-  var tone = { '待质控': 'caution', '需重新审核': 'danger', '校验通过': 'success' }[rec.status] || 'neutral';
-  return '<button class="qc-link" data-qc="tq:detail:' + rec.id + '">' + S.esc(rec.tnmCode) + '</button> ' + U.badge(rec.status, tone);
-}
-/* 与指标相关的关键字段（按指标裁剪，不做全病历展示）。
+  /* 与指标相关的关键字段（按指标裁剪，不做全病历展示）。
      NQ-01 只保留可直取的字段：初次诊断日期 / 临床分期 / 首次治疗日期。
      已移除「分期评估日期」——它需要从病程记录文本提炼，不在本系统的取数口径内。 */
   function keyFieldsOf(r) {
@@ -836,7 +827,7 @@ function tnmCell(r) {
   }
 
   /* 页面：居民指标结果详情（独立页面，不是弹层）。
-     三段：字段表 → TNM 分期质控 → 分期佐证材料索引（材料直接内嵌，不弹层）。 */
+     两段：字段表 → 分期佐证材料索引（材料直接内嵌，不弹层）。 */
   function renderCasePage() {
     var indId = P.caseInd || P.ind;
     var i = S.ind(indId) || curInd();
@@ -874,20 +865,20 @@ function tnmCell(r) {
      字段与登记系统台账一致：
        居民姓名 / 身份证 · 指标编码 / 指标名称 · 判定原因（整行）·
        癌种 / 医院 · 业务日期 / 科室 · 医生 / 分母 · 分子（可改）/ 来源版本 ·
-       患者ID / 就诊事件ID · TNM分期码 / AJCC版本 · 质量评分 / 质控状态 ·
        更新时间 / 关联证据
      分子是"是否计入本指标分子"：判定符合即为是；不符合/缺失/异常为否，
      并提供「修改」让质控员在复核时纠正（演示口径，仅本次会话生效）。 */
   /* 居民指标结果详情的字段表。
-     【2026-12-08 两套字段】只有「首次治疗前临床分期评估率（NQ-01）」和
-     「术后病理 TNM 分期率（NQ-03）」用新字段（患者ID / TNM分期码 / AJCC版本 /
-     质量评分 / 质控问题），因为这两项本身就是分期指标，TNM 是它们的判定依据；
-     其余四个指标回到台账那套字段（截图口径），不掺分期专属信息。
+     【两套字段】只有「首次治疗前临床分期评估率（NQ-01）」和
+     「术后病理 TNM 分期率（NQ-03）」带分期专属字段（病案号 / 住院号 / TNM分期码），
+     因为这两项本身就是分期指标；其余四个指标回到台账那套字段（截图口径），
+     不掺分期专属信息。分期码取自本指标台账（NQ-01 取临床分期、NQ-03 取术后 pTNM），
+     不再跨模块关联 TNM 分期质控。
 
-     新字段（NQ-01 / NQ-03）：
-       居民姓名 / 患者ID · 身份证 / 就诊事件ID · 指标编码 / 指标名称 ·
+     分期字段（NQ-01 / NQ-03）：
+       居民姓名 / 病案号 · 身份证 / 住院号 · 指标编码 / 指标名称 ·
        癌种 / 医院 · 业务日期 / 科室 · 医生 / 分母 · 分子 / 来源版本 ·
-       TNM分期码 / AJCC版本 · 质量评分 / 更新时间 · 关联证据 · 判定原因 · 质控问题
+       TNM分期码 · 更新时间 · 关联证据 · 判定原因
      台账字段（其余四项）：
        居民姓名 / 身份证 · 指标编码 / 指标名称 · 判定原因（整行）· 癌种 / 医院 ·
        业务日期 / 科室 · 医生 / 分母 · 分子 / 来源版本 · 更新时间 / 关联证据 */
@@ -905,11 +896,11 @@ function tnmCell(r) {
     }
     var rows;
     if (TNM_DETAIL_INDS[curInd]) {
-      /* ---- 分期指标（NQ-01 / NQ-03）：新字段 ---- */
-      var tq = tnmSummaryOf(r);
+      /* ---- 分期指标（NQ-01 / NQ-03）：字段取自本指标台账，不再跨模块关联 TNM 分期质控 ---- */
+      var stageCode = curInd === 'NQ-03' ? String(r.ptnm || '').trim() : String(r.stageVal || '').trim();
       rows = [
-        ['居民姓名', S.esc(r.name), '患者ID', tq ? S.esc(tq.rec.patientId || '—') : '—'],
-        ['身份证', S.esc(S.maskIdNo(r.idNo) || '—'), '就诊事件ID', tq ? S.esc(tq.rec.visitId || '—') : '—'],
+        ['居民姓名', S.esc(r.name), '病案号', S.esc(r.mrn || '—')],
+        ['身份证', S.esc(S.maskIdNo(r.idNo) || '—'), '住院号', S.esc(r.ipNo || '—')],
         ['指标编码', S.esc(code), '指标名称', S.esc(indName)],
         ['癌种', S.esc(r.cancerName), '医院',
           S.esc(r.orgShort || r.orgName) + '（' + S.esc(r.orgCode || '—') + '）'],
@@ -917,13 +908,10 @@ function tnmCell(r) {
           S.esc(r.dept) + '（' + S.esc(r.deptCode) + '）'],
         ['医生', S.esc(r.doctor) + '（' + S.esc(r.doctorCode) + '）', '分母', U.badge('是', 'info')],
         ['分子', flagHtml(numFlag, 'pf:num:' + curInd + ':' + r.key), '来源版本', S.esc(r.srcVersion || '—')],
-        ['TNM分期码', tq ? tnmCodeCell(tq.rec.tnmCode) : '—',
-          'AJCC版本', tq ? S.esc(tq.rec.ajccVersion || '—') : '—'],
-        ['质量评分', tq ? tq.scoreHtml : '—', '更新时间', S.esc(r.updatedAt || '—')],
+        ['TNM分期码', tnmCodeCell(stageCode), '更新时间', S.esc(r.updatedAt || '—')],
         ['关联证据', '<span style="color:#334155">' + S.fmt(eviN) + ' 条（见下方「分期佐证材料索引」）</span>',
           '', ''],
-        ['判定原因', ok ? '—' : '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>', '', ''],
-        ['质控问题', tnmIssueCell(r), '', '']
+        ['判定原因', ok ? '—' : '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>', '', '']
       ];
     } else {
       /* ---- 其余四个指标：台账字段（截图口径） ---- */
@@ -952,41 +940,14 @@ function tnmCell(r) {
       '<tbody>' + html + '</tbody></table>';
   }
 
-  /* 「质控问题」通栏单元格：列出该病例 TNM 分期的逻辑一致性矛盾项
-     （N 阳性但无淋巴结转移数、M1 无转移部位、M0 却填了转移部位…）。
-     与下方「分期佐证材料索引」的佐证口径一致；无矛盾时显示「未发现问题」。 */
-  function tnmIssueCell(r) {
-    var D = window.TQD;
-    if (!D) return '<span style="color:#94a3b8">TNM 分期质控模块未加载</span>';
-    var pack = tnmRecOf(r);
-    if (!pack) return '<span style="color:#94a3b8">未找到 TNM 分期记录</span>';
-    var lg = D.logicCheck(pack.rec, tnmEvsOf(r, S.evidenceOf(r.key, r.ind || P.ind, r)));
-    if (!lg.length) return '<span style="color:#15803d">✓ 未发现逻辑一致性矛盾项</span>';
-    var order = { '错误': 0, '警告': 1, '提示': 2 };
-    lg.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
-    return '<div class="qc-issue-list">' + lg.map(function (x) {
-      var t = { '错误': 'danger', '警告': 'caution', '提示': 'info' }[x.level] || 'neutral';
-      return '<div class="it ' + t + '">' + U.badge(x.level, t) +
-        '<span class="src">' + S.esc(x.code || '') + '</span>' +
-        '<span class="d">' + S.esc(x.detail) + '</span></div>';
-    }).join('') + '</div>';
-  }
-
-  /* TNM 组合码的格式校验单元格：先按 AJCC 结构（c/p + T + N + M）判格式，
-     通过的显示绿色「通过」，不通过的标红并写明哪里不符合。
-     结构校验复用 TNM 模块的 parseTnm（同一条正则，避免两套口径）。 */
+  /* TNM 组合码的格式校验单元格：按 AJCC 结构（c/p + T + N + M）判格式，
+     通过的显示绿色「通过」，不通过的标红并写明哪里不符合。本地正则校验。 */
   function tnmCodeCell(code) {
     var s = String(code == null ? '' : code).trim();
     var html = '<code>' + S.esc(s || '—') + '</code>';
     if (!s) return html + ' ' + U.badge('格式缺失', 'danger');
-    var D = window.TQD;
-    var p = D && D.parseTnm ? D.parseTnm(s) : null;
-    if (!p) {
-      /* TNM 模块未加载时退回本地正则，与 TNM_RE 同形 */
-      var ok = /^[cp]t(is|[0-4][a-h]?)n([0-3][a-c]?)m([01][a-b]?)$/i.test(s);
-      return html + ' ' + (ok ? U.badge('通过', 'success') : U.badge('格式错误', 'danger'));
-    }
-    if (p.ok) return html + ' ' + U.badge('通过', 'success');
+    var ok = /^[cp]t(is|[0-4][a-h]?)n([0-3][a-c]?)m([01][a-b]?)$/i.test(s);
+    if (ok) return html + ' ' + U.badge('通过', 'success');
     return html + ' ' + U.badge('格式错误', 'danger') +
       ' <span class="qc-tnm-bad" title="应形如 cT1bN0M0 / pT2aN2aM1">不符合 AJCC 组合码结构</span>';
   }
@@ -998,30 +959,6 @@ function tnmCell(r) {
   }
 
   /* ---------- 分期佐证材料索引 ---------- */
-  /* TNM 三要素（分期码 / AJCC 版本 / 质量评分 / 质控状态）的取值：
-     与 tnmQcBlock 共用 tnmRecOf + scoreOf，保证两张卡上的数字完全一致。 */
-  function tnmSummaryOf(r) {
-    var D = window.TQD;
-    if (!D) return null;
-    var pack = tnmRecOf(r);
-    if (!pack) return null;
-    var evs = tnmEvsOf(r, S.evidenceOf(r.key, r.ind || P.ind, r));
-    var sc = D.scoreOf(pack.rec, evs);
-    var lg = D.logicCheck(pack.rec, evs);
-    var cb = D.comboCheck(pack.rec);
-    var issues = lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; }));
-    var state = issues.some(function (x) { return x.level === '错误'; })
-      ? '需重新审核' : (pack.virtual ? '待质控' : pack.rec.status);
-    var tone = { '待质控': 'caution', '需重新审核': 'danger', '校验通过': 'success' }[state] || 'neutral';
-    var gradeCls = sc.total >= 90 ? 'ok' : sc.total >= 75 ? 'mid' : 'bad';
-    return {
-      rec: pack.rec, virtual: pack.virtual, score: sc, issues: issues, state: state,
-      scoreHtml: '<span class="qc-tq-mini"><b>' + sc.total + '</b> 分' +
-        '<span class="g ' + gradeCls + '">' + S.esc(sc.grade) + '</span></span>',
-      stateHtml: U.badge(state, tone)
-    };
-  }
-
   /* 新增材料弹窗：材料类型 / 发生时间 / 上传时间 / 正文。
      时间校验在保存时做（发生时间晚于上传时间 → 仍保存，但标「错付」并提示）。 */
   var EVI_TYPES = ['首次病程记录', '入院记录', '查房记录', '手术记录', '病理报告',
@@ -1099,85 +1036,6 @@ function tnmCell(r) {
         '</article>';
     }).join('');
     return '<div class="qc-evi-list">' + cards + '</div>';
-  }
-
-  /* ---------- TNM 分期质控（嵌在居民指标结果详情里） ---------- */
-  var TQ_CANCER = { C34: '肺', C50: '乳腺', C18: '结直肠', C16: '胃', C22: '肝', C53: '宫颈' };
-  /* 病例 → TNM 记录（优先取真实记录，否则按病例事实构造一条待质控记录） */
-  function tnmRecOf(r) {
-    var D = window.TQD;
-    if (!D) return null;
-    var real = D.findByMrn ? D.findByMrn(r.mrn) : null;
-    if (real) return { rec: real, virtual: false };
-    var code = String(r.ptnm || '').trim();
-    if (!/^[cp]?T/i.test(code)) code = 'p' + (code || 'T2N0M0');
-    if (!/^[cp]T/i.test(code)) code = 'p' + code;
-    var ln = r.lymph == null || String(r.lymph).trim() === '' ? '' : String(r.lymph).trim();
-    var rec = {
-      id: 'TNM-V-' + (r.resultId || r.key),
-      mrn: r.mrn, patientId: 'P-' + String(r.resultId || ''),
-      visitId: 'V-' + String(r.resultId || '') + '-01',
-      cancerType: TQ_CANCER[r.cancer] || '肺',
-      tnmCode: code,
-      ajccVersion: '第8版',
-      basisType: '影像+病理',
-      lymphNodes: ln,
-      metastasis: /M1/i.test(code) ? '见影像报告（远处转移）' : '',
-      diagDate: r.diagDate || '',
-      assessedAt: r.treatDate || r.diagDate || '',
-      assessor: r.doctor || '质控员',
-      status: '待质控',
-      responsible: r.doctor || ''
-    };
-    return { rec: rec, virtual: true };
-  }
-  /* 病例的「分期佐证材料索引」→ TNM 校验用的佐证形状（type 只认 影像/病理） */
-  function tnmEvsOf(r, list) {
-    return (list || []).filter(function (e) {
-      return /影像|CT|MRI|PET|超声|胃镜|肠镜/.test(e.type) || /病理|会诊/.test(e.type);
-    }).map(function (e) {
-      return {
-        id: e.no, type: /病理|会诊/.test(e.type) ? '病理' : '影像',
-        reportNo: e.no, uploadAt: (e.uploadTime || '').slice(0, 10),
-        summary: (e.paragraphs || []).join(' ').slice(0, 60)
-      };
-    });
-  }
-  /* TNM 分期质控区（N1/N2/N5 结论 + N3 主记录） */
-  /* TNM 分期质控区：只呈现「逻辑一致性」质控问题（N1）。
-     自动检查 T/N/M 分期是否符合临床或病理依据的逻辑关系，识别如
-     「N 分期为阳性但无淋巴结转移数」「M1 但无转移部位」这类矛盾项。
-     主记录字段、质量评分、组合码校验都已分别上移或移除，本卡只列矛盾项。 */
-  function tnmQcBlock(r, eviList) {
-    var D = window.TQD;
-    if (!D) return U.note('TNM 分期质控模块未加载，暂无法校验。');
-    var pack = tnmRecOf(r);
-    if (!pack) return U.note('未找到该病例的 TNM 分期记录。');
-    var evs = tnmEvsOf(r, eviList);
-    /* 只要逻辑一致性问题（L1~L6），不含组合码与评分提示 */
-    var lg = D.logicCheck(pack.rec, evs);
-    if (!lg.length) {
-      return '<div class="qc-tq-pass">✓ 未发现逻辑一致性矛盾项：' +
-        'T/N/M 分期与分期依据、淋巴结转移数、远处转移部位相互一致。</div>';
-    }
-    /* 错误在前、警告次之、提示最后 */
-    var order = { '错误': 0, '警告': 1, '提示': 2 };
-    lg.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
-    var rows = lg.map(function (x) {
-      var t = { '错误': 'danger', '警告': 'caution', '提示': 'info' }[x.level] || 'neutral';
-      return '<div class="it ' + t + '">' + U.badge(x.level, t) +
-        '<span class="src">' + S.esc(x.code || '') + '</span>' +
-        '<span class="d">' + S.esc(x.detail) + '</span></div>';
-    }).join('');
-    var errs = lg.filter(function (x) { return x.level === '错误'; }).length;
-    var warns = lg.filter(function (x) { return x.level === '警告'; }).length;
-    return '<div class="qc-tq">' +
-      '<div class="qc-tq-sum">共 <b>' + lg.length + '</b> 个质控问题' +
-      (errs ? ' · <span style="color:#a3253b">错误 ' + errs + '</span>' : '') +
-      (warns ? ' · <span style="color:#8a6314">警告 ' + warns + '</span>' : '') +
-      ' · 按严重程度排列</div>' +
-      '<div class="qc-tq-issues">' + rows + '</div>' +
-      '</div>';
   }
 
   /* ==================== 下钻指示条 ==================== */
@@ -1353,59 +1211,8 @@ function tnmCell(r) {
       'height:32px;padding:0 10px;border:1px solid #d6dee8;border-radius:4px;font-size:13px;' +
       'color:#1f2d3d;background:#fff;font-family:inherit}',
     '.qc-form .row textarea{height:auto;padding:8px 10px;line-height:1.6;resize:vertical}',
-    /* TNM 分期质控区：评分条 + 校验结论清单 */
-    '.qc-tq-h{font-size:12.5px;font-weight:700;color:#5b6673;margin:16px 0 8px;' +
-      'padding-left:8px;border-left:3px solid #244765;line-height:1.2}',
-    '.qc-tq-score{display:flex;gap:20px;align-items:flex-start;padding:12px 14px;' +
-      'background:#f8fafc;border:1px solid #e8edf3;border-radius:6px}',
-    '.qc-tq-score .v{flex:0 0 auto;text-align:center;padding-right:16px;border-right:1px solid #e2e8f0}',
-    '.qc-tq-score .v b{font-size:30px;color:#244765;font-variant-numeric:tabular-nums;line-height:1}',
-    '.qc-tq-score .v .u{font-size:12px;color:#8a94a6;margin-left:2px}',
-    '.qc-tq-score .v .g{display:block;margin-top:6px;font-size:12px;font-weight:700;' +
-      'border-radius:10px;padding:1px 8px}',
-    '.qc-tq-score .v .g.ok{background:#e8f6ec;color:#2b6b34}',
-    '.qc-tq-score .v .g.mid{background:#fff7e6;color:#8a6314}',
-    '.qc-tq-score .v .g.bad{background:#fdecef;color:#a3253b}',
-    '.qc-tq-score .items{flex:1;display:flex;flex-direction:column;gap:7px;min-width:0}',
-    '.qc-tq-score .it{display:flex;align-items:center;gap:10px;font-size:12.5px}',
-    '.qc-tq-score .it .n{flex:0 0 84px;color:#475569}',
-    '.qc-tq-score .it .bar{flex:0 0 120px;height:6px;background:#e6ebf2;border-radius:3px;overflow:hidden}',
-    '.qc-tq-score .it .bar i{display:block;height:100%;background:#4b7bb5;border-radius:3px}',
-    '.qc-tq-score .it .s{flex:0 0 54px;color:#1f2d3d;font-variant-numeric:tabular-nums}',
-    '.qc-tq-score .it .f{flex:1;color:#b54708;font-size:11.5px;overflow:hidden;' +
-      'text-overflow:ellipsis;white-space:nowrap;min-width:0}',
-    '.qc-tq-score .pen{font-size:12px;color:#a3253b;margin-top:2px}',
-    '.qc-tq-issues{display:flex;flex-direction:column;gap:6px}',
-    '.qc-tq-issues .it{display:flex;align-items:baseline;gap:10px;padding:7px 12px;' +
-      'border-radius:4px;font-size:12.5px;line-height:1.6}',
-    '.qc-tq-issues .it.danger{background:#fdf3f4;border:1px solid #f3c9ce}',
-    '.qc-tq-issues .it.caution{background:#fffbf5;border:1px solid #f0e0c8}',
-    '.qc-tq-issues .it.info{background:#f5f8fc;border:1px solid #dde7f2}',
-    '.qc-tq-issues .it .src{flex:0 0 60px;color:#8a94a6;font-size:11.5px}',
-    '.qc-tq-issues .it .d{flex:1;color:#334155;min-width:0}',
-    '.qc-tq-pass{padding:12px 14px;background:#f6fcf8;border:1px solid #cfe8d8;' +
-      'border-radius:6px;color:#15803d;font-size:13px}',
-    /* TNM 逻辑质控卡：问题条数汇总行 */
-    '.qc-tq-sum{font-size:12.5px;color:#5b6673;margin-bottom:10px}',
-    '.qc-tq-sum b{color:#1f2d3d;font-size:14px}',
-    /* 详情表里的「质量评分」小徽标 */
-    '.qc-tq-mini{display:inline-flex;align-items:baseline;gap:6px}',
-    '.qc-tq-mini b{font-size:15px;color:#244765;font-variant-numeric:tabular-nums}',
-    '.qc-tq-mini .g{font-size:11.5px;font-weight:700;border-radius:9px;padding:1px 7px}',
-    '.qc-tq-mini .g.ok{background:#e8f6ec;color:#2b6b34}',
-    '.qc-tq-mini .g.mid{background:#fff7e6;color:#8a6314}',
-    '.qc-tq-mini .g.bad{background:#fdecef;color:#a3253b}',
     /* TNM 组合码格式不合法时的补充说明 */
-    '.qc-tnm-bad{font-size:11.5px;color:#b42335;margin-left:2px}',
-    /* 字段表里的「质控问题」通栏列表（与判定原因同为整行） */
-    '.qc-issue-list{display:flex;flex-direction:column;gap:6px;padding:2px 0}',
-    '.qc-issue-list .it{display:flex;align-items:baseline;gap:10px;padding:6px 12px;' +
-      'border-radius:4px;font-size:12.5px;line-height:1.6}',
-    '.qc-issue-list .it.danger{background:#fdf3f4;border:1px solid #f3c9ce}',
-    '.qc-issue-list .it.caution{background:#fffbf5;border:1px solid #f0e0c8}',
-    '.qc-issue-list .it.info{background:#f5f8fc;border:1px solid #dde7f2}',
-    '.qc-issue-list .it .src{flex:0 0 60px;color:#8a94a6;font-size:11.5px}',
-    '.qc-issue-list .it .d{flex:1;color:#334155;min-width:0}'
+    '.qc-tnm-bad{font-size:11.5px;color:#b42335;margin-left:2px}'
   ].join('\n');
   var styleEl = document.createElement('style');
   styleEl.textContent = CSS;
@@ -1474,7 +1281,7 @@ function tnmCell(r) {
     if (a === 'pf:back') { window.navigateTo(pageOf()); return; }
 
     /* 居民指标结果详情（独立页面 qc-pf-case，不是弹层）：
-       列表「详情」→ 页内展开字段表 + TNM 分期质控 + 分期佐证材料索引。 */
+       列表「详情」→ 页内展开字段表 + 分期佐证材料索引。 */
     if (a.indexOf('pf:case:') === 0) {
       var p = a.split(':');
       openResultPage(p[2], p.slice(3).join(':'));

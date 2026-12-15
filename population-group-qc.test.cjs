@@ -165,60 +165,167 @@ ok(sa.total === 22 && sa.avgScore > 0 && sa.avgDays >= 0, '档案统计：总数
 ok(sg.total === 7 && sg.avgAccuracy >= 0 && sg.avgFit >= 0, '分组统计：总数 / 平均准确率 / 策略匹配度');
 ok(st.enroll.total === 26 && st.archive.total === 22 && st.group.total === 7, '聚合统计：三大块总数正确');
 
-/* ==================== F. 页面渲染 ==================== */
+/* ==================== F. 任务闭环：链路 / 待办 / 漏斗 ==================== */
 const HOME = 'pg-workbench';
-Q.state.tab = '高危人群纳管主记录';
-const hEnroll = Q.renderPageId(HOME);
-noUndef(hEnroll, '页签①纳管工作台渲染无 undefined/NaN');
-ok(hEnroll.indexOf('纳管记录总数') >= 0 && hEnroll.indexOf('质控通过率') >= 0 && hEnroll.indexOf('纳管超时率') >= 0, '页签①KPI 含 记录总数 / 通过率 / 超时率');
-/* v5：依据/时限校验结果直接落在表格「依据合规」「时限(h)」列，不再有手动校验按钮 */
-ok(hEnroll.indexOf('data-qc="pg:enroll:basis"') < 0 && hEnroll.indexOf('data-qc="pg:enroll:time"') < 0 && hEnroll.indexOf('data-qc="pg:enroll:late"') < 0,
-  '页签①不再有「校验纳管依据/校验纳管时限/超时预警清单」三个手动按钮');
+function render(id) { const h = Q.renderPageId(id); return h == null ? '' : String(h); }
+
+/* F1 链路：同一患者串起 纳管→建档→分组→干预 */
+const chains = D.chainList();
+ok(chains.length === D.patients().length, 'F1 链路为每位患者生成一条（' + chains.length + ' 条）');
+ok(chains.every(c => c.node && c.node.stage && c.node.hint), 'F1 每条链路都有卡点环节与说明');
+const cEnrollStuck = chains.find(c => c.enroll && c.enroll.state === '需整改');
+ok(!!cEnrollStuck && cEnrollStuck.node.stage === '纳管' && cEnrollStuck.node.done === false,
+  'F1 纳管需整改的患者，链条卡点判定在「纳管」');
+const cNoEnroll = chains.find(c => !c.enroll);
+ok(!!cNoEnroll && cNoEnroll.node.stage === '纳管' && cNoEnroll.node.state === '未纳管',
+  'F1 未纳管患者的链条卡点判定为「未纳管」');
+const cPassNoArch = chains.find(c => c.enroll && c.enroll.state === '已通过' && !c.archive);
+ok(!!cPassNoArch && cPassNoArch.node.stage === '建档' && cPassNoArch.node.state === '未建档',
+  'F1 纳管已通过但未建档 → 卡在「建档」（上游闭环才轮到下游，规则生效）');
+const cArchStuck = chains.find(c => c.enroll && c.enroll.state === '已通过' && c.archive && c.archive.state !== '已通过');
+ok(!!cArchStuck && cArchStuck.node.stage === '建档', 'F1 档案未通过且纳管已通过 → 卡在「建档」');
+const cAllPass = chains.filter(c => c.enroll && c.enroll.state === '已通过' && c.archive && c.archive.state === '已通过' && c.groups.length > 0);
+ok(cAllPass.every(c => c.node.stage === '分组' || c.node.stage === '干预' || c.node.stage === '完成'),
+  'F1 上游均通过的患者，卡点推进到「分组/干预/完成」');
+
+/* F2 待办队列 */
+const pend = D.pendingList();
+ok(pend.length > 0, 'F2 待办队列非空（' + pend.length + ' 项）');
+ok(pend.every(o => o.stage && o.priority && o.title && o.impact && o.target && o.target.kind && o.target.id),
+  'F2 每项待办都含 环节/优先级/事项/影响/可跳转对象');
+const prioRank = { blocker: 0, high: 1, normal: 2 };
+ok(pend.every((o, i) => i === 0 || prioRank[pend[i - 1].priority] <= prioRank[o.priority]),
+  'F2 待办按优先级排序（阻塞在前）');
+ok(pend.some(o => o.patientId && o.stage === '纳管'), 'F2 待办覆盖患者级纳管事项');
+ok(pend.some(o => o.scope === 'group' && o.stage === '分组'), 'F2 待办覆盖分组级事项');
+ok(pend.some(o => o.code === '应建档未建档'), 'F2 待办识别「应建档未建档」断链');
+/* 干预环节：种子里已通过的组随访/策略齐备，故当前无「策略未落地」待办；
+   这里临时造一个「分组已通过但未挂随访计划」的组，验证干预环节待办确实会生成，再还原。 */
+const gReady = D.groups().find(g => g.state === '已通过');
+ok(!!gReady && D.flowStats().intervene.ready >= 1, 'F2 干预环节：已通过的组中至少 1 个随访/策略齐备');
+const keepFollow = gReady.followupPlanId;
+gReady.followupPlanId = '';
+const pendGap = D.pendingList().filter(o => o.stage === '干预');
+gReady.followupPlanId = keepFollow;
+ok(pendGap.length > 0 && pendGap[0].code === '策略未落地' && pendGap[0].impact.indexOf('闭环断在最后一环') >= 0,
+  'F2 待办覆盖「干预」环节：分组已通过但策略未落地时生成阻塞断点');
+ok(pend.some(o => /超期/.test(o.code) || o.priority === 'blocker'), 'F2 待办含阻塞项（超期/严重缺陷）');
+
+/* F3 环节漏斗 */
+const f = D.flowStats();
+ok(f.enroll.total === D.enrolls().length && f.archive.total === D.archives().length && f.group.total === D.groups().length,
+  'F3 漏斗各环节对象数与数据层一致');
+ok(f.enroll.pass + f.enroll.wait + f.enroll.bad === f.enroll.total, 'F3 纳管环节三态之和 = 总数');
+ok(f.archive.pass + f.archive.wait + f.archive.bad === f.archive.total, 'F3 建档环节三态之和 = 总数');
+ok(f.group.pass + f.group.wait + f.group.bad === f.group.total, 'F3 分组环节三态之和 = 总数');
+ok(f.intervene.total === f.group.pass && f.intervene.ready + f.intervene.gap === f.intervene.total,
+  'F3 干预环节只统计「分组已通过」的组，落地/缺口之和 = 总数');
+const breakSum = f.break.enroll + f.break.archive + f.break.group + f.break.intervene + f.closed;
+ok(breakSum === f.patients, 'F3 四环节卡点数 + 闭环数 = 患者总数（不重不漏）');
+
+/* ==================== G. 工作台渲染 ==================== */
+Q.state.view = 'home';
+const hHome = render(HOME);
+noUndef(hHome, 'G1 工作台渲染无 undefined/NaN');
+ok(hHome.indexOf('这个页面服务谁') < 0 && hHome.indexOf('往下走的方式') < 0, 'G1 工作台不再展示顶部角色说明横幅');
+['pg:stage:enroll', 'pg:stage:archive', 'pg:stage:group'].every(a => hHome.indexOf(a) >= 0)
+  && ok(hHome.indexOf('pg:stage:enroll') >= 0 && hHome.indexOf('pg:stage:archive') >= 0 && hHome.indexOf('pg:stage:group') >= 0,
+    'G1 漏斗三环节均可点击进入处理台（导航而非统计图）');
+ok(hHome.indexOf('待办队列') >= 0, 'G1 工作台含待办队列');
+ok(hHome.indexOf('卡在纳管') >= 0 && hHome.indexOf('卡在建档') >= 0 && hHome.indexOf('卡在分组') >= 0 && hHome.indexOf('卡在干预') >= 0,
+  'G1 漏斗逐环节给出「卡住人数」');
+ok(hHome.indexOf('pg:todo:pri:blocker') >= 0, 'G1 待办队列可按优先级过滤');
+ok(hHome.indexOf('pg:todo:stage:') >= 0, 'G1 待办队列可按环节过滤');
+ok(hHome.indexOf('看记录') >= 0 && hHome.indexOf('看链路') >= 0, 'G1 待办项可直达记录与患者链路');
+ok(hHome.indexOf('链路规则') >= 0 || hHome.indexOf('不是三张互不相干的表') >= 0, 'G1 工作台说明跨环节状态流转规则');
+
+/* ==================== H. 环节处理台渲染 ==================== */
+Q.state.view = 'stage'; Q.state.stage = 'enroll';
+const hEnroll = render('pg-stage|enroll');
+noUndef(hEnroll, 'H1 纳管处理台渲染无 undefined/NaN');
+ok(hEnroll.indexOf('环节 1 / 4') >= 0 && hEnroll.indexOf('确认这条纳管该不该立') >= 0, 'H1 纳管处理台写明环节职责');
+ok(hEnroll.indexOf('当前有') >= 0 && hEnroll.indexOf('名患者卡在本环节') >= 0, 'H1 纳管处理台显示本环节卡点数');
+ok(hEnroll.indexOf('pg:home') >= 0, 'H1 处理台可返回工作台（面包屑）');
+ok(hEnroll.indexOf('纳管记录总数') >= 0 && hEnroll.indexOf('质控通过率') >= 0 && hEnroll.indexOf('纳管超时率') >= 0, 'H1 纳管处理台 KPI 含 总数/通过率/超时率');
 ok(hEnroll.indexOf('依据合规') >= 0 && hEnroll.indexOf('时限') >= 0 && hEnroll.indexOf('校验结论') >= 0,
-  '页签①校验结果落在「依据合规/时限」列，并可由筛选条「校验结论」筛选');
-ok(hEnroll.indexOf('pg:detail:enroll:') >= 0 && hEnroll.indexOf('pg:op:enroll:') >= 0 && hEnroll.indexOf('pg:rect:') >= 0,
-  '页签①行操作含 查询 / 质控意见 / 标记整改（功能点1-5/1-6/1-8 入口）');
-ok(hEnroll.indexOf('导出报表') >= 0 && hEnroll.indexOf('pg:enroll:export') >= 0, '页签①含导出报表入口（功能点1-7）');
+  'H1 校验结果落在「依据合规/时限」列，并可由筛选条「校验结论」筛选');
+ok(hEnroll.indexOf('pg:detail:enroll:') >= 0 && hEnroll.indexOf('pg:rect:') >= 0 && hEnroll.indexOf('pg:chain:') >= 0,
+  'H1 行操作含 质控 / 标记整改 / 看链路');
+ok(hEnroll.indexOf('pg:enroll:export') >= 0 && hEnroll.indexOf('pg:enroll:lateexport') >= 0, 'H1 含导出报表与超时清单');
+ok(hEnroll.indexOf('pg-src') >= 0 && hEnroll.indexOf('数据来源') >= 0, 'H1 标注数据来源与同步方式');
 
-Q.state.tab = '患者标准化健康档案';
-const hArch = Q.renderPageId(HOME);
-noUndef(hArch, '页签②档案工作台渲染无 undefined/NaN');
-ok(hArch.indexOf('平均完整性') >= 0 && hArch.indexOf('低质量档案') >= 0 && hArch.indexOf('更新滞后') >= 0, '页签②KPI 含 平均完整性 / 低质量 / 更新滞后');
-ok(hArch.indexOf('pg:detail:archive:') >= 0 && hArch.indexOf('pg:op:archive:') >= 0 && hArch.indexOf('pg:low:') >= 0,
-  '页签②行操作含 查询 / 修正意见 / 标记低质量（功能点2-5/2-6/2-8 入口）');
-ok(hArch.indexOf('pg:archive:export') >= 0, '页签②含导出汇总表入口（功能点2-7）');
+Q.state.stage = 'archive';
+const hArch = render('pg-stage|archive');
+noUndef(hArch, 'H2 建档处理台渲染无 undefined/NaN');
+ok(hArch.indexOf('环节 2 / 4') >= 0, 'H2 建档处理台写明环节序号');
+ok(hArch.indexOf('平均完整性') >= 0 && hArch.indexOf('低质量档案') >= 0 && hArch.indexOf('更新滞后') >= 0, 'H2 KPI 含 平均完整性 / 低质量 / 更新滞后');
+ok(hArch.indexOf('pg:detail:archive:') >= 0 && hArch.indexOf('pg:low:') >= 0 && hArch.indexOf('pg:chain:') >= 0,
+  'H2 行操作含 质控 / 标记低质量 / 看链路');
+ok(hArch.indexOf('pg:archive:export') >= 0, 'H2 含导出汇总表');
+ok(hArch.indexOf('上游') >= 0 && hArch.indexOf('纳管已通过') >= 0, 'H2 写明本环节依赖的上游条件');
 
-Q.state.tab = '患者分组与干预策略';
-const hGrp = Q.renderPageId(HOME);
-noUndef(hGrp, '页签③分组工作台渲染无 undefined/NaN');
-ok(hGrp.indexOf('分组合规率') >= 0 && hGrp.indexOf('平均成员准确率') >= 0 && hGrp.indexOf('策略匹配度') >= 0, '页签③KPI 含 合规率 / 成员准确率 / 策略匹配度');
-ok(hGrp.indexOf('pg:detail:group:') >= 0 && hGrp.indexOf('pg:op:group:') >= 0 && hGrp.indexOf('pg:high:') >= 0,
-  '页签③行操作含 查询 / 质控意见 / 标记高风险（功能点3-5/3-6/3-8 入口）');
-ok(hGrp.indexOf('pg:group:export') >= 0 && hGrp.indexOf('pg:group:conflict') >= 0, '页签③含导出报表与冲突清单入口（功能点3-4/3-7）');
+Q.state.stage = 'group';
+const hGrp = render('pg-stage|group');
+noUndef(hGrp, 'H3 分组处理台渲染无 undefined/NaN');
+ok(hGrp.indexOf('环节 3 / 4') >= 0, 'H3 分组处理台写明环节序号');
+ok(hGrp.indexOf('分组合规率') >= 0 && hGrp.indexOf('平均成员准确率') >= 0 && hGrp.indexOf('策略匹配度') >= 0, 'H3 KPI 含 合规率 / 成员准确率 / 策略匹配度');
+ok(hGrp.indexOf('pg:detail:group:') >= 0 && hGrp.indexOf('pg:high:') >= 0, 'H3 行操作含 质控 / 标记高风险');
+ok(hGrp.indexOf('pg:group:export') >= 0 && hGrp.indexOf('pg:group:conflict') >= 0, 'H3 含导出报表与冲突清单');
 
-/* ==================== G. 详情页渲染 ==================== */
-Q.state.tab = 'DETAIL';
-Q.state.detail = { kind: 'enroll', id: eLate.id };
-const hDE = Q.renderPageId('pg-case|enroll|' + eLate.id);
-noUndef(hDE, '纳管详情页渲染无 undefined/NaN');
-ok(hDE.indexOf('纳管依据合规性判定') >= 0 && hDE.indexOf('纳管时限及时性判定') >= 0, '纳管详情页含两项判定区块');
-ok(hDE.indexOf('提交质控意见') >= 0 && hDE.indexOf('操作日志') >= 0, '纳管详情页含质控意见表单与操作日志（功能点1-6）');
+/* ==================== I. 患者链路详情 ==================== */
+const chainPid = (cAllPass[0] || chains.find(c => c.groups.length)).patientId;
+Q.state.view = 'chain'; Q.state.chain.pid = chainPid;
+const hChain = render('pg-case|patient|' + chainPid);
+noUndef(hChain, 'I1 患者链路页渲染无 undefined/NaN');
+ok(hChain.indexOf('纳管') >= 0 && hChain.indexOf('建档') >= 0 && hChain.indexOf('分组') >= 0 && hChain.indexOf('干预') >= 0,
+  'I1 链路页四环节并列展示');
+ok(hChain.indexOf('链条卡点') >= 0 && hChain.indexOf('当前卡在') >= 0, 'I1 链路页直接给出卡点环节与原因');
+ok(hChain.indexOf('pg:detail:') >= 0, 'I1 链路页每一步都可下钻到该记录');
+ok(hChain.indexOf('上游环节结论') >= 0 || hChain.indexOf('链路规则') >= 0, 'I1 链路页说明环节间的采信规则');
+const hChainBad = render('pg-case|patient|NOT-EXIST');
+ok(hChainBad.indexOf('不存在') >= 0, 'I2 不存在的患者ID渲染友好提示');
 
-const hDA = Q.renderPageId('pg-case|archive|' + aMiss.id);
-noUndef(hDA, '档案详情页渲染无 undefined/NaN');
+/* 跨块跳转：从链路点某条记录，再返回该环节处理台，筛选条件保留 */
+Q.state.view = 'record'; Q.state.detail = { kind: 'enroll', id: eLate.id };
+click('pg:stage:enroll');
+ok(Q.state.view === 'stage' && Q.state.stage === 'enroll', 'I3 从记录详情返回环节处理台，视图正确');
+ok(Q.state.carry && Q.state.carry.label.indexOf(eLate.id) >= 0, 'I3 返回处理台时把「刚处理的记录」带成筛选条件');
+const hEnrollCarry = render('pg-stage|enroll');
+ok(hEnrollCarry.indexOf('pg-carry') >= 0 && hEnrollCarry.indexOf('刚处理的记录') >= 0, 'I3 处理台显示带进来的筛选（上下文传参可见）');
+ok(hEnrollCarry.indexOf(eLate.id) >= 0, 'I3 带进来的筛选作用于列表');
+click('pg:carry:clear');
+ok(Q.state.carry === null, 'I3 可一键清除带进来的筛选');
+
+/* ==================== J. 记录详情页 ==================== */
+Q.state.view = 'record'; Q.state.detail = { kind: 'enroll', id: eLate.id };
+const hDE = render('pg-case|enroll|' + eLate.id);
+noUndef(hDE, 'J1 纳管详情页渲染无 undefined/NaN');
+ok(hDE.indexOf('纳管依据合规性判定') >= 0 && hDE.indexOf('纳管时限及时性判定') >= 0, 'J1 纳管详情含两项判定区块');
+ok(hDE.indexOf('提交质控意见') >= 0 && hDE.indexOf('操作日志') >= 0, 'J1 纳管详情含意见表单与日志');
+ok(hDE.indexOf('上游环节结论') >= 0, 'J1 纳管详情展示上下游采信关系');
+ok(hDE.indexOf('pg:stage:enroll') >= 0, 'J1 纳管详情可返回本环节处理台');
+ok(hDE.indexOf('pg:chain:' + eLate.patientId) >= 0, 'J1 纳管详情可跳到该患者全链路');
+
+const hDA = render('pg-case|archive|' + aMiss.id);
+noUndef(hDA, 'J2 档案详情页渲染无 undefined/NaN');
 ok(hDA.indexOf('档案完整性评分') >= 0 && hDA.indexOf('关键字段准确性核对') >= 0 && hDA.indexOf('标准结构完整性明细') >= 0,
-  '档案详情页含评分 / 字段核对 / 结构明细（功能点2-2/2-3）');
+  'J2 档案详情含评分 / 字段核对 / 结构明细');
+ok(hDA.indexOf('上游环节结论') >= 0, 'J2 档案详情展示纳管结论对档案的影响');
 
-const hDG = Q.renderPageId('pg-case|group|' + D.groups()[0].id);
-noUndef(hDG, '分组详情页渲染无 undefined/NaN');
-ok(hDG.indexOf('分组条件') >= 0 && hDG.indexOf('成员归属') >= 0, '分组详情页含条件规则与成员归属（功能点3-2/3-3）');
+const hDG = render('pg-case|group|' + D.groups()[0].id);
+noUndef(hDG, 'J3 分组详情页渲染无 undefined/NaN');
+ok(hDG.indexOf('分组条件') >= 0 && hDG.indexOf('成员归属') >= 0, 'J3 分组详情含条件规则与成员归属');
+ok(hDG.indexOf('pg:chain:') >= 0, 'J3 分组详情的成员可跳转到该患者链路');
 
-ok(Q.renderPageId('pg-case|enroll|NOT-EXIST').indexOf('纳管记录不存在') >= 0, '不存在的纳管ID渲染友好提示');
+ok(render('pg-case|enroll|NOT-EXIST').indexOf('纳管记录不存在') >= 0, 'J4 不存在的纳管ID渲染友好提示');
+ok(render('pg-case|archive|NOT-EXIST').indexOf('档案不存在') >= 0, 'J4 不存在的档案ID渲染友好提示');
+ok(render('pg-case|group|NOT-EXIST').indexOf('分组不存在') >= 0, 'J4 不存在的分组ID渲染友好提示');
 
-/* ==================== H. 业务闭环动作 ==================== */
+/* ==================== K. 闭环动作 ==================== */
 const beforeReload = D.enrolls().length;
 click('pg:enroll:load');
-ok(D.enrolls().length >= beforeReload, '功能点1-1 加载纳管记录：从来源系统补录不减少记录');
+ok(D.enrolls().length >= beforeReload, 'K1 从来源系统加载纳管记录：不减少记录');
+ok(D.pendingList().length > 0, 'K1 加载后待办队列同步重算');
 
 const target = D.enrolls().find(e => e.state === '待质控') || D.enrolls()[0];
 elVals['pgf-op-text'] = '依据不足，建议补充家族史资料';
@@ -228,11 +335,12 @@ elVals['pgf-op-due'] = D.addDays(D.today(), 7);
 elVals['pgf-op-actor'] = '王丽';
 click('pg:op:do:enroll:' + target.id);
 ok(D.findEnroll(target.id).state === '需整改' && D.findEnroll(target.id).logs.some(l => /质控意见/.test(l.action)),
-  '功能点1-6 提交质控意见：结论写回状态并记录日志');
+  'K1 提交质控意见：结论写回状态并记录日志');
+ok(D.chainOf(target.patientId).node.stage === '纳管', 'K1 结论写回后该患者链条卡点回到「纳管」（状态联动）');
 
 elVals['pgf-op-text'] = '';
 click('pg:op:do:enroll:' + target.id);
-ok(toastLog.some(m => /请填写质控意见/.test(m)), '功能点1-6 提交质控意见：空意见被拒绝');
+ok(toastLog.some(m => /请填写质控意见/.test(m)), 'K1 空意见被拒绝');
 
 const rectTarget = D.enrolls().find(e => e.state !== '需整改');
 elVals['pgf-rc-owner'] = '刘敏';
@@ -240,25 +348,20 @@ elVals['pgf-rc-due'] = D.addDays(D.today(), 5);
 elVals['pgf-rc-reason'] = '纳管依据不足';
 click('pg:rect:do:' + rectTarget.id);
 ok(D.findEnroll(rectTarget.id).state === '需整改' && D.findEnroll(rectTarget.id).owner === '刘敏',
-  '功能点1-8 标记需整改：状态 + 责任人 + 限期写回');
-
-const autoR = D.autoRectify();
-ok(autoR.count >= 0, '功能点1-8 批量自动标记整改：返回标记数量');
+  'K1 标记需整改：状态 + 责任人 + 限期写回');
 
 const archTarget = D.archives().find(a => a.state !== '低质量');
 elVals['pgf-lq-dept'] = '肿瘤内科';
 elVals['pgf-lq-reason'] = '存在字段缺失';
 click('pg:low:do:' + archTarget.id);
 ok(D.findArchive(archTarget.id).state === '低质量' && D.findArchive(archTarget.id).notifyDept === '肿瘤内科',
-  '功能点2-8 标记低质量档案：状态 + 通知科室写回');
+  'K2 标记低质量档案：状态 + 通知科室写回');
 
 const grpTarget = D.groups().find(g => g.state !== '高风险');
 elVals['pgf-hr-reason'] = '成员混乱需紧急审查';
-if (grpTarget) {
-  click('pg:high:do:' + grpTarget.id);
-  ok(D.findGroup(grpTarget.id).state === '高风险' && D.findGroup(grpTarget.id).logs.some(l => /紧急审查|高风险/.test(l.action + l.note)),
-    '功能点3-8 标记高风险分组：状态 + 审查流程触发');
-}
+click('pg:high:do:' + grpTarget.id);
+ok(D.findGroup(grpTarget.id).state === '高风险' && D.findGroup(grpTarget.id).logs.some(l => /紧急审查|高风险/.test(l.action + l.note)),
+  'K3 标记高风险分组：状态 + 审查流程触发');
 
 elVals['pgf-op-text'] = '该患者不符合高危组条件，应移出';
 elVals['pgf-op-verdict'] = '需调整';
@@ -266,54 +369,65 @@ elVals['pgf-op-assignee'] = '陈涛';
 elVals['pgf-op-due'] = D.addDays(D.today(), 7);
 elVals['pgf-op-actor'] = '王丽';
 click('pg:op:do:group:' + D.groups()[0].id);
-ok(D.findGroup(D.groups()[0].id).logs.some(l => /质控意见/.test(l.action)), '功能点3-6 提交分组质控意见：写入日志');
+ok(D.findGroup(D.groups()[0].id).logs.some(l => /质控意见/.test(l.action)), 'K3 提交分组质控意见：写入日志');
 
 const syncR = D.syncGroupMembers(D.groups()[0].id);
-ok(syncR.ok === true, '功能点3-3 成员归属：按条件重算成员成功');
+ok(syncR.ok === true, 'K3 按条件重算分组成员成功');
 
-/* ==================== I. 导出 ==================== */
+/* ==================== L. 导出 ==================== */
 const seR = D.exportEnrollReport();
-ok(seR && seR.total === D.enrolls().length && seR.passRate >= 0, '功能点1-7 导出纳管质控结果报表：返回统计与明细');
-ok(blobLog.some(s => /统计汇总/.test(s) && /通过率|超时率/.test(s) && /明细/.test(s)), '功能点1-7 导出：CSV 含统计段与明细段');
+ok(seR && seR.total === D.enrolls().length && seR.passRate >= 0, 'L 导出纳管质控结果报表：返回统计与明细');
+ok(blobLog.some(s => /统计汇总/.test(s) && /通过率|超时率/.test(s) && /明细/.test(s)), 'L 导出 CSV 含统计段与明细段');
 const saR = D.exportArchiveReport();
-ok(saR && saR.total === D.archives().length, '功能点2-7 导出档案质控汇总表：返回统计与明细');
+ok(saR && saR.total === D.archives().length, 'L 导出档案质控汇总表');
 const sgR = D.exportGroupReport();
-ok(sgR && sgR.total === D.groups().length, '功能点3-7 导出分组质控分析报表：返回统计与明细');
+ok(sgR && sgR.total === D.groups().length, 'L 导出分组质控分析报表');
 click('pg:enroll:lateexport');
-ok(toastLog.some(m => /超时预警清单/.test(m)), '功能点1-4 导出超时预警清单');
+ok(toastLog.some(m => /超时预警清单/.test(m)), 'L 导出超时预警清单');
 
-/* ==================== J. 筛选 / 分页 / 路由 ==================== */
-Q.state.tab = '高危人群纳管主记录';
-Q.state.filter.enroll = { state: '需整改', basis: '', kw: '' };
-ok(Q.renderPageId(HOME).indexOf('需整改') >= 0, '筛选：纳管按质控状态过滤生效');
-Q.state.filter.enroll = { state: '', basis: '', kw: '' };
+/* ==================== M. 筛选 / 分页 / 路由 / 重置 ==================== */
+Q.state.view = 'stage'; Q.state.stage = 'enroll';
+Q.state.filter.enroll = { state: '需整改', basis: '', check: '', kw: '' };
+ok(render('pg-stage|enroll').indexOf('需整改') >= 0, 'M1 纳管按质控状态过滤生效');
+Q.state.filter.enroll = { state: '', basis: '', check: '', kw: '' };
 Q.state.page.enroll = 2;
-ok(Q.renderPageId(HOME).indexOf('pg:enroll:export') >= 0, '分页：翻到第 2 页仍正常渲染');
+ok(render('pg-stage|enroll').indexOf('pg:enroll:export') >= 0, 'M1 翻到第 2 页仍正常渲染');
 Q.state.page.enroll = 1;
 
-Q.state.tab = 'DETAIL';
-Q.state.detail = { kind: 'archive', id: aMiss.id };
+Q.state.filter.todo = { stage: '纳管', priority: '', scope: '' };
+Q.state.view = 'home';
+const hTodoFiltered = render(HOME);
+ok(hTodoFiltered.indexOf('待办队列') >= 0, 'M2 待办按环节过滤后仍正常渲染');
+Q.state.filter.todo = { stage: '', priority: '', scope: '' };
+
+Q.state.view = 'record'; Q.state.detail = { kind: 'archive', id: aMiss.id };
 click('pg:back');
-ok(Q.state.tab !== 'DETAIL', '返回列表：从详情页退出后不再停留在 DETAIL');
+ok(Q.state.view !== 'record', 'M3 返回：从记录详情退出后不再停留在 record');
+
 click('pg:fp');
-ok(lastModal && /功能点/.test(lastModal.title), '功能点对照弹窗可打开');
+ok(lastModal && /功能点/.test(lastModal.title), 'M3 功能点对照弹窗可打开');
+ok(lastModal.body.indexOf('1-1') >= 0 && lastModal.body.indexOf('3-8') >= 0, 'M3 功能点对照保留需求原编号，可追溯');
 
-const hp = Q.renderPageId(HOME) || '';
 click('pg:reset');
-ok(D.enrolls().length === 26 && D.archives().length === 22 && D.groups().length === 7, '重置演示数据：恢复初始播种量');
+ok(D.enrolls().length === 26 && D.archives().length === 22 && D.groups().length === 7, 'M3 重置演示数据：恢复初始播种量');
+ok(Q.state.view === 'home', 'M3 重置后回到工作台');
 
-/* ==================== K. 数据来源标注（替代装饰性加载按钮） ==================== */
-const si = D.syncInfo();
-ok(!!si && !!si.at && si.enrollSources.length > 0, '数据来源：syncInfo 返回同步时间与来源渠道');
-['高危人群纳管主记录', '患者标准化健康档案', '患者分组与干预策略'].forEach(tn => {
-  Q.state.tab = tn;
-  const h = Q.renderPageId(HOME);
-  ok(h.indexOf('pg-src') >= 0 && h.indexOf('数据来源') >= 0 && h.indexOf('最近同步') >= 0,
-    '数据来源标注可见：' + tn);
-  ok(h.indexOf('pg:archive:sync') < 0 && h.indexOf('pg:group:load') < 0,
-    '装饰性加载按钮已移除：' + tn);
-});
-Q.state.tab = '高危人群纳管主记录';
+/* ==================== N. 视觉/结构约束（禁止纯 CRUD 页） ==================== */
+ok(Object.keys(Q.FP_MAP).length === 3, 'N1 功能点对照仍按 3 张主表分组（不新增业务对象）');
+const fpTotal = Object.keys(Q.FP_MAP).reduce((s, k) => s + Q.FP_MAP[k].length, 0);
+ok(fpTotal === 24, 'N1 功能点总数 24 项全部保留');
+ok(Q.FP_MAP[Object.keys(Q.FP_MAP)[0]].every(r => /^\d-\d$/.test(r[0])), 'N1 功能点编号沿用需求原编号（x-y 形式）');
+Q.state.view = 'stage'; Q.state.stage = 'enroll';
+const hE2 = render('pg-stage|enroll');
+ok(hE2.indexOf('data-qc="pg:enroll:auto"') < 0 && hE2.indexOf('data-qc="pg:archive:auto"') < 0 && hE2.indexOf('data-qc="pg:group:auto"') < 0,
+  'N2 已移除无上下文的批量「自动标记」按钮（改为待办队列逐条推进）');
+Q.state.stage = 'archive';
+ok(render('pg-stage|archive').indexOf('data-qc="pg:archive:auto"') < 0, 'N2 建档处理台不再有批量自动标记按钮');
+Q.state.stage = 'group';
+ok(render('pg-stage|group').indexOf('data-qc="pg:group:auto"') < 0, 'N2 分组处理台不再有批量自动标记按钮');
+Q.state.view = 'home';
+const hHome2 = render(HOME);
+ok(hHome2.indexOf('pg-tabs') < 0, 'N3 工作台不再以「三页签 = 三张表」作为首屏（改为环节漏斗 + 待办）');
 
 console.log('\n' + (fail ? 'FAILED ' : 'ALL PASS ') + pass + '/' + (pass + fail));
 process.exit(fail ? 1 : 0);

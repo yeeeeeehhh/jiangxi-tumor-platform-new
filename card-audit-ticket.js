@@ -1595,6 +1595,9 @@
     if (act === 'cat:cancel') { actCancel(id); return; }
     /* cat:open-query（工单查询）已删除，2026-12-04 */
     if (act === 'cat:storage') { openStorageDialog(); return; }
+    if (act === 'cat:todo-trend') { openTrend(); return; }
+    if (act === 'cat:todo-log') { openHandleLog(); return; }
+    if (act === 'cat:log-export') { exportHandleLog(); return; }
     if (act === 'cat:storage-reclaim') {
       var rc = reclaimRegenerable();
       toast('已清理 ' + rc.removed.length + ' 个可回收键，释放约 ' + rc.freedKB + 'KB' +
@@ -1715,6 +1718,20 @@
     if ((el.getAttribute('data-cat') || '') !== 'cat:todo-result') return;
     todoFilter.result = el.value;
     renderTodoTable();
+  }, false);
+  /* 处理日志：动作筛选只重绘表体（下拉不重建，选中态不丢） */
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el || !el.getAttribute) return;
+    if ((el.getAttribute('data-cat') || '') !== 'cat:log-kind') return;
+    logFilter.kind = el.value;
+    renderLogTable();
+    var cnt = document.querySelector('.cat-modal-body .cat-toolbar span');
+    if (cnt) {
+      var all = logEntries();
+      var n = logFilter.kind ? all.filter(function (x) { return x.kind === logFilter.kind; }).length : all.length;
+      cnt.textContent = '共 ' + all.length + ' 条' + (logFilter.kind ? '，当前筛选 ' + n + ' 条' : '');
+    }
   }, false);
   /* 只重绘「我的待办」页签本身（保持输入焦点所在的页签不动） */
   function renderTodoView() {
@@ -1893,6 +1910,241 @@
     var filtered = !!(String(todoFilter.kw || '').trim() || todoFilter.result);
     return '<tr><td colspan="11"><div class="cat-todo-empty">' + (filtered ? '没有符合筛选条件的工单' : '暂无待办任务：目前没有指派给你的整改任务，也没有待你复核或由你发起的工单') + '</div></td></tr>';
   }
+  /* ==================== 我的待办 ▸ 处理量趋势（极简） ====================
+     需求（2026-12-10）：待办页加一个「生成趋势图」按钮，看自己处理了多少任务。
+     口径：工单流水（ticket.log）里 by = 当前账号、action = 提交处理结果 / 复核通过并结单，
+     按天聚合成最近 7 天。不额外落库、不引第三方图表库，直接手绘 SVG 柱状图。 */
+  var TREND_DAYS = 7;
+  function trendDays() {
+    var cu = currentUser();
+    var myName = String(cu.name || '');
+    var end = new Date(); end.setHours(0, 0, 0, 0);
+    var list = [], byKey = {};
+    for (var i = TREND_DAYS - 1; i >= 0; i--) {
+      var d = new Date(end.getTime() - i * 86400000);
+      var key = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+      var b = { key: key, label: (d.getMonth() + 1) + '/' + d.getDate(), handle: 0, review: 0, total: 0 };
+      list.push(b); byKey[key] = b;
+    }
+    if (myName) {
+      DB.tickets.forEach(function (t) {
+        (t.log || []).forEach(function (l) {
+          if (!l || String(l.by || '') !== myName) return;
+          var b = byKey[String(l.time || '').slice(0, 10)];
+          if (!b) return;
+          if (l.action === '提交处理结果') b.handle++;
+          else if (l.action === '复核通过并结单') b.review++;
+          else return;
+          b.total++;
+        });
+      });
+    }
+    return list;
+  }
+  function trendSvgHtml(list) {
+    var W = 560, H = 160, pl = 26, pr = 10, pt = 14, pb = 24;
+    var iw = W - pl - pr, ih = H - pt - pb;
+    var max = 1;
+    list.forEach(function (b) { if (b.total > max) max = b.total; });
+    /* 纵轴刻度必须是整数且不重复：量级小（≤4）时一格 1，量级大时抬到整十/整百再分 4 格。
+       直接拿 max 四等分会算出 0.33 取整成 1、1、0、0 这种重复刻度。 */
+    var top = max, segs = max;
+    if (max > 4) {
+      var ex = Math.pow(10, Math.floor(Math.log(max) / Math.LN10));
+      var m = max / ex;
+      top = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * ex;
+      if (top < max) top = max;
+      segs = 4;
+    }
+    var step = iw / list.length, bw = Math.min(30, step * 0.55);
+    var g = [];
+    for (var k = 0; k <= segs; k++) {
+      var y = pt + ih - ih * k / segs;
+      g.push('<line x1="' + pl + '" y1="' + y + '" x2="' + (W - pr) + '" y2="' + y + '" stroke="' + (k ? '#f1f5f9' : '#cbd5e1') + '"/>');
+      g.push('<text x="' + (pl - 5) + '" y="' + (y + 3) + '" text-anchor="end" font-size="9" fill="#94a3b8">' +
+        (String(Math.round(top * k / segs * 10) / 10)) + '</text>');
+    }
+    list.forEach(function (b, i) {
+      var cx = pl + step * i + step / 2;
+      var h = b.total ? ih * b.total / top : 0;
+      var y = pt + ih - h;
+      var tip = b.key + ' 处理 ' + b.handle + ' 件 · 复核结单 ' + b.review + ' 件';
+      g.push('<rect x="' + (cx - bw / 2) + '" y="' + y + '" width="' + bw + '" height="' + (h || 1) +
+        '" rx="2" fill="' + (b.total ? '#2f6fd0' : '#e4e9f0') + '"><title>' + E(tip) + '</title></rect>');
+      if (b.total) g.push('<text x="' + cx + '" y="' + (y - 4) + '" text-anchor="middle" font-size="10" fill="#475467">' + b.total + '</text>');
+      g.push('<text x="' + cx + '" y="' + (H - 7) + '" text-anchor="middle" font-size="9.5" fill="#94a3b8">' + E(b.label) + '</text>');
+    });
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;display:block" role="img" aria-label="近 7 天处理量趋势">' + g.join('') + '</svg>';
+  }
+  function openTrend() {
+    var list = trendDays();
+    var total = 0, handle = 0, review = 0, active = 0;
+    list.forEach(function (b) { total += b.total; handle += b.handle; review += b.review; if (b.total) active++; });
+    var body =
+      '<div class="cat-hint" style="margin-bottom:12px">最近 ' + TREND_DAYS +
+        ' 天你在工单流水里的动作（提交处理结果 / 复核通过并结单），按天汇总。</div>' +
+      trendSvgHtml(list) +
+      '<div style="display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;font-size:12.5px;color:#475467">' +
+        '<span>合计 <b style="color:#1b2432;font-size:15px">' + total + '</b> 件</span>' +
+        '<span>处理 <b style="color:#2f6fd0">' + handle + '</b> 件</span>' +
+        '<span>复核结单 <b style="color:#0f8a4a">' + review + '</b> 件</span>' +
+        '<span>有动作 <b>' + active + '</b> 天</span>' +
+      '</div>';
+    openModal('处理量趋势', body, '<button class="btn btn-ghost" data-cat="cat:close">关闭</button>', true);
+  }
+
+  /* ==================== 我的待办 ▸ 处理日志 ====================
+     需求（2026-12-10）：待办页加「处理日志」，看自己在这张工单体系里做过什么。
+     数据同源工单流水（ticket.log），取 by = 当前账号的全部动作，按时间倒序。
+     与趋势图的关系：趋势图只统计「处理 / 复核结单」两类并按天汇总，
+     这里是逐条明细（含派单、退回、撤销、保存修订等），不受 7 天限制。 */
+  /* 动作归类：日志筛选与徽标共用，避免两处文案分叉 */
+  var LOG_KINDS = [
+    { key: '', name: '全部动作', cls: '' },
+    { key: 'handle', name: '提交处理结果', cls: 'badge-warning' },
+    { key: 'review', name: '复核通过并结单', cls: 'badge-success' },
+    { key: 'dispatch', name: '派单', cls: 'badge-info' },
+    { key: 'reject', name: '复核退回', cls: 'badge-warning' },
+    { key: 'cancel', name: '撤销工单', cls: 'badge-muted' },
+    { key: 'other', name: '其它动作', cls: 'badge-muted' }
+  ];
+  var logFilter = { kind: '' };
+  function logKindOf(action) {
+    if (action === '提交处理结果') return 'handle';
+    if (action === '复核通过并结单') return 'review';
+    if (action === '派单') return 'dispatch';
+    if (action === '复核退回') return 'reject';
+    if (action === '撤销工单') return 'cancel';
+    return 'other';
+  }
+  function logKindDef(kind) {
+    for (var i = 0; i < LOG_KINDS.length; i++) if (LOG_KINDS[i].key === kind) return LOG_KINDS[i];
+    return LOG_KINDS[LOG_KINDS.length - 1];
+  }
+  /* 当前账号的全部动作明细（时间倒序） */
+  function logEntries() {
+    var cu = currentUser();
+    var myName = String(cu.name || '');
+    var out = [];
+    if (!myName) return out;
+    DB.tickets.forEach(function (t) {
+      (t.log || []).forEach(function (l) {
+        if (!l || String(l.by || '') !== myName) return;
+        out.push({
+          time: String(l.time || ''),
+          action: String(l.action || ''),
+          kind: logKindOf(String(l.action || '')),
+          note: String(l.note || ''),
+          role: String(l.role || ''),
+          ticketId: t.id,
+          cardId: t.cardId,
+          cardName: t.cardName || '',
+          cardOrg: t.cardOrg || ''
+        });
+      });
+    });
+    out.sort(function (a, b) { return a.time < b.time ? 1 : a.time > b.time ? -1 : 0; });
+    return out;
+  }
+  /* 处理日志导出（2026-12-10）：按当前筛选结果导出 CSV，与页面看到的行一一对应。
+     说明列导出全文，不按 40 字截断；带 BOM，Excel 直接打开不乱码。 */
+  function logCsvCell(v) {
+    var s = String(v == null ? '' : v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function logDownload(name, content) {
+    try {
+      var blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 400);
+      return true;
+    } catch (e) { return false; }
+  }
+  function exportHandleLog() {
+    var all = logEntries();
+    var list = logFilter.kind ? all.filter(function (e) { return e.kind === logFilter.kind; }) : all;
+    if (!list.length) { toast('没有可导出的处理记录', 'error'); return; }
+    var headers = ['时间', '动作', '工单号', '报告卡', '患者', '说明'];
+    var rows = list.map(function (e) {
+      return [e.time, e.action, e.ticketId, e.cardId, e.cardName, e.note];
+    });
+    var body = [headers].concat(rows).map(function (r) {
+      return r.map(logCsvCell).join(',');
+    }).join('\r\n');
+    var cu = currentUser();
+    var d = new Date();
+    var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+    var kindName = logFilter.kind ? logKindDef(logFilter.kind).name : '全部动作';
+    var name = '处理日志_' + String(cu.name || cu.account) + '_' + kindName + '_' + stamp + '.csv';
+    if (!logDownload(name, '\ufeff' + body)) { toast('导出失败，浏览器未允许下载', 'error'); return; }
+    toast('已导出 ' + list.length + ' 条处理记录');
+  }
+
+  function logRowsHtml(list) {
+    if (!list.length) {
+      var filtered = !!logFilter.kind;
+      return '<tr><td colspan="6"><div class="cat-todo-empty">' +
+        (filtered ? '没有符合筛选条件的处理记录' : '暂无处理日志：你在整改工单上还没有任何操作记录') +
+        '</div></td></tr>';
+    }
+    return list.map(function (e) {
+      var def = logKindDef(e.kind);
+      return '<tr>' +
+        '<td class="mono" style="white-space:nowrap">' + E(e.time || '—') + '</td>' +
+        '<td><span class="badge ' + def.cls + '">' + E(e.action || '—') + '</span></td>' +
+        '<td class="mono">' + E(e.ticketId || '—') + '</td>' +
+        '<td class="mono">' + E(e.cardId || '—') + '</td>' +
+        '<td>' + E(e.cardName || '—') + '</td>' +
+        '<td class="cat-tbl-issue" title="' + E(e.note) + '">' + E(String(e.note || '').slice(0, 40)) +
+          (String(e.note || '').length > 40 ? '…' : '') + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+  function logCounts(list) {
+    var c = { total: list.length };
+    list.forEach(function (e) { c[e.kind] = (c[e.kind] || 0) + 1; });
+    return c;
+  }
+  /* 弹窗正文（筛选切换时只重绘这一块） */
+  function logBodyHtml() {
+    var all = logEntries();
+    var list = logFilter.kind ? all.filter(function (e) { return e.kind === logFilter.kind; }) : all;
+    var c = logCounts(all);
+    var opts = LOG_KINDS.map(function (k) {
+      var n = k.key ? (c[k.key] || 0) : c.total;
+      return '<option value="' + E(k.key) + '"' + (logFilter.kind === k.key ? ' selected' : '') + '>' +
+        E(k.name) + '（' + n + '）</option>';
+    }).join('');
+    return '<div class="cat-hint" style="margin-bottom:12px">你在整改工单上的全部操作记录，按时间倒序；不限时间范围。</div>' +
+      '<div class="cat-toolbar" style="margin-bottom:0">' +
+        '<select data-cat="cat:log-kind" style="height:32px;border:1px solid #d1d8e0;border-radius:5px;padding:0 8px;font-size:13px">' + opts + '</select>' +
+        '<span style="font-size:12.5px;color:#94a3b8">共 ' + all.length + ' 条' +
+          (logFilter.kind ? '，当前筛选 ' + list.length + ' 条' : '') + '</span>' +
+        '<button class="btn btn-outline btn-sm" data-cat="cat:log-export" style="margin-left:auto" title="导出当前筛选结果 ' + list.length + ' 条">导出 CSV</button>' +
+      '</div>' +
+      '<div class="table-wrap" style="margin-top:12px"><table class="cat-tbl" style="width:100%">' +
+        '<thead><tr><th>时间</th><th>动作</th><th>工单号</th><th>报告卡</th><th>患者</th><th>说明</th></tr></thead>' +
+        '<tbody id="catLogTbody">' + logRowsHtml(list) + '</tbody></table></div>';
+  }
+  function renderLogTable() {
+    var tb = document.getElementById('catLogTbody');
+    if (!tb) return;
+    var all = logEntries();
+    var list = logFilter.kind ? all.filter(function (e) { return e.kind === logFilter.kind; }) : all;
+    tb.innerHTML = logRowsHtml(list);
+    /* 导出按钮的条数提示跟着筛选走，避免「提示 7 条实际导出 2 条」 */
+    var btn = document.querySelector('.cat-modal [data-cat="cat:log-export"]');
+    if (btn) btn.setAttribute('title', '导出当前筛选结果 ' + list.length + ' 条');
+  }
+  function openHandleLog() {
+    logFilter.kind = '';
+    openModal('处理日志', logBodyHtml(), '<button class="btn btn-ghost" data-cat="cat:close">关闭</button>', 'xl');
+  }
+
   function todoPageHtml() {
     var cu = currentUser();
     var acct = String(cu.account);
@@ -1909,6 +2161,10 @@
     var rows = todoBodyHtml(items.filter(todoMatch));
 
     return '<div class="panel"><div class="panel-header"><span>我的待办</span>' +
+        '<span style="margin-left:auto;display:flex;gap:8px">' +
+          '<button class="btn btn-ghost btn-xs" data-cat="cat:todo-log">处理日志</button>' +
+          '<button class="btn btn-ghost btn-xs" data-cat="cat:todo-trend">生成趋势图</button>' +
+        '</span>' +
       '</div>' +
       '<div class="panel-body">' +
         /* 筛选栏：样式沿用页面已有的 .cat-toolbar 与表单控件（与工单记录同一套） */

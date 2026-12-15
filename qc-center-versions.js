@@ -517,7 +517,6 @@
     return QCC.page({
       id: 'qcc-versions',
       title: '画像版本快照',
-      sub: '所有版本无论审核是否通过都保留可见，不做物理删除；审核不通过的版本仅弱化展示，仍可追溯。',
       body: bar + QCC.panel('版本时间线', body)
     });
   }

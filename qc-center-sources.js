@@ -172,10 +172,12 @@
     return lane === 'verify' ? SOURCE_RULES.verify.severity : SOURCE_RULES.abnormal.severity;
   }
 
+  /* 偏差原因标题只写「是什么问题」，不挂患者姓名括号——患者已在记录归属（患者 / 报告卡）里单独展示，
+     标题重复带人名既冗余也不便于按问题归类。 */
   function summaryOf(issue, lane, item) {
-    if (lane === 'missing') return '画像字段缺失：' + item.label + '（' + issue.patient + '）';
-    if (lane === 'abnormal') return item.name + '（' + issue.patient + '）';
-    return item.ruleName + '（' + issue.patient + '）';
+    if (lane === 'missing') return '画像字段缺失：' + item.label;
+    if (lane === 'abnormal') return item.name;
+    return item.ruleName;
   }
 
   function detailOf(issue, lane, item) {

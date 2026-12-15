@@ -227,7 +227,20 @@
     });
   }
 
-  window.renderDictLogic=()=>{
+  /* 逻辑字典页签样式（2026-12-10）：与全站其它质控页的 .qc-tabs 同一套视觉，
+     但自带一份，避免依赖 qc-ui.js 是否已加载。 */
+  const injectLogicTabsCss=()=>{
+    if(document.getElementById('dict-logic-tabs-css'))return;
+    const s=document.createElement('style');
+    s.id='dict-logic-tabs-css';
+    s.textContent='#pageContainer .dict-tabs{display:flex;gap:4px;border-bottom:1px solid #e2e8f0;margin-bottom:12px;flex-wrap:wrap}'
+      +'#pageContainer .dict-tabs button{height:36px;padding:0 16px;border:0;background:none;font-size:13px;color:#64748b;cursor:pointer;border-bottom:2px solid transparent;font-family:inherit;font-weight:600}'
+      +'#pageContainer .dict-tabs button:hover{color:var(--primary,#2f6feb)}'
+      +'#pageContainer .dict-tabs button.on{color:var(--primary,#2f6feb);border-bottom-color:var(--primary,#2f6feb)}';
+    document.head.appendChild(s);
+  };
+  /* 规则列表页内容（原逻辑字典整页，去掉工具栏标题部分，便于与统计页签共用外壳） */
+  const logicListHtml=()=>{
     const q=dictLogicState.keyword||'';
     const list=dictLogicData.filter(x=>!q||label(x.anatomy,dictAnatomyData).includes(q)||label(x.pathology,dictPathologyData).includes(q));
     const body=rows(list,9,(r,n)=>{
@@ -239,7 +252,18 @@
         +'<td class="ops" style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="dictLogicHistory('+i+')">修改记录('+cnt+')</button> <button class="btn btn-primary btn-xs" onclick="dictLogicEdit('+i+')">编辑</button> <button class="btn btn-danger btn-xs" onclick="dictLogicDelete('+i+')">删除</button></td></tr>';
     });
     const filter='<div class="filter-toolbar"><div class="form-group search-group"><label>检索内容</label><input value="'+esc(q)+'" placeholder="部位 / 病理" oninput="dictLogicState.keyword=this.value"></div><div class="filter-actions"><button class="btn btn-primary btn-sm" onclick="renderPage(\'dict-logic\')">查询</button><button class="btn btn-ghost btn-sm" onclick="dictLogicState.keyword=\'\';renderPage(\'dict-logic\')">重置</button><button class="btn btn-outline btn-sm" onclick="dictLogicExport()">导出Excel</button><button class="btn btn-primary btn-sm" onclick="dictLogicAdd()">+ 添加</button></div></div>';
-    return shell('逻辑字典管理',filter,['序号','部位','病理类型','状态','版本号','修改人','修改时间','备注','操作'],body);
+    return '<div class="panel"><div class="panel-body">'+filter+'<div class="table-wrap"><table class="data-table tbl-auto"><thead><tr>'
+      +['序号','部位','病理类型','状态','版本号','修改人','修改时间','备注','操作'].map(h=>'<th>'+h+'</th>').join('')
+      +'</tr></thead><tbody>'+body+'</tbody></table></div></div></div>';
+  };
+  window.renderDictLogic=()=>{
+    injectLogicTabsCss();
+    const view=dictLogicState.view==='stats'?'stats':'list';
+    const tabs='<div class="dict-tabs">'+[['list','规则列表'],['stats','质控统计']].map(v=>
+      '<button class="'+(view===v[0]?'on':'')+'" onclick="dictLogicState.view=\''+v[0]+'\';renderPage(\'dict-logic\')">'+v[1]+'</button>'
+    ).join('')+'</div>';
+    return '<div class="page-toolbar"><div class="page-toolbar-title"><span class="icon">●</span>逻辑字典管理</div></div>'
+      +tabs+(view==='stats'?logicStatsHtml():logicListHtml());
   };
   window.dictLogicAdd=()=>logicForm(null);
   window.dictLogicEdit=i=>logicForm(i);
@@ -293,6 +317,83 @@
     const blob=new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
     a.href=url;a.download='逻辑字典_'+logToday()+'.xls';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
     toast('已导出 '+list.length+' 条逻辑字典规则');
+  };
+
+  /* ===== 质控统计（2026-12-10）：每条规则的触发次数 / 现存次数 / 修复率 =====
+     口径（页面不再展示这一段，只留在源码里说明）：
+       ① 审核记录派生（真实）：问题类型字典项上挂了该规则 id（登记质控的 logicRules），
+          该问题类型下的每条审核记录给规则计一次触发（同一审核记录对同一规则只计一次）；
+          处理状态「通过」= 问题已确认消除 → 已修复；「待定 / 驳回」→ 现存待修复。
+       ② 演示种子：没有任何问题类型关联的规则没有命中流水，按规则 id 派生确定性数字补齐
+          （刷新不变）。 */
+  const qcSeedOf=rule=>{
+    const id=Number(rule.id)||0;
+    const hits=12+((id*7)%23);
+    const fixed=Math.round(hits*(0.40+((id*13)%40)/100));
+    return {hits:hits,open:hits-fixed,fixed:fixed,seed:true,types:[]};
+  };
+  /* 弹窗与导出共用同一份取数：{list, rows:[{rule,stat}], tot}，保证「看到的」与「导出的」一致 */
+  const logicQcRows=()=>{
+    const q=dictLogicState.keyword||'';
+    const list=dictLogicData.filter(x=>!q||label(x.anatomy,dictAnatomyData).includes(q)||label(x.pathology,dictPathologyData).includes(q));
+    let real={};
+    try{ if(window.RQC_API&&typeof window.RQC_API.logicRuleStats==='function')real=window.RQC_API.logicRuleStats()||{}; }catch(e){ real={}; }
+    const statOf=r=>{
+      if(Object.prototype.hasOwnProperty.call(real,String(r.id))){
+        const h=real[String(r.id)]||{};
+        return {hits:h.hits||0,open:h.open||0,fixed:h.fixed||0,seed:false,types:h.types||[]};
+      }
+      return qcSeedOf(r);
+    };
+    const tot={hits:0,open:0,fixed:0};
+    const out=list.map(r=>{
+      const stat=statOf(r);
+      tot.hits+=stat.hits;tot.open+=stat.open;tot.fixed+=stat.fixed;
+      return {rule:r,stat:stat};
+    });
+    return {list:list,rows:out,tot:tot};
+  };
+  /* 质控统计页（整页，页签切换；2026-12-10 从弹窗改为页签）：
+     每条规则的触发次数 / 现存次数 / 已修复 / 修复率。
+     2026-12-10 按用户要求删除：顶部 KPI 汇总卡与口径说明块、表格「关联问题类型」「数据来源」两列。 */
+  const logicStatsHtml=()=>{
+    const data=logicQcRows(),list=data.list;
+    const body=list.length?data.rows.map((x,n)=>{
+      const s=x.stat;
+      const rate=s.hits?((s.fixed/s.hits)*100).toFixed(1)+'%':'—';
+      const rateColor=s.hits&&s.fixed/s.hits>=0.8?'#15803d':s.hits&&s.fixed/s.hits>=0.5?'#b45309':'#b91c1c';
+      return '<tr><td>'+(n+1)+'</td><td>'+esc(label(x.rule.anatomy,dictAnatomyData))+'</td><td>'+esc(label(x.rule.pathology,dictPathologyData))+'</td><td>'+badge(x.rule.status)+'</td>'
+        +'<td class="num" style="text-align:right;font-weight:600">'+s.hits+'</td>'
+        +'<td class="num" style="text-align:right">'+s.open+'</td>'
+        +'<td class="num" style="text-align:right;color:#15803d">'+s.fixed+'</td>'
+        +'<td class="num" style="text-align:right;font-weight:600;color:'+rateColor+'">'+rate+'</td></tr>';
+    }).join(''):'<tr><td colspan="8" style="text-align:center;color:#64748b">暂无匹配规则</td></tr>';
+    const q=dictLogicState.keyword||'';
+    const filter='<div class="filter-toolbar"><div class="form-group search-group"><label>检索内容</label><input value="'+esc(q)+'" placeholder="部位 / 病理" oninput="dictLogicState.keyword=this.value"></div><div class="filter-actions"><button class="btn btn-primary btn-sm" onclick="renderPage(\'dict-logic\')">查询</button><button class="btn btn-ghost btn-sm" onclick="dictLogicState.keyword=\'\';renderPage(\'dict-logic\')">重置</button><button class="btn btn-outline btn-sm" onclick="dictLogicQcStatsExport()">导出</button></div></div>';
+    return '<div class="panel"><div class="panel-body">'+filter
+      +'<div class="table-wrap"><table class="data-table" style="min-width:860px"><thead><tr>'
+      +'<th>序号</th><th>部位</th><th>病理类型</th><th>状态</th><th style="text-align:right">触发次数</th><th style="text-align:right">现存次数</th><th style="text-align:right">已修复</th><th style="text-align:right">修复率</th>'
+      +'</tr></thead><tbody>'+body+'</tbody></table></div></div></div>';
+  };
+  /* 统计导出（2026-12-10）：导出与页面同一份统计，CSV 带 BOM 保证 Excel 打开中文不乱码；
+     只导当前查询条件下的规则，列与统计页签的表格一致。 */
+  window.dictLogicQcStatsExport=()=>{
+    const data=logicQcRows(),list=data.list,tot=data.tot;
+    if(!list.length)return toast('当前查询条件下没有可导出的统计结果','error');
+    const allRate=tot.hits?((tot.fixed/tot.hits)*100).toFixed(1)+'%':'—';
+    const head=['序号','部位','病理类型','状态','触发次数','现存次数','已修复','修复率'];
+    const head2=['统计范围','规则数','累计触发','现存次数','已修复','整体修复率'];
+    const lines=[head.map(logCsvCell).join(',')].concat(data.rows.map((x,n)=>{
+      const s=x.stat;
+      return [n+1,label(x.rule.anatomy,dictAnatomyData),label(x.rule.pathology,dictPathologyData),x.rule.status,s.hits,s.open,s.fixed,
+        s.hits?((s.fixed/s.hits)*100).toFixed(1)+'%':'—'].map(logCsvCell).join(',');
+    }));
+    lines.push('');
+    lines.push(head2.map(logCsvCell).join(','));
+    lines.push([dictLogicState.keyword?'检索：'+dictLogicState.keyword:'全部规则',list.length,tot.hits,tot.open,tot.fixed,allRate].map(logCsvCell).join(','));
+    const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='逻辑字典质控统计_'+logToday()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    toast('已导出 '+list.length+' 条规则的质控统计');
   };
 
   const validExpression=s=>{let n=0;for(const c of s){if(c==='(')n++;if(c===')')n--;if(n<0)return false}return !!s.trim()&&n===0};

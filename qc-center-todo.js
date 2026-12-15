@@ -1,18 +1,9 @@
 /* ============================================================================
  * qc-center-todo.js — 数据质控中心 · 统一待办中心
  *
- * 解决的问题：四类待办分在四个页面，各自有归属口径与状态词，用户在四个地方
- * 反复切页才能知道「今天要处理什么」。本模块把它们归一到一张清单：
- *
+ * 统一待办中心汇总未完成的偏差事件与画像核验。
  *   A 偏差事件      QCC.db.events    处理中 / 已升级 且 ownerId = 当前责任人
  *   B 画像核验      画像采集核验规则命中，且尚未在画像里核对
- *   C 多轮质控任务  QCC.db.rounds    待分配 / 处理中 / 已升级
- *   D 预警          QCC.db.alerts    待处理
- *
- * 归一的关键是三个字段：来源(source) / 归属(owner) / 是否高优先(urgent)。
- * 各源的状态词互不通用（「待分配 / 处理中 / 已升级」「待处理」「命中」），
- * 因此统一映射到 PENDING 一档，原状态原样展示，不改各模块自己的状态机。
- *
  * 不侵入原则：不覆盖 qc-center-events.js 的 qcc-todo 路由，而是在它注册之后
  * 重新注册同名路由（同一 QCC.routes 表，后注册覆盖先注册），原实现保留在文件里
  * 作为「只看偏差事件」的降级视图。
@@ -34,15 +25,13 @@
   /* ---------------- 来源定义 ---------------- */
   var SOURCES = {
     event:  { key: 'event',  label: '偏差事件',   route: 'qcc-event|',  cls: 'badge-info' },
-    verify: { key: 'verify', label: '画像核验',   route: 'sp-patients', cls: 'badge-accent' },
-    round:  { key: 'round',  label: '多轮质控',   route: 'qcc-round|',  cls: 'badge-orange' },
-    alert:  { key: 'alert',  label: '预警',       route: 'qcc-alerts',  cls: 'badge-danger' }
+    verify: { key: 'verify', label: '画像核验',   route: 'sp-patients', cls: 'badge-accent' }
   };
-  var SOURCE_ORDER = ['event', 'verify', 'round', 'alert'];
+  var SOURCE_ORDER = ['event', 'verify'];
 
-  /* 紧急度：数字越大越靠前。用于跨来源排序——预警与已升级事件必须先于普通核验。 */
+  /* 紧急度：数字越大越靠前。用于跨来源排序——已升级事件必须先于普通核验。 */
   var URGENCY = {
-    alertHigh: 100, eventEscalated: 90, roundHigh: 80, overdue: 70, normal: 10
+    eventEscalated: 90, highPriority: 80, overdue: 70, normal: 10
     /* 审核侧环节的紧急度见 STAGE_TEXT：未超时按环节定（30–62），超时按「超时」（70）排 */
   };
 
@@ -63,7 +52,7 @@
     else QCC.rerender();
   }
 
-  /* ---------------- 归一：四类源 → 统一待办项 ----------------
+  /* ---------------- 归一：各来源 → 统一待办项 ----------------
      统一项结构：
        { id, source, title, summary, status, statusText, meta,
          owner, ownerName, urgency, dueAt, route, extra }
@@ -130,7 +119,7 @@
         item.meta = '创建于 ' + e.createdAt + '；指定责任人后，处理时限从接单时刻重新起算';
       } else if (kind === 'close') {
         item.summary = '责任人 ' + (e.ownerName || '—') + ' ｜ 验证于 ' + (st ? st.at : '—');
-        item.meta = '关闭后事件只读，由它触发的预警一并结案' + (item.overdue ? '；已超过关闭时限' : '');
+        item.meta = '关闭后事件只读' + (item.overdue ? '；已超过关闭时限' : '');
       }
     }
     return item;
@@ -161,7 +150,7 @@
         status: '待核验', statusText: '待核验',
         meta: (it.hospital || '—') + ' · 命中 ' + it.verify.length + ' 项' + (severe ? '（严重 ' + severe + '）' : ''),
         owner: '', ownerName: dept,
-        urgency: severe ? URGENCY.roundHigh : URGENCY.normal,
+        urgency: severe ? URGENCY.highPriority : URGENCY.normal,
         dueAt: '', overdue: false,
         route: 'sp-patients',
         actionLabel: '去核验',
@@ -185,39 +174,6 @@
     var v = it.verify && it.verify[0];
     if (v && map[v.ruleId]) return map[v.ruleId];
     return '病案室';
-  }
-
-  function fromRound(t) {
-    var urgent = t.risk === '高';
-    return {
-      id: t.id, source: 'round',
-      title: '第 ' + t.round + ' 轮质控：' + (t.note || t.patient),
-      summary: t.patient + ' ｜ ' + (t.tumorId || '—') + ' ｜ ' + (t.dept || '—') + ' / ' + (t.doctor || '—'),
-      status: t.status, statusText: t.status,
-      meta: '风险 ' + (t.risk || '—') + ' · 创建于 ' + t.createdAt,
-      owner: '', ownerName: t.doctor || '',
-      urgency: urgent ? URGENCY.roundHigh : URGENCY.normal,
-      dueAt: '', overdue: false,
-      route: 'qcc-round|' + t.id,
-      actionLabel: '处理'
-    };
-  }
-
-  function fromAlert(a) {
-    var high = a.level === '高';
-    return {
-      id: a.id, source: 'alert',
-      title: a.content,
-      summary: a.patient + (a.tumorId ? ' ｜ ' + a.tumorId : '') + ' ｜ 触发规则：' + a.rule,
-      status: a.status, statusText: a.status,
-      meta: '触发于 ' + a.createdAt + (a.taskId ? ' · 关联任务 ' + a.taskId : ''),
-      owner: '', ownerName: '',
-      urgency: high ? URGENCY.alertHigh : URGENCY.normal,
-      dueAt: '', overdue: false,
-      route: '',
-      actionLabel: '标记已处理',
-      _alertId: a.id
-    };
   }
 
   /* ---------------- 汇总 ---------------- */
@@ -252,18 +208,6 @@
 
     /* B 画像核验：按当前责任人的科室收敛 */
     items = items.concat(verifyItems(staff));
-
-    /* C 多轮质控：待分配 / 处理中 / 已升级 */
-    (QCC.db.rounds || []).forEach(function (t) {
-      if (t.status !== '待分配' && t.status !== '处理中' && t.status !== '已升级') return;
-      items.push(fromRound(t));
-    });
-
-    /* D 预警：待处理 */
-    (QCC.db.alerts || []).forEach(function (a) {
-      if (a.status !== '待处理') return;
-      items.push(fromAlert(a));
-    });
 
     return items;
   }
@@ -321,11 +265,6 @@
         QCC.badge(x.statusText, statusCls(x)) +
         (cd ? '<div class="' + cd.cls + ' qctd-cd">' + (x.dueLabel ? E(x.dueLabel) + '：' : '') + E(cd.text) + '</div>' : '') +
         '<div class="qctd-ops">' +
-          /* 预警没有独立详情页：就地「标记已处理」是主动作，另给「查看」跳预警中心 */
-          (x._alertId
-            ? '<button type="button" class="btn btn-primary btn-xs" data-qcc="todoAlertDone" data-arg="' + E(x._alertId) + '">标记已处理</button>' +
-              '<button type="button" class="btn btn-ghost btn-xs" data-qcc="todoGo" data-arg="qcc-alerts">查看</button>'
-            : '') +
           /* 待指派：只有一个「去指派」，进详情页的「指派责任人」面板完成指派——
              指派面板已经做进详情页，这里不再另开弹窗 */
           (x.stage === 'assign'
@@ -341,8 +280,8 @@
           (x.source === 'event' && canRequestTransfer(x)
             ? '<button type="button" class="btn btn-ghost btn-xs" data-qcc="todoTransfer" data-arg="' + E(x.id) + '">申请转派</button>'
             : '') +
-          /* 事件 / 质控任务：各自有详情页（待指派的主按钮是上面的「指派」） */
-          (x.route && !x._alertId && x.source !== 'verify' && x.stage !== 'assign'
+          /* 事件 / 质控任务：跳转至对应详情（待指派的主按钮是上面的「指派」） */
+          (x.route && x.source !== 'verify' && x.stage !== 'assign'
             ? '<button type="button" class="btn btn-primary btn-xs" data-qcc="todoGo" data-arg="' + E(x.route) + '">' + E(x.actionLabel) + '</button>'
             : '') +
         '</div>' +
@@ -358,10 +297,9 @@
     return !!e && !(e.transfer && e.transfer.status === 'pending');
   }
 
-  /* 四类源的状态词不统一，颜色按「是否需要注意」而非逐词映射 */
+  /* 各来源的状态词不统一，颜色按「是否需要注意」而非逐词映射 */
   function statusCls(x) {
     var t = String(x.statusText || '');
-    if (x.source === 'alert') return 'badge-danger';
     if (x.stage) {
       /* 审核侧环节：超时的红，其余按环节——申请类橙色（等人批），待指派 / 待验证 / 待关闭中性 */
       if (x.overdue) return 'badge-danger';
@@ -375,7 +313,7 @@
   }
 
   function countBy(items) {
-    var c = { event: 0, verify: 0, round: 0, alert: 0 };
+    var c = { event: 0, verify: 0 };
     items.forEach(function (x) { c[x.source]++; });
     return c;
   }
@@ -392,7 +330,7 @@
       '" data-qcc="todoSource" data-arg="">全部<b>' + items.length + '</b></button>' + chips;
     return '<div class="qctd-filter">' + chips +
       '<label class="qctd-urgent"><input type="checkbox"' + (FILTER.urgentOnly ? ' checked' : '') +
-        ' onchange="QCC.todoUrgent(this.checked)">只看紧急（已升级 / 超时 / 高风险 / 高预警）</label>' +
+        ' onchange="QCC.todoUrgent(this.checked)">只看紧急（已升级 / 超时 / 高风险）</label>' +
       '</div>';
   }
 
@@ -465,8 +403,8 @@
       var ruleCount = 0;
       try { ruleCount = (window.SP_QC_API && window.SP_QC_API.verifyRuleCount) ? window.SP_QC_API.verifyRuleCount() : 0; } catch (e) { ruleCount = 0; }
       verifyNote = ruleCount
-        ? '画像核验无待办：当前 ' + ruleCount + ' 条采集核验规则在队列中均未命中（属正常结果）。'
-        : '画像核验无待办：尚未配置采集核验规则，可在「专科画像 ▸ 画像配置 ▸ 采集核验」中添加。';
+        ? '画像核验无待办：当前 ' + ruleCount + ' 条事中核验规则在队列中均未命中（属正常结果）。'
+        : '画像核验无待办：尚未配置事中核验规则，可在「专科画像 ▸ 画像配置 ▸ 事中核验规则库」中添加。';
     }
 
     var body =
@@ -474,7 +412,7 @@
         identityBar() +
         '<span class="qcc-muted">' + all.length + ' 件待办' +
           (urgent ? '，其中紧急 ' + urgent + ' 件' : '') +
-          '（偏差事件 ' + c.event + ' · 画像核验 ' + c.verify + ' · 多轮质控 ' + c.round + ' · 预警 ' + c.alert + '）' +
+          '（偏差事件 ' + c.event + ' · 画像核验 ' + c.verify + '）' +
           ((toAssign || toVerify || transferReq || extReq || toClose)
             ? '；偏差事件中待指派 ' + toAssign + ' · 待验证 ' + toVerify + ' · 转派申请 ' + transferReq +
               ' · 延期申请 ' + extReq + ' · 待关闭 ' + toClose : '') +
@@ -494,9 +432,6 @@
     return QCC.page({
       id: 'qcc-todo',
       title: '我的待办',
-      sub: '偏差事件、画像核验、多轮质控、预警四类待办统一汇总；按紧急度排序，紧急项带红点与黄色底。' +
-        '来源页签可只看某一类，处理动作会跳回各自的办理页面。' +
-        '派发 / 转派 / 升级 / 驳回会产生通知：未读在顶部面板与顶栏铃铛提示，点开处理即标为已读。',
       body: body
     });
   }
@@ -529,12 +464,6 @@
     if (QCC.evTransferNew) QCC.evTransferNew(id);
   };
   QCC.actions.todoSource = function (key) { QCC.todoSource(key); };
-  QCC.actions.todoAlertDone = function (id) {
-    var r = QCC.markAlertHandled(id);
-    if (!r.ok) { QCC.toast(r.msg, 'error'); return; }
-    QCC.toast('预警已标记处理');
-    QCC.rerender();
-  };
   QCC.actions.todoVerifyOpen = function (eventId) {
     var ok = false;
     if (QCC.sources && QCC.sources.openOriginFor) ok = QCC.sources.openOriginFor(eventId);
