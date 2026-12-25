@@ -19,6 +19,9 @@
   var SEQ_KEY = 'card-audit-ticket-seq-v1';
   /* 一次性清理标记：见 retireLegacyTickets() */
   var RETIRE_KEY = 'card-audit-ticket-retire-legacy-v1';
+  /* 2026-12-21：错卡池的 8 张卡全部由演示态管理，交互产生的状态不跨刷新保留。 
+     必须早于底部 mixDemoData() 的加载期调用完成初始化。 */
+  var DEMO_CARDS = ['JX-2026-000091', 'JX-2026-000133', 'JX-2026-000093', 'JX-2026-000118', 'JX-2026-000141', 'JX-2026-000145', 'JX-2026-000152', 'JX-2026-000158'];
 
   /* ---------------- 通用工具 ---------------- */
   function E(s) {
@@ -1004,8 +1007,8 @@
       noFix: false,
       log: [{
         action: '派单', by: cu.name, role: cu.role, org: cu.org, time: now,
-        note: (needHandler && u) ? '指派给 ' + u.name + '（' + u.account + '·' + (u.org || orgName) + '）'
-          : (needHandler ? '未指定处理人' : '无需指派（审核状态为' + toRqcStatus(d.auditStatus || '待定') + '）')
+        note: (DEMO_CARDS.indexOf(String(d.cardId)) >= 0 ? '演示：' : '') + ((needHandler && u) ? '指派给 ' + u.name + '（' + u.account + '·' + (u.org || orgName) + '）'
+          : (needHandler ? '未指定处理人' : '无需指派（审核状态为' + toRqcStatus(d.auditStatus || '待定') + '）'))
       }]
     };
     DB.tickets.unshift(t);
@@ -1135,9 +1138,14 @@
     var head = '<div class="cat-sec-title">审核记录' +
       '<span style="font-weight:400;font-size:12px;color:#94a3b8">' +
         (caseId ? '病例 ' + E(caseId) + ' · ' : '') + '共 ' + rows.length + ' 条 · 只读</span>' +
-      (rows.length && caseId
-        ? '<button class="btn btn-outline btn-xs" style="margin-left:auto" data-rqc="rqc:exportCase:' + E(caseId) + '">导出该病例审核记录</button>'
-        : '') +
+      '<span style="margin-left:auto;display:flex;align-items:center;gap:6px">' +
+        /* 「审核耗时统计」按钮已于 2026-12-15 按用户要求移走：
+           该统计是全局口径（按当前筛选范围），不属于单卡审核记录区块，
+           现与「生成审核报告」并排放在错卡对账筛选条上（multi-source-recon-log.js）。 */
+        (rows.length && caseId
+          ? '<button class="btn btn-outline btn-xs" data-rqc="rqc:exportCase:' + E(caseId) + '">导出该病例审核记录</button>'
+          : '') +
+      '</span>' +
       '</div>';
     if (!rows.length) {
       return '<div class="cat-sec">' + head +
@@ -2267,7 +2275,7 @@
      「审核」（无工单）／「审核中·待处理」／「审核中·已处理」三种组合。
      每次加载都做幂等对齐：只碰这三张卡上「演示来源」的工单（派单备注以「演示：」开头），
      真实派单产生的工单原样保留。 */
-  var DEMO_CARDS = ['JX-2026-000133', 'JX-2026-000093', 'JX-2026-000118'];
+  /* DEMO_CARDS：全部错卡均为演示数据，定义见模块顶部 */
   function isDemoTicket(t) {
     var l0 = (t && t.log && t.log[0]) || {};
     return String(l0.note || '').indexOf('演示：') === 0;
@@ -2333,13 +2341,31 @@
       }
       var other = userOf('jxzlyy') || { account: 'jxzlyy', name: '刘芳', role: '登记处 · 省级', org: '江西省肿瘤医院' };
       var now = nowStr();
+      var DEMO_SET = {};
+      DEMO_CARDS.forEach(function (c) { DEMO_SET[c] = 1; });
+      /* 2026-12-21：错卡池里的工单全部只保留演示态。旧版点在「审核」候选卡上
+         生成的普通工单也属于演示操作，不保留真实状态；加载时统一撤销并留痕，
+         不删除历史。已撤销的旧单不重复处理，随后仍按 PLAN 铺演示态。 */
+      var stale = DB.tickets.filter(function (t) {
+        return DEMO_SET[t.cardId] && !isDemoTicket(t) && t.stage !== 'cancelled';
+      });
+      stale.forEach(function (t) {
+        t.stage = 'cancelled';
+        t.updatedAt = now;
+        t.cancelReason = '演示态重置：错卡对账不保留真实审核状态';
+        t.log = t.log || [];
+        t.log.push({ action: '撤销工单', by: '系统', role: '', org: '', time: now, note: t.cancelReason });
+      });
+      var dropped = stale.length;
 
-      /* 目标状态（2026-12-04 三改）：错卡池 4 张卡各演示一种状态，
-         列表与弹窗里能同时看到「审核 / 审核中·待处理 / 审核中·已处理 / 已核实」四种。
+      /* 目标状态（2026-12-04 三改；2026-12-21 错卡池扩到 8 张）：列表与弹窗里能同时看到
+         「审核 / 审核中·待处理 / 审核中·已处理 / 已核实」四种。
            JX-2026-000091 → 无工单              操作列「审核」     处理状态「—」
            JX-2026-000133 → 待处理 pending       操作列「审核中」   处理状态「待处理」
            JX-2026-000093 → 待复核 reviewing     操作列「审核中」   处理状态「已处理」
            JX-2026-000118 → 已结单 done          操作列「已核实」   处理状态「已完成」
+           2026-12-21 新增：JX-2026-000145 / 000152 / 000158 → 无工单（操作列「审核」）
+                            JX-2026-000141 → 已结单 done（操作列「已核实」）
          演示单由本函数全权管理：不参与 stripProcessing（见 isDemoTicket），
          每次加载按 PLAN 幂等对齐，用户在演示单上的操作刷新后回到这里定义的状态。
          真实派单的工单不受影响，处理结果仍然按「不落盘」规则每刷新还原。 */
@@ -2365,7 +2391,21 @@
           issue: 'ICD-10 编码与病理报告不一致，请核对后更正并补充核对依据。',
           handler: other, reviewer: me,
           fixResult: '已更正', fixNote: '已按病理报告将 ICD-10 更正为 C16.9。'
-        }
+        },
+
+        /* 2026-12-21 扩充演示数据：新增 3 张无工单错卡（操作列「审核」）和 1 张已结单错卡（「已核实」），
+           让错卡对账第一页同时有足够的「审核」态可派单行，并保留「审核中」「已核实」三态；
+           新卡无历史工单，不受存量真实单影响。 */
+        {
+          /* 已结单（审核通过）：其未解决冲突按业务流程随审核闭环置为已解决 */
+          card: 'JX-2026-000141', stage: 'done', audit: '通过',
+          issue: '户籍详细地址未填写，请补充户籍地址及联系人信息后更正。',
+          handler: other, reviewer: me,
+          fixResult: '已更正', fixNote: '已补充户籍详细地址与联系人信息，并经随访核实。'
+        },
+        { card: 'JX-2026-000145', stage: '', audit: '' },
+        { card: 'JX-2026-000152', stage: '', audit: '' },
+        { card: 'JX-2026-000158', stage: '', audit: '' }
       ];
 
       /* 把一张演示单对齐到 PLAN 目标态（幂等：重复调用结果一致，不会重复写日志） */
@@ -2414,7 +2454,7 @@
         }
       }
 
-      var made = 0, fixed = 0, dropped = 0;
+      var made = 0, fixed = 0;
       PLAN.forEach(function (p) {
         var exist = null;
         DB.tickets.forEach(function (t) {
@@ -2484,6 +2524,20 @@
         made++;
       });
 
+      /* 审核记录与对账日志也只还原到演示基线：审核 / 复核 / 通过产生的
+         状态改写、联动结案均不跨刷新保留。RQC 先重置，再按当前演示单补回基线审核记录。 */
+      var demoIds = DEMO_CARDS.map(function (c) { return caseIdOfCard(c); }).filter(Boolean);
+      if (window.RQC_API && window.RQC_API.resetDemoCases) {
+        try {
+          window.RQC_API.resetDemoCases(demoIds);
+          DB.tickets.forEach(function (t) {
+            if (DEMO_SET[t.cardId] && isDemoTicket(t)) newAuditRecord(t);
+          });
+        } catch (e1) {}
+      }
+      if (window.MRL_API && window.MRL_API.resetDemoCases) {
+        try { window.MRL_API.resetDemoCases(demoIds); } catch (e2) {}
+      }
       if (made || fixed || dropped) save();
       return { made: made, fixed: fixed, dropped: dropped };
     } catch (e) { return null; }

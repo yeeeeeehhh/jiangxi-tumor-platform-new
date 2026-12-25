@@ -6,8 +6,8 @@
  * 隐藏详情页：dcq-case|<病程ID>（菜单不占位）
  *
  * 21 个功能点入口：
- *   页签① 病程记录 D1 完整性校验 / D2 质量评分 / D3 查询详情 / D4 导出待质控 /
- *          D5 并发症合理性 / D6 标记重审
+ *   页签① 病程记录 D1 完整性校验 / D3 查询详情 / D4 导出待质控 /
+ *          D5 并发症合理性 / D6 标记重审（原 D2 质量评分已整体移除）
  *   页签② 模板配置 T1 新建癌种模板 / T2 动态字段规则 / T3 默认值规则 /
  *          T4 启用停用 / T5 模板详情 / T6 导出清单 / T7 复制新版本
  *   关联索引 R1~R8 收进详情页最后的「09 关联数据核验」区块（不再单设页签）。
@@ -33,23 +33,48 @@
     '.dcq-switch i:before{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;background:#fff;border-radius:50%;transition:.2s}',
     '.dcq-switch input:checked+i{background:var(--primary)}',
     '.dcq-switch input:checked+i:before{transform:translateX(18px)}',
-    /* 筛选条：按钮组独立一行 */
-    '.dcq-page .qc-filter{grid-template-columns:repeat(var(--dcq-fcols,4),minmax(0,1fr));row-gap:10px}',
-    '.dcq-page .qc-filter .acts{grid-column:1/-1;justify-content:flex-start;align-self:end;height:34px;width:auto;max-width:100%}',
+    /* 筛选条：参考「患者专科画像」列表的筛选条（横向 flex、字段等宽、操作按钮右对齐） */
+    '.dcq-page .dcq-filterbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px 12px;padding:14px;background:var(--color-bg-subtle,#f8fafc);border:1px solid var(--color-border,#e5eaf1);border-radius:var(--radius-md,8px);margin-bottom:14px}',
+    '.dcq-page .dcq-filterbar .fg{display:flex;flex-direction:column;gap:5px;width:170px;min-width:0}',
+    '.dcq-page .dcq-filterbar .fg.wide{width:240px}',
+    '.dcq-page .dcq-filterbar .fg label{font-size:12px;color:var(--color-text-muted,#64748b);font-weight:600}',
+    '.dcq-page .dcq-filterbar .fg select,.dcq-page .dcq-filterbar .fg input{width:100%;height:34px;padding:0 10px;border:1px solid var(--color-border-strong,#cbd5e1);border-radius:6px;background:var(--surface,#fff);color:var(--color-text-body,#334155);font-size:13px;font-family:inherit;box-sizing:border-box}',
+    '.dcq-page .dcq-filterbar .acts{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}',
+    '.dcq-page .dcq-filterbar .acts .btn{height:34px}',
+    '@media(max-width:900px){.dcq-page .dcq-filterbar .fg,.dcq-page .dcq-filterbar .fg.wide{width:100%}.dcq-page .dcq-filterbar .acts{margin-left:0;width:100%}}',
+    /* 病程记录列表：对齐「患者专科画像列表」——每个字段独占一列、单行取值、无嵌套小字。
+       首列病程ID可进详情，行可点；末列「操作」只放质控入口，不重复放详情链接。 */
+    '.dcq-list-panel{margin-bottom:16px}',
+    '.dcq-list-panel .panel-header{padding:14px 18px;font-size:14px;font-weight:700;color:#1f2937}',
+    '.dcq-list-panel .panel-header .dcq-list-count{font-size:12px;font-weight:400;color:#64748b;margin-left:8px}',
+    '.dcq-list-wrap{overflow-x:auto}',
+    'table.data-table.dcq-list-tbl{width:100%;min-width:920px;border-collapse:collapse}',
+    'table.data-table.dcq-list-tbl th{height:42px;text-align:left;background:#f8fafc;color:#5b6673;border-bottom:1px solid var(--border,#e5eaf1);padding:0 12px;white-space:nowrap;font-size:12px;font-weight:600}',
+    'table.data-table.dcq-list-tbl td{height:44px;border-bottom:1px solid var(--border,#e5eaf1);padding:0 12px;vertical-align:middle;font-size:13px;color:#334155;white-space:nowrap}',
+    'table.data-table.dcq-list-tbl tbody tr{cursor:pointer}',
+    'table.data-table.dcq-list-tbl tbody tr:hover{background:#f1f7ff}',
+    'table.data-table.dcq-list-tbl tbody tr.abn-row{background:#fffbfb}',
+    'table.data-table.dcq-list-tbl tbody tr.abn-row:hover{background:#fff5f5}',
+    'table.data-table.dcq-list-tbl td.center,table.data-table.dcq-list-tbl th.center{text-align:center}',
+    /* 首列主键：与专科画像列表「画像编号」同款，可直接点进详情 */
+    '.dcq-list-tbl .dcq-list-no{color:var(--color-primary,#0f766e);font-family:var(--font-num,ui-monospace,SFMono-Regular,Consolas,monospace);font-weight:600;text-decoration:none;white-space:nowrap}',
+    '.dcq-list-tbl .dcq-list-no:hover{text-decoration:underline}',
+    /* 每个字段一格，不拼姓名/ID、不拼缺失清单；行高压成单行 */
+    '.dcq-list-tbl td.dcq-list-name{font-weight:600;color:#1f2d3d}',
+    '.dcq-list-tbl td.dcq-list-pid{font-family:var(--font-num,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12.5px;color:#64748b}',
+    '.dcq-list-tbl td.dcq-list-date{font-variant-numeric:tabular-nums;color:#475569}',
+    '.dcq-list-tbl td.dcq-list-miss{font-size:12.5px}',
+    '.dcq-list-miss-count{color:#b42335;font-weight:600;border-bottom:1px dashed rgba(180,35,53,.35);cursor:help}',
+    '.dcq-list-tbl td.dcq-list-op{text-align:center}',
+    '.dcq-list-act{display:inline-block;color:var(--color-primary,#0f766e);font-size:12.5px;font-weight:600;line-height:24px;padding:0 8px;border-radius:5px;text-decoration:none;cursor:pointer}',
+    '.dcq-list-act:hover{background:#e6f4f1;text-decoration:underline}',
+    '.dcq-list-muted{color:#94a3b8}',
+    '.dcq-list-empty{text-align:center!important;color:var(--color-text-muted,#64748b)!important;padding:30px 0!important}',
     /* 详情页字段表：与「六大绩效质控 ▸ 病例详情」同一张四列键值表（键浅灰、值白底、长文本通栏） */
     '.dcq-res-tbl{width:100%;border-collapse:collapse;table-layout:fixed}',
     '.dcq-res-tbl th{width:118px;padding:9px 12px;background:#f8fafc;border:1px solid #e8edf3;font-size:12.5px;font-weight:600;color:#5b6673;text-align:left;vertical-align:top}',
     '.dcq-res-tbl td{padding:9px 12px;border:1px solid #e8edf3;font-size:13px;color:#1f2d3d;line-height:1.7;word-break:break-word;vertical-align:top}',
     '@media(max-width:900px){.dcq-res-tbl th{width:86px;padding:8px 10px;font-size:12px}.dcq-res-tbl td{padding:8px 10px;font-size:12.5px}}',
-    /* 问题条目：紧凑行（徽标 + 来源 + 说明 + 建议），替换原先的红框卡片 */
-    '.dcq-issues{display:flex;flex-direction:column;gap:6px}',
-    '.dcq-issues .it{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:7px 12px;border-radius:4px;font-size:12.5px;line-height:1.7}',
-    '.dcq-issues .it.danger{background:#fdf3f4;border:1px solid #f3c9ce}',
-    '.dcq-issues .it.caution{background:#fffbf5;border:1px solid #f0e0c8}',
-    '.dcq-issues .it.info{background:#f5f8fc;border:1px solid #dde7f2}',
-    '.dcq-issues .it .src{flex:0 0 84px;color:#8a94a6;font-size:11.5px}',
-    '.dcq-issues .it .d{flex:1;min-width:0;color:#334155}',
-    '.dcq-issues .it .sg{flex:0 0 100%;color:#64748b;font-size:11.5px;padding-left:94px}',
     /* 关联数据：一材料一条目（编号 / 类型 / 状态在页眉，明细在正文），与佐证材料索引同构 */
     '.dcq-evi-list{display:flex;flex-direction:column;gap:10px}',
     '.dcq-evi{border:1px solid #e6ebf2;border-radius:6px;background:#fff;overflow:hidden}',
@@ -101,7 +126,7 @@
        病程台账的原发灶特征、方案等是自由文本，改为可换行 + 悬停看全文。 */
     'table.qc-tbl.fixed td.dcq-wrap{white-space:normal!important;word-break:break-all;overflow:visible;text-overflow:clip;line-height:1.6}',
     'table.qc-tbl.fixed td.dcq-wrap:hover{overflow:visible}',
-    /* 短信息列（ID/癌种/状态/评分）不折行；「记录时间」这类长文本必须允许溢出，否则时间戳会断成两行留个孤零零的「0」 */
+    /* 短信息列（ID/癌种/状态）不折行；「记录时间」这类长文本必须允许溢出，否则时间戳会断成两行留个孤零零的「0」 */
     '#pageContainer table.qc-tbl.dcq-flow td.c-id,#pageContainer table.qc-tbl.dcq-flow td.c-short{white-space:nowrap!important}',
     '#pageContainer table.qc-tbl.dcq-flow th{white-space:normal!important;line-height:1.35;padding-top:6px;padding-bottom:6px}',
     'table.qc-tbl.dcq-flow td.c-id,table.qc-tbl.dcq-flow td.c-short{padding-left:8px;padding-right:8px}',
@@ -115,13 +140,35 @@
     /* 记录人/时间列：时间整段不折行（否则会掉出孤零零的末位数字） */
     'table.qc-tbl.dcq-flow td.c-owner{font-size:12px;line-height:1.7}',
     /* 业务日期列：整段时间不折行（「2026-08-12 09:30」约 110px），
-       窄屏靠列宽保证放得下，而不是换行压到「判定原因」上。 */
+       窄屏靠列宽保证放得下，而不是换行折成两行。 */
     '#pageContainer table.qc-tbl.dcq-flow td.dcq-date{white-space:nowrap!important;overflow:hidden!important;text-overflow:clip!important}',
 
     /* ===== 详情页：左侧青绿档案卡 + 右侧顶边条临床卷宗（与专科画像 2×2 蓝灰卡片明显区分）===== */
-    '.dcq-d-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px;padding:10px 14px;background:#fff;border:1px solid #d9e4e2;border-radius:10px}',
-    '.dcq-d-top-l{display:flex;align-items:center;gap:10px;font-size:13px;color:#334155}',
-    '.dcq-d-top-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '.dcq-d-top{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:14px;padding:10px 14px;background:#fff;border:1px solid #d9e4e2;border-radius:10px}',
+    '.dcq-d-stats{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}',
+    '.dcq-d-stat{display:inline-flex;align-items:baseline;gap:6px;padding:4px 12px;background:#f4faf9;border:1px solid #d5e9e5;border-radius:999px;font-size:12.5px;line-height:1.6;color:#475569;white-space:nowrap}',
+    '.dcq-d-stat .k{font-size:12px;color:#64748b}',
+    '.dcq-d-stat .v{font-size:14px;font-weight:700;color:#0f5c58;font-variant-numeric:tabular-nums}',
+    '.dcq-d-audit.is-pass{background:#f0faf7;border-color:#bfe3da}',
+    '.dcq-d-audit.is-pass .v{color:#0f766e}',
+    '.dcq-d-audit.is-reject{background:#fffaf3;border-color:#efd6b5}',
+    '.dcq-d-audit.is-reject .v{color:#b45309}',
+    '.dcq-d-top-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}',
+    /* 最近一次人工质控留痕：通过 / 驳回重审用不同底色，与系统重审原因分开 */
+    '.dcq-d-qc{margin-bottom:14px;padding:11px 16px;background:#f0faf7;border:1px solid #bfe3da;border-left:4px solid #0f766e;border-radius:8px}',
+    '.dcq-d-qc.is-reject{background:#fffaf3;border-color:#efd6b5;border-left-color:#d97706}',
+    '.dcq-d-qc.is-empty{background:#f8fafc;border-color:#e2e8f0;border-left-color:#94a3b8}',
+    '.dcq-d-qc-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:#475569}',
+    '.dcq-d-qc-hd .t{font-size:13px;font-weight:700;color:#163f3b}',
+    '.dcq-d-qc.is-reject .dcq-d-qc-hd .t{color:#7a4310}',
+    '.dcq-d-qc.is-empty .dcq-d-qc-hd .t{color:#475569}',
+    '.dcq-d-qc-hd .meta{margin-left:auto;color:#64748b;font-size:11.5px;font-variant-numeric:tabular-nums}',
+    '.dcq-d-qc-text{margin-top:6px;font-size:13px;line-height:1.75;color:#1f2937;white-space:pre-wrap;word-break:break-word}',
+    '.dcq-d-qc-empty{margin-top:5px;font-size:12.5px;color:#64748b}',
+    '.dcq-qc-record{padding:10px 12px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;font-size:12.5px;line-height:1.7;color:#334155}',
+    '.dcq-qc-record .meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;color:#64748b;font-size:12px}',
+    '.dcq-qc-record .txt{margin-top:6px;color:#1f2937;white-space:pre-wrap;word-break:break-word}',
+    '.dcq-qc-record .txt.none{color:#64748b}',
     '.dcq-d-main{display:flex;flex-direction:column;gap:14px;min-width:0}',
     '.dcq-d-sec{background:#fff;border:1px solid #d7e3e1;border-top:3px solid #0f766e;border-radius:10px;overflow:hidden;box-shadow:0 1px 4px rgba(15,43,60,.03)}',
     '.dcq-d-sec-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 16px;background:#f4faf9;border-bottom:1px solid #e1ecea}',
@@ -137,16 +184,16 @@
     '.dcq-d-cell{display:grid;grid-template-columns:118px minmax(0,1fr);border-right:1px solid #e2ecea;border-bottom:1px solid #e2ecea;background:#fff}',
     '.dcq-d-cell.span2{grid-column:1/-1}',
     '.dcq-d-cell .k{padding:8px 10px;background:#f7fbfa;color:#536b6d;font-size:12px;font-weight:600;border-right:1px solid #e7f0ee;line-height:1.55}',
+    '.dcq-d-cell .k .dcq-req,.dcq-d-mode .dcq-req{color:#d92d20;margin-left:3px;font-weight:700}',
     '.dcq-d-cell .v{padding:8px 12px;color:#172b2e;font-size:12.5px;line-height:1.55;word-break:break-word}',
     '.dcq-d-cell .v .gap{color:#b42335;font-weight:600}',
     '.dcq-d-cell .v .low{display:inline-block;margin-left:5px;padding:0 5px;font-size:10.5px;border-radius:3px;background:#eef2f6;color:#64748b}',
-    '.dcq-d-modes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}',
-    '@media(max-width:900px){.dcq-d-modes{grid-template-columns:repeat(3,minmax(0,1fr))}}',
-    '.dcq-d-mode{border:1px solid #dce8e6;border-radius:7px;padding:8px 10px;background:#fafdfd;text-align:center}',
-    '.dcq-d-mode.on{border-color:#99d5cc;background:#edf9f7}',
-    '.dcq-d-mode .m-k{font-size:11.5px;color:#5b7375;display:block}',
-    '.dcq-d-mode .m-v{font-size:12.5px;font-weight:700;color:#113a3d;margin-top:3px;display:block}',
-    '.dcq-d-mode.on .m-v{color:#0f766e}',
+    /* 治疗方式：与专科画像详情同构（两列键值行，非卡片） */
+    '.dcq-d-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 18px}',
+    '@media(max-width:900px){.dcq-d-modes{grid-template-columns:1fr}}',
+    '.dcq-d-mode{display:flex;align-items:baseline;gap:8px;padding:7px 0;border-bottom:1px dashed #d7e3e1;min-width:0}',
+    '.dcq-d-mode .m-k{flex:0 0 auto;font-size:12px;color:#64748b}',
+    '.dcq-d-mode .m-v{flex:1 1 auto;font-size:13.5px;font-weight:500;color:#172b2e;line-height:1.45;overflow-wrap:break-word;word-break:normal}',
     '.dcq-d-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 12px;background:#f4faf9;border:1px solid #dceae7;border-radius:8px;margin-bottom:12px}',
     '.dcq-d-step{background:#fff;border:1px solid #b8dcd6;border-radius:6px;padding:5px 10px;font-size:12px}',
     '.dcq-d-step b{color:#0f5c58;margin-right:6px}',
@@ -163,6 +210,8 @@
     '.dcq-d-tli-c{font-size:12.5px;color:#1f2d3d;margin-top:2px;line-height:1.55}',
     '.dcq-d-tli-s{font-size:11px;color:#7b9092;margin-left:8px}',
     '.dcq-d-tli.trace{border-color:#0f766e;background:#eefaf8}',
+    '.dcq-d-cell .v .defmark{display:inline-block;margin-left:5px;padding:0 5px;font-size:10.5px;border-radius:3px;background:#eef2f6;color:#64748b}',
+    '.dcq-badlink{border:1px dashed #e3a3ab;background:#fdf4f5;border-radius:6px;padding:9px 11px;margin-bottom:10px;font-size:12.5px;color:#8f2a36;line-height:1.8}',
   ].join('\n');
   var styleEl = document.createElement('style'); styleEl.textContent = CSS; document.head.appendChild(styleEl);
 
@@ -170,7 +219,7 @@
   var ST = {
     tab: '病程记录',
     page: { course: 1, tpl: 1, link: 1 },
-    filter: { cancer: '全部', qc: '全部', kw: '' },
+    filter: { cancer: '全部', qc: '全部', kw: '', miss: '全部' },
     tplFilter: { cancer: '全部', state: '全部', kw: '' },
     linkFilter: { state: '全部', consist: '全部', kw: '' },
     detailId: '',
@@ -208,6 +257,7 @@
   /* 自建筛选条：避开其它 QC 模块对 filter:* 的通用代理 */
   function filterBar(fields, key, extra) {
     var html = fields.map(function (f) {
+      var fgCls = 'fg' + (f.wide ? ' wide' : '');
       if (f.type === 'select') {
         var opts = (f.options || []).map(function (o) {
           var v, l;
@@ -216,12 +266,12 @@
           else { v = o; l = o; }
           return '<option value="' + E(v) + '"' + (String(f.value) === String(v) ? ' selected' : '') + '>' + E(l) + '</option>';
         }).join('');
-        return '<div class="fg"><label>' + E(f.label) + '</label><select data-dcqf="' + E(f.key) + '">' + opts + '</select></div>';
+        return '<div class="' + fgCls + '"><label>' + E(f.label) + '</label><select data-dcqf="' + E(f.key) + '">' + opts + '</select></div>';
       }
-      return '<div class="fg"><label>' + E(f.label) + '</label><input type="text" data-dcqf="' + E(f.key) + '" value="' + E(f.value || '') + '" placeholder="' + E(f.ph || '') + '"></div>';
+      return '<div class="' + fgCls + '"><label>' + E(f.label) + '</label><input type="text" data-dcqf="' + E(f.key) + '" value="' + E(f.value || '') + '" placeholder="' + E(f.ph || '') + '"></div>';
     }).join('');
     /* extra：该页签特有的动作按钮，与「重置 / 查询」同一行右对齐（不另起一条工具栏） */
-    return '<div class="qc-filter" style="--qc-fcols:' + fields.length + ';--dcq-fcols:' + fields.length + '">' + html +
+    return '<div class="dcq-filterbar" style="--qc-fcols:' + fields.length + ';--dcq-fcols:' + fields.length + '">' + html +
       '<div class="acts"><button class="btn btn-ghost btn-sm" data-qc="dcq:filter:reset:' + key + '">重置</button>' +
       '<button class="btn btn-primary btn-sm" data-qc="dcq:filter:apply:' + key + '">查询</button>' +
       (extra || '') + '</div></div>';
@@ -268,10 +318,24 @@
     var label = v.level === '正常' ? (c.complication || '—') : (c.complication || v.level);
     return '<span class="badge badge-' + (tone === 'warn' ? 'caution' : tone === 'danger' ? 'danger' : 'success') + '" title="' + E(v.reason || '符合常见并发症模式') + '">' + E(label) + (v.level !== '正常' ? ' ⚠' : '') + '</span>';
   }
-  function scoreCell(c) {
-    var s = c.score == null ? 0 : c.score;
-    var color = s >= 85 ? '#2e7d32' : s >= 70 ? '#b54708' : '#b42335';
-    return '<b style="color:' + color + '">' + s + '</b>';
+  /* 人工质控留痕：通过 / 驳回重审 + 质控意见 + 质控人 + 质控时间。
+     与系统自动标记的 reauditNote 分开展示，避免系统复校覆盖人工意见。 */
+  function qcResultBadge(v) {
+    if (v === '通过') return U.badge('通过', 'success');
+    if (v === '驳回重审') return U.badge('驳回重审', 'caution');
+    return U.badge('未质控', 'info');
+  }
+  function qcRecordHtml(c) {
+    if (!c.qcResult && !c.qcOpinion) {
+      return '<div class="dcq-qc-record"><div class="meta">' + qcResultBadge('') + '<span>尚无人工质控记录</span></div>' +
+        '<div class="txt none">' + (c.qcState === '校验通过'
+          ? '该记录为历史通过数据，未留存质控意见。'
+          : '请填写质控意见后选择「驳回重审」或「通过审核」。') + '</div></div>';
+    }
+    return '<div class="dcq-qc-record"><div class="meta">' + qcResultBadge(c.qcResult) +
+      '<span>质控人：' + E(c.qcReviewer || '—') + '</span>' +
+      '<span>质控时间：' + E(c.qcReviewedAt || '—') + '</span></div>' +
+      '<div class="txt">' + E(c.qcOpinion || '—') + '</div></div>';
   }
   /* 患者编号脱敏：保留前缀 + 首位数与末 2 位（P-31001 → P-3***01）。
      与「居民/身份证」列同一观感：可见身份线索，但不完整暴露编号。 */
@@ -297,6 +361,8 @@
       if (f.qc === '待质控' && (c.qcState === '校验通过' || c.qcState === '需重新审核')) return false;
       if (f.miss === 'yes' && !D.completeness(c).miss.length) return false;
       if (f.miss === 'no' && D.completeness(c).miss.length) return false;
+      if (f.miss === '缺失' && !D.completeness(c).miss.length) return false;
+      if (f.miss === '完整' && D.completeness(c).miss.length) return false;
       if (f.kw) {
         var hay = [c.id, c.patientId, c.patientName, c.recorder, c.therapy, c.complication, c.pathDiag].join(' ');
         if (hay.indexOf(f.kw) < 0) return false;
@@ -307,53 +373,46 @@
   function renderCourses() {
     /* 导出按钮（D4）放筛选行右侧动作区，与「重置 / 查询」同一行，不独占一条工具栏。
        病程记录由 EMR 病程模块产生，本模块只做质控，不提供「新增病程」——
-       那属于数据来源侧功能，不在 21 项之内。校验、评分、并发症合理性都是
+       那属于数据来源侧功能，不在本模块质控范围之内。完整性校验、质控状态与并发症合理性都是
        系统在进入页面与保存后自动完成的，也不配按钮。 */
     var f = ST.filter;
     var filter = filterBar([
       { key: 'cancer', label: '癌种类型', type: 'select', value: f.cancer, options: ['全部'].concat(D.CANCERS) },
       { key: 'qc', label: '质控状态', type: 'select', value: f.qc, options: ['全部', '通过', '需重新审核', '待质控'] },
-      { key: 'kw', label: '关键字', type: 'text', value: f.kw, ph: '病程ID / 患者ID / 姓名 / 病理诊断' }
-    ], 'co', '<button class="btn btn-ghost btn-sm" data-qc="dcq:export:pending">导出待质控数据</button>');
+      { key: 'miss', label: '字段完整性', type: 'select', value: f.miss || '全部', options: ['全部', '完整', '缺失'] },
+      { key: 'kw', label: '关键字', type: 'text', value: f.kw, ph: '病程ID / 患者ID / 姓名 / 病理诊断', wide: true }
+    ], 'co', '<button class="btn btn-ghost btn-sm" data-qc="dcq:export:pending">导出待质控数据</button>' +
+      '<button class="btn btn-ghost btn-sm" data-qc="dcq:export:links">导出关联清单</button>');
 
     var list = filteredCourses(), pg = U.slice(list, ST.page.course, PER);
     var rows = pg.rows.map(function (c) {
-      var issues = D.checkCourse(c);
-      /* 判定原因：取首条阻塞/警告问题，与详情页「质控审核」卡同源；
-         无问题时留 —，不写「符合」这类空话 */
-      var reason = issues.filter(function (x) { return x.level === '矛盾' || x.level === '缺失' || x.level === '警告'; })[0];
-      return {
-        cells: [
-          /* 居民 / 身份证：患者姓名 + 脱敏患者编号（本模块无身份证号，按患者ID脱敏展示） */
-          { h: '<div class="qc-pf-cell"><span class="l1">' + E(c.patientName || '—') + '</span>' +
-               '<span class="l2">' + E(maskPid(c.patientId)) + '</span></div>', cls: 'txt' },
-          { h: U.badge(c.cancerType || '—', 'info'), cls: 'center c-short' },
-          { h: E(c.recordTime || '—'), cls: 'txt c-short dcq-date' },
-          { h: reason
-              ? '<span class="qc-pf-reason" style="color:' + (reason.level === '警告' ? '#b54708' : '#b42335') + '" title="' + E(reason.suggest || '') + '">' + E(reason.detail) + '</span>'
-              : '—', cls: 'txt qc-pf-reason-cell dcq-wrap' },
-          { h: qcBadge(c.qcState), cls: 'center c-short' },
-          { h: U.link('详情', 'dcq:detail:' + c.id), cls: 'act c-act' }
-        ],
-        cls: c.qcState === '需重新审核' ? 'abn-row' : ''
-      };
-    });
-    var table = U.table(
-      ['居民/身份证', '癌种', '业务日期', '判定原因', '质控状态', '操作'],
-      rows, {
-        compact: true, empty: '没有符合条件的病程记录',
-        /* 不按内容 fit（会把长文本列撑到 1650px）：用百分比 + 换行，
-           判定原因最宽（唯一要读的正文），其余只需识别。
-           业务日期给 16%（@1280 约 160px），保证「2026-08-12 09:30」单行完整显示。 */
-        widths: ['18%', '8%', '16%', '32%', '12%', '14%'],
-        align: { 1: 'center', 4: 'center' }
-      });
-    /* 短列禁止折行的标记类：qcUI.table 输出的 class 是「qc-tbl compact … fixed」，
-       没有固定插入点，这里用正则补类，命中 .dcq-flow td.c-short 规则 */
-    table = table.replace(/<table class="([^"]*)"/, '<table class="$1 dcq-flow"');
+      var miss = D.completeness(c).miss;
+      var act = (D.reviewActionsOf(c) || [])[0] || { key: 'qc', label: '质控' };
+      var isView = act.key === 'view';
+      var opHtml = '<a href="javascript:void(0)" class="dcq-list-act" data-qc="dcq:review:' + (isView ? 'view' : 'qc') + ':' + E(c.id) +
+        '" title="' + (isView ? '查看已记录的质控意见' : '填写质控意见，通过或驳回重审') + '">' + (isView ? '查看' : '质控') + '</a>';
+      return '<tr class="' + (c.qcState === '需重新审核' ? 'abn-row' : '') + '" data-dcq-row="' + E(c.id) + '" title="点击查看病程详情">' +
+        '<td><a href="javascript:void(0)" class="dcq-list-no" data-qc="dcq:detail:' + E(c.id) + '" title="查看病程详情">' + E(c.id) + '</a></td>' +
+        '<td class="dcq-list-pid" title="患者ID">' + E(maskPid(c.patientId)) + '</td>' +
+        '<td class="dcq-list-name">' + E(c.patientName || '—') + '</td>' +
+        '<td>' + U.badge(c.cancerType || '—', 'info') + '</td>' +
+        '<td class="dcq-list-date">' + E(c.recordTime || '—') + '</td>' +
+        '<td class="dcq-list-miss">' + (miss.length
+          ? '<span class="dcq-list-miss-count" title="缺失字段：' + E(miss.join('、')) + '">' + miss.length + ' 项</span>'
+          : '<span class="dcq-list-muted">—</span>') + '</td>' +
+        '<td>' + qcBadge(c.qcState) + '</td>' +
+        '<td class="dcq-list-op">' + opHtml + '</td>' +
+        '</tr>';
+    }).join('');
+    /* 病程ID可点进详情，行可点；末列「操作」直接发起质控 / 查看质控记录 */
+    var table = '<div class="dcq-list-wrap"><table class="data-table dcq-list-tbl">' +
+      '<thead><tr><th>病程ID</th><th>患者ID</th><th>患者姓名</th><th>癌种</th><th>业务日期</th><th>缺失项</th><th>质控状态</th><th class="center">操作</th></tr></thead>' +
+      '<tbody>' + (rows || '<tr><td colspan="8" class="dcq-list-empty">没有符合条件的病程记录</td></tr>') + '</tbody></table></div>';
+    var tablePanel = '<div class="panel dcq-list-panel"><div class="panel-header"><span>病程记录列表' +
+      '<span class="dcq-list-count">共 ' + list.length + ' 条 · 全部 ' + D.courses().length + ' 条</span></span></div>' + table + '</div>';
 
-    return '<div class="dcq-page">' + head('') + filter +
-      U.card('', table + (list.length > PER ? U.pager(list.length, ST.page.course, PER, 'dcqco') : '')) +
+    return '<div class="dcq-page">' + head('') + filter + tablePanel +
+      (list.length > PER ? U.pager(list.length, ST.page.course, PER, 'dcqco') : '') +
       '</div>';
   }
 
@@ -377,7 +436,8 @@
       { key: 'cancer', label: '癌种适用范围', type: 'select', value: f.cancer, options: ['全部'].concat(D.CANCERS) },
       { key: 'state', label: '启用状态', type: 'select', value: f.state, options: ['全部'].concat(D.TPL_STATES) },
       { key: 'kw', label: '关键字', type: 'text', value: f.kw, ph: '模板ID / 模板名称 / 说明' }
-    ], 'tpl', '<button class="btn btn-ghost btn-sm" data-qc="dcq:export:tpl">导出配置清单</button>');
+    ], 'tpl', '<button class="btn btn-ghost btn-sm" data-qc="dcq:tpl:add">+ 新建模板</button>' +
+      '<button class="btn btn-ghost btn-sm" data-qc="dcq:export:tpl">导出配置清单</button>');
 
     var list = filteredTemplates(), pg = U.slice(list, ST.page.tpl, PER);
     var rows = pg.rows.map(function (t) {
@@ -395,7 +455,7 @@
           { h: switchHtml(t.id, t.state === '启用'), cls: 'center c-short' },
           { h: ruleTip, cls: 'center c-short' },
           { h: E(t.updatedAt), cls: 'num c-short' },
-          { h: '<span class="dcq-acts">' + U.link('编辑', 'dcq:tpl:edit:' + t.id) + U.link('复制新版', 'dcq:tpl:copy:' + t.id) + U.link('删除', 'dcq:tpl:del:' + t.id) + '</span>', cls: 'act c-act' }
+          { h: '<span class="dcq-acts">' + U.link('查看', 'dcq:tpl:detail:' + t.id) + U.link('编辑', 'dcq:tpl:edit:' + t.id) + U.link('复制新版', 'dcq:tpl:copy:' + t.id) + U.link('删除', 'dcq:tpl:del:' + t.id) + '</span>', cls: 'act c-act' }
         ]
       };
     });
@@ -406,7 +466,7 @@
         /* 配置明细（字段显示 / 字段联动 / 默认展示内容）只在「编辑」弹窗里看，
            列表只保留识别与操作所需的列。列宽按容器余量给足：
            名称列占大头，操作列容得下三个按钮并排（原先 110px 会把它们挤成两行）。 */
-        widths: ['96px', '26%', '130px', '60px', '96px', '120px', '104px', '190px']
+        widths: ['90px', '23%', '120px', '56px', '92px', '112px', '98px', '230px']
       });
     table = table.replace(/<table class="([^"]*)"/, '<table class="$1 dcq-flow"');
 
@@ -416,19 +476,25 @@
       '</div>';
   }
 
-  /* ==================== 详情页（左侧档案导航 + 右侧临床卷宗） ====================
   /* ==================== 详情页（单列临床卷宗） ====================
-      原 11 个区块中按需求移除 05/09/10/11，现保留 7 个区块：
-        01 患者基础（10项） 02 肿瘤特征（10项） 03 诊疗过程（治疗与MDT + 治疗方式6项） 04 随访与结局（8项）
-        06 检查检验记录 07 治疗机构变化 08 画像时间线 */
+      原 11 个区块中按需求移除 05/09/10/11；按新需求在 04 之后重新加入独立「05 手术记录」
+      （记录手术基本信息 + 是否有并发症），现保留 8 个画像区块 + 末尾 09 关联数据：
+        01 患者基础（10项） 02 肿瘤特征（10项） 03 诊疗过程（治疗方式6项） 04 随访与结局（8项）
+        05 手术信息（手术名称 / 时间 / 机构 / 是否并发症）
+        06 检查检验记录 07 治疗机构变化 08 画像时间线 09 该病程的全部关联数据 */
+  /* 详情页必填星号：01–05 展示的业务数据字段统一必填，只有系统计算/派生字段与按条件才必填的字段例外。
+     不标星：审核状态、更新日期、观察时长（推算）；死亡相关字段仅在死亡病例标星。 */
+  var OPTIONAL_LABELS = ['审核状态', '更新日期', '观察时长（推算）'];
+  function isRequiredLabel(label) { return OPTIONAL_LABELS.indexOf(label) < 0; }
   function dCell(label, valHtml, opt) {
     if (typeof opt === 'boolean') { opt = { span: true }; }
     if (D.detailFieldHidden(DETAIL_TPL, label)) return '';
     opt = opt || {};
     var v = (valHtml === null || valHtml === undefined || valHtml === '')
       ? '<span class="gap">未记录</span>' : valHtml;
+    var req = opt.req === undefined ? isRequiredLabel(label) : !!opt.req;
     return '<div class="dcq-d-cell' + (opt.span ? ' span2' : '') + '">' +
-      '<div class="k">' + E(label) + '</div><div class="v">' + v + '</div></div>';
+      '<div class="k">' + E(label) + (req ? '<span class="dcq-req" title="必填字段">*</span>' : '') + '</div><div class="v">' + v + '</div></div>';
   }
   function dSub(t) { return '<div class="dcq-d-sub">' + E(t) + '</div>'; }
   function dGrid(html, cls) { return '<div class="dcq-d-grid' + (cls ? ' ' + cls : '') + '">' + html + '</div>'; }
@@ -452,7 +518,8 @@
     var pathEnt = link && link.pathId ? D.pathById(link.pathId) : null;
     var medEnt = link && link.medId ? D.medById(link.medId) : null;
     var boundN = [tnmEnt, pathEnt, medEnt].filter(Boolean).length;
-    var cons = link ? D.consistencyIssues(link) : [];
+    /* 无效关联也要做一致性/有效性校验并给出删除入口（此前 invalid 直接返回 []，页面无法提示也无法删除） */
+    var cons = link ? D.consistencyIssues(link) : (anyLink ? D.consistencyIssues(anyLink) : []);
     var missInfo = D.courseMissing(c.id);
 
     function evi(no, field, title, ent, detail) {
@@ -481,7 +548,13 @@
 
     var bodyHtml =
       (missInfo ? '<div class="dcq-warn" style="margin-bottom:10px">关联数据缺失预警：缺少 <b>' +
-        E(missInfo.missing.join('、')) + '</b>。该病程因此计入质控不通过原因，请核实来源系统数据后重新进入本页。</div>' : '') +
+        E(missInfo.missing.join('、')) + '</b>。该病程仅提示补充佐证，不单独改变质控状态，请核实来源系统数据后重新进入本页。</div>' : '') +
+      (anyLink && anyLink.state !== '有效'
+        ? '<div class="dcq-badlink">该病程存在无效关联记录 <code>' + E(anyLink.id) + '</code>' + (anyLink.invalidReason ? '（' + E(anyLink.invalidReason) + '）' : '') +
+          '，不参与自动绑定，也不会写入质控意见。<button class="btn btn-danger btn-sm" style="margin-left:8px" data-qc="dcq:link:remove:' + E(anyLink.id) + '">删除无效关联</button></div>' : '') +
+      (cons.length
+        ? '<div class="dcq-warn" style="margin-bottom:10px"><b>一致性校验待核（' + cons.length + ' 项）：</b><ul style="margin:4px 0 0;padding-left:18px">' +
+          cons.map(function (x) { return '<li>[' + E(x.level) + '] ' + E(x.detail) + '</li>'; }).join('') + '</ul></div>' : '') +
       '<div class="dcq-evi-list">' +
       evi('1', 'tnmId', 'TNM 分期记录', tnmEnt, tnmEnt ? '<code>' + E(tnmEnt.id) + '</code> · ' + E(tnmEnt.tnm) +
         ' · ' + E(tnmEnt.stage) + ' 期 · v' + tnmEnt.version + ' · 评估于 ' + E(tnmEnt.assessedAt) : '') +
@@ -499,7 +572,6 @@
   }
 
   function renderDetail(c) {
-    var sc = D.scoreOf(c);
     var p = D.courseProfileOf(c.id);
     if (!p) return U.note('未找到该病程的档案数据', true);
     DETAIL_TPL = D.templateFor(c) || null;
@@ -509,12 +581,37 @@
     /* 顶部返回条已按图示删除：左侧「← 返回病程列表 + 病程编号」整块去掉，
        只保留右侧质控审核按钮（审核闭环保留，不放画像的4个按钮）。 */
     var reviewActs = D.reviewActionsOf(c).map(function (a) {
-      return '<button class="btn ' + (a.key === 'pass' ? 'btn-primary' : 'btn-ghost') + ' btn-sm"' +
+      return '<button class="btn ' + (a.key === 'qc' ? 'btn-primary' : 'btn-ghost') + ' btn-sm"' +
         (a.enabled ? '' : ' disabled title="' + E(a.reason) + '"') +
         ' data-qc="dcq:review:' + a.key + ':' + c.id + '">' + E(a.label) + '</button>';
     }).join('');
-    var topBar = '<div class="dcq-d-top">' +
-      '<div class="dcq-d-top-r">' + reviewActs + '</div></div>';
+    /* 顶部条：左侧固定展示「完整分」（字段填写完整度百分比）与「审核状态」，右侧保留质控入口。
+       完整分取自 D.completeness(c).pct（已填必填字段数 ÷ 模板可见必填字段数 × 100，保留 1 位小数），
+       只读派生值，不参与审核结论；审核状态映射同 01 原来的展示口径。 */
+    var fullComp = D.completeness(c);
+    var fullPct = fullComp && fullComp.total ? fullComp.pct : null;
+    var auditCls = c.qcState === '校验通过' ? ' is-pass' : (c.qcState === '需重新审核' ? ' is-reject' : '');
+    var topStats = '<div class="dcq-d-stats">' +
+      '<span class="dcq-d-stat" title="完整分 = 模板可见必填字段中已填写的比例（已填 ' + E(String(fullComp ? fullComp.filled : 0)) + ' / ' + E(String(fullComp ? fullComp.total : 0)) + ' 项），只读派生值"><span class="k">完整分</span><b class="v">' +
+      (fullPct == null ? '—' : E(String(fullPct) + '%')) + '</b></span>' +
+      '<span class="dcq-d-stat dcq-d-audit' + auditCls + '"><span class="k">审核状态</span><b class="v">' + E(auditTxt) + '</b></span>' +
+      '</div>';
+    var topBar = '<div class="dcq-d-top">' + topStats +
+      '<div class="dcq-d-top-acts">' + reviewActs + '</div></div>';
+    /* 质控意见常驻顶部：通过为绿色、驳回为橙色，未人工质控时说明入口与留痕规则 */
+    var qcEmpty = !c.qcResult && !c.qcOpinion;
+    var qcCls = qcEmpty ? ' is-empty' : (c.qcResult === '驳回重审' ? ' is-reject' : '');
+    var qcHint = c.qcState === '校验通过'
+      ? '该记录为历史通过数据，未留存人工质控意见。'
+      : '尚未填写人工质控意见。点击右上角「质控」填写意见并选择驳回重审或通过审核，提交后在此留痕。';
+    var qcBlock = '<div class="dcq-d-qc' + qcCls + '">' +
+      '<div class="dcq-d-qc-hd"><span class="t">质控意见</span>' +
+      (qcEmpty ? '' : qcResultBadge(c.qcResult) + '<span>质控人：' + E(c.qcReviewer || '—') + '</span>') +
+      (qcEmpty ? '' : '<span class="meta">' + E(c.qcReviewedAt || '—') + '</span>') +
+      '</div>' +
+      (qcEmpty ? '<div class="dcq-d-qc-empty">' + qcHint + '</div>'
+        : '<div class="dcq-d-qc-text">' + E(c.qcOpinion || '—') + '</div>') +
+      '</div>';
 
     /* 左侧档案卡与导航已按要求移除：身份与状态信息并入 01 患者基础，
        页面改为单列卷宗（与专科画像的 2×2 网格仍明显区分：顶边条卡片 + 表单式实线网格）。 */
@@ -536,8 +633,7 @@
         dCell('户籍地', E(p.region)) +
         dCell('就诊机构', E((p.hospitals || []).join('、'))) +
         dCell('医保类型', E(p.insurance)) +
-        dCell('质控评分', sc.total + '%') +
-        dCell('审核状态', E(auditTxt)) +
+        /* 审核状态已移至详情页顶部条左侧，与完整分并列展示 */
         dCell('更新日期', E(String(c.recordTime || '').slice(0, 10) || '—'))
       ) +
       dSub('筛查信息') +
@@ -567,21 +663,15 @@
       )
     );
 
-    /* 03 诊疗过程（治疗与MDT 3项 + 治疗方式 6项） */
+    /* 03 诊疗过程（与专科画像详情对齐：仅「治疗方式」六项，两列键值行） */
     var modeKeys = ['手术', '放疗', '化疗', '靶向', '免疫', '内分泌'];
     var s3 = dSec('dcq-s-3', '03', '诊疗过程',
-      dSub('治疗与 MDT') +
-      dGrid(
-        dCell('首次治疗日期', p.firstTreat ? E(p.firstTreat) : '<span class="gap">未记录</span>') +
-        dCell('确诊至首次治疗', p.diagToTreat != null ? (E(p.diagToTreat) + ' 天<span class="low">低</span>') : '<span class="gap">无法推算</span>') +
-        dCell('MDT', E(p.mdt), { span: true })
-      ) +
       dSub('治疗方式') +
       '<div class="dcq-d-modes">' + modeKeys.map(function (mk) {
         if (D.detailFieldHidden(DETAIL_TPL, mk)) return '';
         var mv = (p.modes && p.modes[mk]) || '未记录';
-        return '<div class="dcq-d-mode' + (mv === '有' ? ' on' : '') + '">' +
-          '<span class="m-k">' + mk + '</span><span class="m-v">' + E(mv) + '</span></div>';
+        return '<div class="dcq-d-mode">' +
+          '<span class="m-k">' + mk + '<span class="dcq-req" title="必填字段">*</span></span><span class="m-v">' + E(mv) + '</span></div>';
       }).join('') + '</div>'
     );
 
@@ -592,12 +682,28 @@
         dCell('随访状态', E(p.followState)) +
         dCell('末次随访日期', E(p.lastFu)) +
         dCell('观察时长（推算）', p.obsMonths != null ? (E(p.obsMonths) + ' 个月<span class="low">低</span>') : '—') +
-        dCell('死亡日期', E(p.deathDate)) +
-        dCell('死亡原因', E(p.deathCause)) +
-        dCell('死因分类', E(p.deathCauseType)) +
-        dCell('肿瘤相关性', E(p.deathTumorRel))
+        dCell('死亡日期', E(p.deathDate), { req: p.vital !== '存活' }) +
+        dCell('死亡原因', E(p.deathCause), { req: p.vital !== '存活' }) +
+        dCell('死因分类', E(p.deathCauseType), { req: p.vital !== '存活' }) +
+        dCell('肿瘤相关性', E(p.deathTumorRel), { req: p.vital !== '存活' })
       ),
       '<span class="sub">生存状态与随访状态分列展示</span>'
+    );
+
+    /* 05 手术信息：按需求精简为四格——手术名称 / 时间 / 机构 / 是否并发症。
+       手术名称取 surgery，时间取 operDate，机构取患者就诊机构（末次/治疗机构），
+       是否并发症由术后30天并发症字段推导：空→未记录、无→无并发症、其他→有并发症。 */
+    var compVal = String(c.complication == null ? '' : c.complication).trim();
+    var compBadge = !compVal ? U.badge('未记录', 'caution')
+      : (compVal === '无' ? U.badge('无并发症', 'success') : U.badge('有并发症', 'danger'));
+    var surgOrg = p.hospitals && p.hospitals.length ? p.hospitals[p.hospitals.length - 1] : '';
+    var s5 = dSec('dcq-s-5', '05', '手术信息',
+      dGrid(
+        dCell('手术名称', c.surgery ? E(c.surgery) : null) +
+        dCell('时间', c.operDate ? E(c.operDate) : null) +
+        dCell('机构', surgOrg ? E(surgOrg) : null) +
+        dCell('是否并发症', compBadge)
+      )
     );
 
     /* 06 检查检验记录（7 列） */
@@ -665,33 +771,49 @@
 
     var s9 = renderLinkSection(c);
 
-    return '<div class="dcq-page">' + topBar +
-      '<div class="dcq-d-main">' + s1 + s2 + s3 + s4 + s6 + s7 + s8 + s9 + '</div>' +
+    /* 「A 病程原始记录（模板动态字段）」整块已按要求删除；
+       模板动态显示与默认值规则仍在数据层（D.fieldVisibleInCourse / D.displayValue）供完整性、录入表单使用。 */
+
+    return '<div class="dcq-page">' + topBar + qcBlock +
+      '<div class="dcq-d-main">' + s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8 + s9 + '</div>' +
       '</div>';
   }
   /* ==================== 弹窗 ==================== */
   function modal(title, body, footer) { U.modal(title, body, footer || ''); }
 
   /* 审核通过 / 驳回弹窗：审核意见必填，通过前系统还会再校验一次阻塞项 */
+  /* 人工质控弹窗（列表「操作」与详情页右上角共用）：
+       · 未通过（待质控 / 需重新审核）：填写质控意见，可驳回重审；阻塞项为 0 时可通过审核
+       · 校验通过：只读查看质控记录，不再提供驳回按钮 */
   function reviewModal(kind, courseId) {
-    var isPass = kind === 'pass';
     var c = D.courseById(courseId);
     if (!c) { toast('病程记录不存在', true); return; }
-    modal((isPass ? '审核通过' : '驳回重审') + ' · ' + c.id,
+    if (kind === 'view') {
+      modal('质控记录 · ' + c.id,
+        '<div class="dcq-form">' + qcRecordHtml(c) + '</div>',
+        '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>');
+      return;
+    }
+    var blocking = D.checkCourse(c).filter(function (x) { return x.level === '矛盾' || x.level === '缺失'; }).length;
+    var canPass = blocking === 0;
+    var last = (c.qcResult || c.qcOpinion)
+      ? formRow('最近一次人工质控', qcRecordHtml(c))
+      : '';
+    modal('人工质控 · ' + c.id,
       '<div class="dcq-form">' +
-      '<div class="dcq-note2"' + (isPass ? '' : ' style="border-color:#f0c9a8;background:#fffbf6"') + '>' +
-      (isPass
-        ? '确认该病程的问题已整改完毕。系统会再校验一次阻塞项：仍存在阻塞问题不予通过。<br>状态将变为「校验通过」，并在操作日志留痕。'
-        : '将该病程退回「需重新审核」，责任人需重新整改。<br>请写明驳回原因，便于责任人定位问题。') +
-      '</div>' +
-      formRow(isPass ? '审核意见<font class="dcq-fldreq">*必填</font>' : '驳回原因<font class="dcq-fldreq">*必填</font>',
-        '<textarea id="dcqf-rv-note" rows="3" placeholder="' +
-        (isPass ? '例如：缺失字段已补录，关联病理与分期一致，审核通过' : '例如：并发症描述与手术方式仍矛盾，需核对手术记录') +
-        '"></textarea>') +
+      '<div class="dcq-note2">当前质控状态：' + qcBadge(c.qcState) + '。' +
+      (canPass
+        ? '阻塞问题 0 项，可通过审核；通过后状态变为「校验通过」。'
+        : '仍有 ' + blocking + ' 项阻塞问题，整改后才能通过；可驳回重审，退回「需重新审核」。') +
+      '<br>质控意见必填，提交后随病程保存，并在详情页展示。</div>' + last +
+      formRow('质控意见<font class="dcq-fldreq">*必填</font>',
+        '<textarea id="dcqf-rv-note" rows="3" placeholder="请填写审核依据或驳回原因，例如：缺失字段已补录，关联病理与分期一致；或：并发症描述与手术方式矛盾，需核对手术记录"></textarea>') +
       '</div>',
       '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button>' +
-      '<button class="btn ' + (isPass ? 'btn-primary' : 'btn-danger') + ' btn-sm" data-qc="dcq:review:do:' +
-      kind + ':' + courseId + '">' + (isPass ? '确认通过' : '确认驳回') + '</button>');
+      '<button class="btn btn-danger btn-sm" data-qc="dcq:review:do:reject:' + c.id + '">驳回重审</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="dcq:review:do:pass:' + c.id + '"' +
+      (canPass ? '' : ' disabled title="仍有 ' + blocking + ' 项阻塞问题，整改后才能通过"') + '>' +
+      (canPass ? '通过审核' : '通过审核（有 ' + blocking + ' 项阻塞）') + '</button>');
   }
 
   /* 模板表单（编辑 / 复制后编辑）：字段名做成下拉，避免「配了但不生效」的假规则 */
@@ -777,10 +899,16 @@
     if (!condEl || !box) return;
     box.innerHTML = condValueHtml(idx, condEl.value, '', opEl ? opEl.value : '等于');
   }
-  /* 详情页字段显示：未勾选即「在详情页隐藏」，写入模板 detailHidden（不改评分口径 hiddenFields） */
+  /* 详情页字段显示：未勾选即「在详情页隐藏」，写入模板 detailHidden（不影响完整性检查口径 hiddenFields） */
   function readDetailVisFields() {
     var hid = [], els = document.querySelectorAll ? document.querySelectorAll('[data-dcq-detail-vis]') : [];
     for (var i = 0; i < els.length; i++) if (!els[i].checked) hid.push(els[i].getAttribute('data-dcq-detail-vis'));
+    return hid;
+  }
+  /* 完整性检查口径的字段隐藏（hiddenFields）：未勾选即不计入完整性校验 */
+  function readScoreHiddenFields() {
+    var hid = [], els = document.querySelectorAll ? document.querySelectorAll('[data-dcq-hidden]') : [];
+    for (var i = 0; i < els.length; i++) if (!els[i].checked) hid.push(els[i].getAttribute('data-dcq-hidden'));
     return hid;
   }
   /* 默认展示内容：一行 = 「字段 → 无数据时展示的文本」。
@@ -815,13 +943,19 @@
   }
   function tplFormModal(t) {
     t = t || {};
+    var isNew = !t.id;
     var hid = (t.hiddenFields || []).slice();
     var dhid = (t.detailHidden || []).slice();
     var dyn = (t.dynamicFields || []).slice();
-    if (!dyn.length) dyn.push({ action: '显示', show: '切口愈合等级', condField: '手术方式', op: '等于', value: '根治性切除' });
+    if (!isNew && !dyn.length) dyn.push({ action: '显示', show: '切口愈合等级', condField: '手术方式', op: '等于', value: '根治性切除' });
     STT.dyn = dyn.slice();
+    /* 完整性检查口径字段显示（hiddenFields）：勾掉即该字段不参与完整性校验（与详情页字段显示互不影响） */
+    var scoreRows = D.CORE_FIELDS.map(function (f) {
+      return '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#334155;font-weight:400;margin:1px 10px 1px 0">' +
+        '<input type="checkbox" style="width:auto" data-dcq-hidden="' + E(f[0]) + '"' + (hid.indexOf(f[0]) < 0 ? ' checked' : '') + '> ' + E(f[1]) + '</label>';
+    }).join('');
     /* ① 字段显示：直接列详情页实际展示的字段，顺序一致；勾掉即详情页该单元格不显示。
-       与完整性评分口径（hiddenFields）分开存，互不影响。 */
+       与完整性检查口径（hiddenFields）分开存，互不影响。 */
     var visRows = D.DETAIL_FIELDS.map(function (label) {
       return '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#334155;font-weight:400;margin:1px 10px 1px 0">' +
         '<input type="checkbox" style="width:auto" data-dcq-detail-vis="' + E(label) + '"' + (dhid.indexOf(label) < 0 ? ' checked' : '') + '> ' + E(label) + '</label>';
@@ -832,15 +966,17 @@
     var defRows = defs0.length
       ? defRuleHead() + defs0.map(function (r, i) { return defRuleRow(r, i); }).join('')
       : '<div style="font-size:12.5px;color:#94a3b8;padding:2px 0 6px">暂未配置默认展示规则；不配置时字段无数据就显示「缺失」</div>';
-    modal('编辑癌种专属病程模板 · ' + E(t.id || '') + ' ' + E(t.name || ''),
+    modal((isNew ? '新建癌种专属病程模板' : '编辑癌种专属病程模板 · ' + E(t.id || '') + ' ' + E(t.name || '')),
       '<div class="dcq-form">' +
       formRow('模板名称<font class="dcq-fldreq">*必填</font>', '<input type="text" id="dcqf-t-name" value="' + E(t.name || '') + '" placeholder="例如：肺癌根治术后病程模板">') +
       '<div><label>癌种适用范围（可多选，同一癌种只启用一个版本）</label><div class="dcq-ck">' +
       D.CANCERS.map(function (c) { return '<label><input type="checkbox" class="dcq-tc" value="' + E(c) + '"' + ((t.cancerTypes || []).indexOf(c) >= 0 ? ' checked' : '') + '> ' + E(c) + '</label>'; }).join('') + '</div></div>' +
       '<div class="row2">' + formRow('版本号', '<input type="number" id="dcqf-t-ver" value="' + (t.version || 1) + '" min="1">') +
       formRow('启用状态', sel('dcqf-t-state', D.TPL_STATES, t.state || '停用')) + '</div>' +
-      '<div><label>① 字段显示：与病程详情页字段一一对应，勾掉的字段在详情页不显示（不影响完整性评分口径）</label>' +
-      '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 6px">' + visRows + '</div></div>' +
+      '<div><label>① 字段显示：与病程详情页字段一一对应，勾掉的字段在详情页不显示（不影响完整性检查口径）</label>' +
+      '<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 6px">' + visRows + '</div>' +
+      '<label style="margin-top:8px">完整性校验字段：勾选即计入字段完整性校验（如「活检」不要求切口愈合等级，可取消勾选）</label>' +
+      '<div data-dcq-hidden-list style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 6px">' + scoreRows + '</div></div>' +
       '<div><label>② 字段联动规则：按「当 [字段][关系][取值] → 则 [动作][字段]」阅读</label>' +
       '<div data-dcq-dyn-list>' + dynRuleHead() + dyn.map(function (d, i) { return dynRuleRow(d, i); }).join('') + '</div>' +
       '<div style="margin-top:4px"><button class="btn btn-ghost btn-sm" data-qc="dcq:tpl:dynadd">+ 添加字段联动规则</button></div></div>' +
@@ -851,7 +987,35 @@
       '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button>' +
       '<button class="btn btn-primary btn-sm" data-qc="dcq:tpl:save:' + E(t.id || '') + '">保存模板</button>');
   }
-  /* 规则体检不再是独立弹窗：合法性在保存/启用时强校验，列表已标出无效条数；模板详情弹窗已随「详情」按钮一并移除 */
+  /* 规则体检不再是独立弹窗：合法性在保存/启用时强校验，列表已标出无效条数 */
+  /* T5：只读查看模板完整定义（适用范围 / 字段显示 / 联动规则 / 默认值规则 / 隐藏字段） */
+  function tplDetailModal(id) {
+    var t = D.tplById(id);
+    if (!t) { toast('模板不存在', true); return; }
+    var dyn = (t.dynamicFields || []).map(function (d) {
+      return '<li>' + E(d.condField) + ' ' + E(d.op) + (D.OPS_NEED_VALUE.indexOf(d.op) >= 0 ? '「' + E(d.value) + '」' : '') +
+        ' → ' + E(d.action || '显示') + '「' + E(d.show) + '」</li>';
+    }).join('');
+    var defs = D.defaultRules(t).map(function (r) {
+      return '<li>' + E(D.tplFieldLabel(r.field)) + '：无数据时展示「' + E(r.text) + '」</li>';
+    }).join('');
+    var hids = (t.hiddenFields || []).map(function (k) { return '<li>' + E(D.tplFieldLabel(k)) + '</li>'; }).join('');
+    var dhids = (t.detailHidden || []).map(function (k) { return '<li>' + E(k) + '</li>'; }).join('');
+    modal('病程模板定义 · ' + E(t.id),
+      '<div class="dcq-form">' +
+      '<div class="dcq-note2"><b>' + E(t.name) + '</b>（v' + t.version + ' · ' + E(t.state) + '）<br>适用范围：' + E((t.cancerTypes || []).join('、') || '—') +
+      '<br>说明：' + E(t.desc || '—') + '<br>更新时间：' + E(t.updatedAt || '—') + '</div>' +
+      '<div><label>字段显示（详情页隐藏字段 ' + (t.detailHidden || []).length + ' 项）</label>' +
+      (dhids ? '<ul style="margin:0;padding-left:18px;line-height:1.8">' + dhids + '</ul>' : '<div style="font-size:12.5px;color:#94a3b8">详情页字段全部显示</div>') + '</div>' +
+      '<div><label>完整性校验不计入的字段（' + (t.hiddenFields || []).length + ' 项）</label>' +
+      (hids ? '<ul style="margin:0;padding-left:18px;line-height:1.8">' + hids + '</ul>' : '<div style="font-size:12.5px;color:#94a3b8">核心字段全部计入</div>') + '</div>' +
+      '<div><label>字段联动规则（' + (t.dynamicFields || []).length + ' 条）</label>' +
+      (dyn ? '<ul style="margin:0;padding-left:18px;line-height:1.8">' + dyn + '</ul>' : '<div style="font-size:12.5px;color:#94a3b8">未配置联动规则</div>') + '</div>' +
+      '<div><label>默认值规则（' + D.defaultRules(t).length + ' 条）</label>' +
+      (defs ? '<ul style="margin:0;padding-left:18px;line-height:1.8">' + defs + '</ul>' : '<div style="font-size:12.5px;color:#94a3b8">未配置默认值规则</div>') + '</div>' +
+      '</div>',
+      '<button class="btn btn-primary btn-sm" data-qc="modal:close">关闭</button>');
+  }
 
   /* ==================== 单条关联的添加 / 删除弹窗（详情页关联卡） ==================== */
   /* 添加：只列该患者自己的、尚未绑定的记录；一条都没有时明说占位，不给空下拉。 */
@@ -873,7 +1037,7 @@
     modal('添加' + label + '关联 · ' + c.id,
       '<div class="dcq-form">' +
       '<div class="dcq-note2">只列出患者 <b>' + E(c.patientId) + '（' + E(c.patientName) + '）</b>自己的' +
-      E(label) + '；关联后系统会立即复校评分与质控状态。</div>' +
+      E(label) + '；关联后系统会立即复校完整性与质控状态。</div>' +
       formRow('选择' + E(label) + '<font class="dcq-fldreq">*必选</font>',
         '<select id="dcqf-lk-ent">' + rest.map(function (x) {
           return '<option value="' + E(x.id) + '">' + E(x.label) + '</option>';
@@ -898,7 +1062,7 @@
       '<div class="dcq-form">' +
       '<div class="dcq-note2" style="border-color:#f0c9a8;background:#fffbf6">' +
       '即将解除病程 <b>' + E(c.id) + '</b> 与 ' + E(label) + ' <b>' + E(desc) + '</b> 的关联。<br>' +
-      '只解除这一类，另外两类关联保持不变；解除后该病程会重新计入缺失预警，质控评分同步复校。<br>' +
+      '只解除这一类，另外两类关联保持不变；解除后该病程会重新计入缺失预警，质控状态同步复校。<br>' +
       '<span style="color:#b42335">解除后系统不会自动重新匹配（除非你在本页手动「+ 添加」）。</span></div>' +
       formRow('解除原因', sel('dcqf-lkf-reason',
         ['误绑他人记录', '关联对象已作废', '记录信息有误待补录', '重复关联', '其它'], '误绑他人记录')) +
@@ -931,8 +1095,8 @@
       ['关联ID', '病程ID', '患者ID', 'TNM分期ID', 'TNM分期', '病理ID', '病理类型', '用药记录ID', '用药方案', '关联状态', '一致性结果'],
       D.links().map(function (l) {
         var cc = D.courseById(l.courseId), t = D.tnmById(l.tnmId), ph = D.pathById(l.pathId), m = D.medById(l.medId);
-        return [l.id, l.courseId, cc ? cc.patientId : '', l.tnmId, t ? t.tnm + ' ' + t.stage : '',
-          l.pathId, ph ? ph.histoName : '', l.medId, m ? m.drugName : '',
+        return [l.id, l.courseId, cc ? cc.patientId : '', l.tnmId || '未关联', t ? t.tnm + ' ' + t.stage : '',
+          l.pathId || '未关联', ph ? ph.histoName : '', l.medId || '未关联', m ? m.drugName : '',
           l.state, D.consistencyIssues(l).map(function (x) { return x.level + '：' + x.detail; }).join('；') || '通过'];
       }));
     toast('已导出全量关联映射清单（' + D.links().length + ' 条，CSV）');
@@ -940,24 +1104,29 @@
 
   function exportPending() {
     var list = D.courses().filter(function (c) { return c.qcState === '待质控' || c.qcState === '需重新审核'; });
-    D.exportCsv('待质控病程数据', ['病程ID', '患者ID', '患者姓名', '癌种类型', '手术方式', '手术日期', '麻醉方式', '切口愈合等级', '放化疗方案', '术后30天并发症', '病理诊断名称', '出院主要诊断', '离院方式', '记录时间', '记录人', '质量评分', '质控状态', '重审原因'],
-      list.map(function (c) { return [c.id, c.patientId, c.patientName, c.cancerType, c.surgery, c.operDate, c.anesMode, c.healingGrade, c.therapy, c.complication, c.pathDiag, c.dischargeDiag, c.leaveWay, c.recordTime, c.recorder, c.score, c.qcState, c.reauditNote]; }));
+    D.exportCsv('待质控病程数据', ['病程ID', '患者ID', '患者姓名', '癌种类型', '手术方式', '手术日期', '麻醉方式', '切口愈合等级', '放化疗方案', '术后30天并发症', '病理诊断名称', '出院主要诊断', '离院方式', '记录时间', '记录人', '质控状态', '重审原因', '质控意见', '缺失字段', '责任人'],
+      list.map(function (c) {
+        return [c.id, c.patientId, c.patientName, c.cancerType, c.surgery, c.operDate, c.anesMode, c.healingGrade, c.therapy, c.complication, c.pathDiag, c.dischargeDiag, c.leaveWay, c.recordTime, c.recorder,
+          c.qcState, c.reauditNote || '', c.qcOpinion || '', D.completeness(c).miss.join('、'), c.reauditBy || c.recorder || ''];
+      }));
     toast('已导出待质控病程 ' + list.length + ' 份（CSV，供线下人工核对或系统补录）');
   }
   function exportTemplates() {
-    D.exportCsv('病程模板配置清单', ['模板ID', '模板名称', '癌种适用范围', '版本', '启用状态', '字段显示', '字段联动规则', '默认展示内容', '更新时间'],
+    D.exportCsv('病程模板配置清单', ['模板ID', '模板名称', '癌种适用范围', '版本', '启用状态', '字段显示（详情页隐藏）', '完整性校验隐藏字段', '字段联动规则', '默认值规则', '说明', '更新时间'],
       D.templates().map(function (t) {
         return [t.id, t.name, (t.cancerTypes || []).join('/'), 'v' + t.version, t.state,
-          (t.dynamicFields || []).map(function (d) { return d.show + '|' + d.condField + d.op + d.value; }).join('；'),
+          (t.detailHidden || []).join('、'),
+          (t.hiddenFields || []).map(function (k) { return D.tplFieldLabel(k); }).join('、'),
+          (t.dynamicFields || []).map(function (d) { return d.condField + d.op + d.value + ' → ' + (d.action || '显示') + d.show; }).join('；'),
           D.defaultRules(t).map(function (r) { return D.tplFieldLabel(r.field) + '=' + r.text; }).join('；'),
-          t.updatedAt];
+          t.desc || '', t.updatedAt];
       }));
-    toast('已导出病程模板配置清单（CSV，含字段显示 / 字段联动 / 默认展示内容）');
+    toast('已导出病程模板配置清单（CSV，含字段显示 / 字段联动 / 默认值 / 说明）');
   }
   /* ==================== 页面分发 / 路由 ==================== */
   /* 进入页面即做两件系统动作（后台静默，不弹窗、不占按钮）：
      ① 按患者ID自动绑定 TNM / 病理 / 用药（R1–R3 的「接收并绑定」）
-     ② 复校评分、问题清单与质控状态（D1/D2/D5/D6）
+     ② 复校问题清单与质控状态（D1/D5/D6）
      用户打开台账/详情看到的必须是「当前数据算出来的结果」，而不是上次点过按钮时的结果。 */
   var recheckInfo = null;
   function autoRecheck() {
@@ -1020,7 +1189,12 @@
 
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest ? ev.target.closest('[data-qc]') : null;
-    if (!el) return;
+    if (!el) {
+      /* 参考患者专科画像列表：整行可点进入详情（点行内按钮/链接时仍优先走它们的 data-qc） */
+      var row = ev.target.closest ? ev.target.closest('tr[data-dcq-row]') : null;
+      if (row) openCase(row.getAttribute('data-dcq-row'));
+      return;
+    }
     var a = el.getAttribute('data-qc') || '';
     /* 只处理本模块 dcq: 前缀与分页，绝不碰通用 filter:* */
     if (a.indexOf('dcq:') !== 0 && !/^(dcqco|dcqtpl|dcqlnk):page:/.test(a)) return;
@@ -1043,16 +1217,19 @@
       return;
     }
     if (a === 'dcq:back') { back(); return; }
-    /* 审核：dcq:review:<pass|reject>:<ID> 打开弹窗；dcq:review:do:<...> 提交 */
+    /* 质控：dcq:review:<qc|view>:<ID> 打开弹窗；dcq:review:do:<pass|reject>:<ID> 提交 */
     if (has('dcq:review:')) {
       var rv = arg('dcq:review:').split(':');
       if (rv[0] === 'do') {
         var kindRv = rv[1], cidRv = rv[2], noteRv = val('dcqf-rv-note');
-        if (!noteRv) { toast('请填写' + (kindRv === 'pass' ? '审核意见' : '驳回原因'), true); return; }
+        if (!noteRv) { toast('请填写质控意见', true); return; }
+        if (kindRv !== 'pass' && kindRv !== 'reject') { toast('不支持的质控操作', true); return; }
         var resRv = kindRv === 'pass' ? D.reviewCourse(cidRv, { to: '校验通过', note: noteRv })
           : D.rejectCourse(cidRv, noteRv);
-        U.closeModal(); toast(resRv.msg, !resRv.ok);
-        if (resRv.ok) refresh();
+        /* 只有成功才关闭弹窗：失败时保留已填写的质控意见，方便修改后重试 */
+        if (!resRv.ok) { toast(resRv.msg, true); return; }
+        U.closeModal(); toast(resRv.msg, false);
+        refresh();
         return;
       }
       reviewModal(rv[0], rv[1]);
@@ -1060,7 +1237,7 @@
     }
     /* 筛选 */
     if (a === 'dcq:filter:apply:co') { var vf = readFilter(); ST.filter = { cancer: vf.cancer || '全部', qc: vf.qc || '全部', kw: vf.kw || '', miss: vf.miss || '全部' }; ST.page.course = 1; refresh(); return; }
-    if (a === 'dcq:filter:reset:co') { ST.filter = { cancer: '全部', qc: '全部', kw: '' }; ST.page.course = 1; refresh(); return; }
+    if (a === 'dcq:filter:reset:co') { ST.filter = { cancer: '全部', qc: '全部', kw: '', miss: '全部' }; ST.page.course = 1; refresh(); return; }
     if (a === 'dcq:filter:apply:tpl') { var vt = readFilter(); ST.tplFilter = { cancer: vt.cancer || '全部', state: vt.state || '全部', kw: vt.kw || '' }; ST.page.tpl = 1; refresh(); return; }
     if (a === 'dcq:filter:reset:tpl') { ST.tplFilter = { cancer: '全部', state: '全部', kw: '' }; ST.page.tpl = 1; refresh(); return; }
 
@@ -1069,7 +1246,7 @@
     if (pm) { var key = { dcqco: 'course', dcqtpl: 'tpl' }[pm[1]]; ST.page[key] = parseInt(pm[2], 10) || 1; refresh(); return; }
 
     /* 页签① 病程记录动作
-       校验/评分/并发症判定已改为进入页面与保存后自动完成（见 autoRecheck），
+       完整性校验/并发症判定已改为进入页面与保存后自动完成（见 autoRecheck），
        这里只保留真正的写操作。下面这些 action 名保留为兼容旧链接，行为是定位到列表而不是「再跑一次校验」。 */
     if (a === 'dcq:check:complete' || a === 'dcq:score:all' || a === 'dcq:check:comp') {
       ST.filter = { cancer: '全部', qc: '全部', kw: '', miss: 'yes' };
@@ -1093,7 +1270,7 @@
         var rr = D.removeLink(rmId, '管理员删除无效关联');
         U.closeModal(); toast(rr.msg, !rr.ok); if (rr.ok) refresh();
       };
-      if (typeof showConfirm === 'function') showConfirm('删除无效关联', '确认删除关联记录 ' + rmId + ' 吗？删除后立即复校评分与质控状态。', doRemove);
+      if (typeof showConfirm === 'function') showConfirm('删除无效关联', '确认删除关联记录 ' + rmId + ' 吗？删除后立即复校并更新质控状态。', doRemove);
       else doRemove();
       return;
     }
@@ -1101,8 +1278,10 @@
     if (has('dcq:detail:')) { openCase(arg('dcq:detail:')); return; }
     if (has('dcq:goto:edit:')) { gotoCourse(arg('dcq:goto:edit:'), 'edit'); return; }
 
-    /* 页签② 模板动作：保留 编辑 / 复制新版 / 删除 / 启停；不提供新增与详情 */
+    /* 页签② 模板动作：新建 / 查看 / 编辑 / 复制新版 / 删除 / 启停 */
     if (a === 'dcq:tpl:check') { refresh(); toast('规则合法性在保存与启用时强校验'); return; }
+    if (a === 'dcq:tpl:add') { tplFormModal(D.createTemplate()); return; }
+    if (has('dcq:tpl:detail:')) { tplDetailModal(arg('dcq:tpl:detail:')); return; }
     if (has('dcq:tpl:edit:')) { var te = D.tplById(arg('dcq:tpl:edit:')); if (te) tplFormModal(te); return; }
     if (a === 'dcq:tpl:dynadd') {
       STT.dyn = readDynRows();
@@ -1139,19 +1318,21 @@
     }
     if (has('dcq:tpl:save:')) {
       var target3 = arg('dcq:tpl:save:');
-      if (!target3) { toast('请从模板列表「编辑」进入后再保存', true); return; }
+      var oldTpl = target3 ? D.tplById(target3) : null;
       var ctypes = [];
       var cks = document.querySelectorAll ? document.querySelectorAll('.dcq-tc:checked') : [];
       for (var ci = 0; ci < cks.length; ci++) ctypes.push(cks[ci].value);
       var tpl = {
-        id: target3, name: val('dcqf-t-name'), cancerTypes: ctypes, version: parseInt(val('dcqf-t-ver'), 10) || 1,
+        name: val('dcqf-t-name'), cancerTypes: ctypes, version: parseInt(val('dcqf-t-ver'), 10) || 1,
         state: val('dcqf-t-state'),
-        hiddenFields: hid,
+        hiddenFields: readScoreHiddenFields(),
         detailHidden: readDetailVisFields(),
         dynamicFields: readDynRows(),
         defaults: readDefaultRules()
-        /* 不再携带 desc：说明字段已从界面移除，保存时保持原值不被清空 */
       };
+      if (target3) tpl.id = target3;
+      /* 新建时沿用默认说明；编辑时保留原 desc 不被清空 */
+      if (oldTpl) tpl.desc = oldTpl.desc; else tpl.desc = tpl.name ? (tpl.name + '（' + ctypes.join('/') + '）') : '';
       var tsave = D.saveTemplate(tpl);
       U.closeModal(); toast(tsave.msg, !tsave.ok); if (tsave.ok) refresh(); return;
     }
@@ -1272,7 +1453,7 @@
         /* dcq-workbench 是父级兼容 id，恒等于病程记录 */
         ST.tab = tabOfPage(id === 'dcq-workbench' ? 'dcq-course' : id);
       }
-      /* 进页面前先复校：评分/阻塞数/状态一致性必须是当前数据算出来的 */
+      /* 进页面前先复校：阻塞数、状态一致性必须是当前数据算出来的 */
       autoRecheck();
       document.getElementById('pageContainer').innerHTML = renderPageId(id);
       /* 菜单高亮 / 面包屑用实际 pageId：详情页归到它的来源页 */

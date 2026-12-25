@@ -1294,10 +1294,23 @@
         '</tr></thead><tbody>' + body + '</tbody></table></div>';
   }
   /* 打开「审核耗时统计」弹窗 */
+  /* 叠层时的 z-index（2026-12-15）：本弹窗可能从「发起审核」弹窗（.cat-overlay，z-index 1200）
+     里点开，而 .cd-overlay 全局只有 200，会被整层盖住。打开时取当前所有遮罩层的最高层级再 +100，
+     保证新弹窗永远在最上层；没有其它遮罩时回落基础值 200，行为与原来一致。 */
+  function topZIndex() {
+    var base = 200, max = 0;
+    var ovs = document.querySelectorAll('.cd-overlay,.cat-overlay,.cd-mask');
+    for (var i = 0; i < ovs.length; i++) {
+      var z = parseInt(getComputedStyle(ovs[i]).zIndex, 10);
+      if (isFinite(z) && z > max) max = z;
+    }
+    return max >= base ? max + 100 : base;
+  }
   function openEffStat() {
     if (!currentPerm().view) { toast('当前角色没有查看权限', 'error'); return; }
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
+    overlay.style.zIndex = String(topZIndex());
     overlay.innerHTML = '<div class="cd-dialog" style="width:1080px">' +
       '<div class="cd-header"><span>审核耗时统计</span>' +
         '<span class="cd-close" data-rqc-close="1">×</span></div>' +
@@ -2059,6 +2072,7 @@
   function showReportOverlay(title, html, printTitle, extraBtns) {
     var overlay = document.createElement('div');
     overlay.className = 'cd-overlay';
+    overlay.style.zIndex = String(topZIndex());
     overlay.innerHTML = '<div class="cd-dialog" style="width:880px"><div class="cd-header">' +
       '<span>' + E(title) + '</span>' +
       '<span class="cd-close" data-rqc-close="1">×</span></div>' +
@@ -2605,6 +2619,16 @@
 
   /* 全局出口：供其它模块「从病例带参进入审核记录」 */
   window.RQC_API = {
+    /* 演示重置（2026-12-21）：剔除这些病例的审核记录并还原为确定性种子，
+       不保留演示派单 / 审核 / 复核写入的真实状态；字典、权限等其它数据不动。 */
+    resetDemoCases: function (caseIds) {
+      var ids = {};
+      (caseIds || []).forEach(function (id) { ids[String(id)] = 1; });
+      if (!Object.keys(ids).length) return false;
+      var fresh = buildSeed().records.filter(function (l) { return ids[String(l.caseId)]; });
+      DB.records = DB.records.filter(function (l) { return !ids[String(l.caseId)]; }).concat(fresh);
+      return save();
+    },
     /* 该病例最新一条审核记录的处理状态（按审核时间倒序取第一条）；无记录返回 ''。
        「多源对账」列表的「审核状态」列由它派生，不落库、只读展示。 */
     latestStatusOf: function (caseId) {
@@ -2790,6 +2814,9 @@
     save: save,
     /* 单病例完整审核流程（只读弹窗）。行内按钮已删，留给控制台/其它模块调用 */
     trace: function (caseId) { openTrace(caseId); },
+    /* 审核耗时统计弹窗（F14）：原入口「审核记录」清单头部按钮随页签下线消失，
+       现由审核记录区块（card-audit-ticket.js recordsSectionHtml）调用。 */
+    openEffStat: function () { openEffStat(); },
     jump: function (caseId) {
       ST.filters.caseId = caseId || '';
       ST.page = 1;

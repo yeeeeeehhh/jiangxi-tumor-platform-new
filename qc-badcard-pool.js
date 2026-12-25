@@ -13,7 +13,7 @@
  *   · isBad()      校验状态（可能是 HTML 徽章串）是否为 警告 / 错误
  *
  * BAD_CARD_MIRROR 与 app.html renderReportCardList 的 cardRows 同源同字段，
- * 只保留 4 张错卡，字段取两模块所需并集（birth/idNo/phone/pathology/inpatientNo 等）。
+ * 只保留错卡（原 4 张 + 2026-12-21 新增 4 张 = 8 张），字段取两模块所需并集（birth/idNo/phone/pathology/inpatientNo 等）。
  * ========================================================================== */
 (function () {
   'use strict';
@@ -46,7 +46,24 @@
     { id: 'JX-2026-000133', name: '陈静', sex: '女', birth: '1985-03-25', idNo: '360102198503255678',
       phone: '13900000005', site: '结直肠', pathology: '腺癌', icd10: 'C18.9', diagnosisDate: '2026-03-20',
       outpatientNo: 'MZ240318', inpatientNo: 'ZY240140', reportDate: '2026-03-25',
-      reportUnit: '江西省肿瘤医院', region: '南昌市东湖区', checkStatus: '警告', auditStatus: '未核对' }
+      reportUnit: '江西省肿瘤医院', region: '南昌市东湖区', checkStatus: '警告', auditStatus: '未核对' },
+    /* 2026-12-21：新增 4 张错卡（其中 141/145/158 无在途工单，错卡对账操作列显示「审核」） */
+    { id: 'JX-2026-000141', name: '周建国', sex: '男', birth: '1958-11-06', idNo: '360103195811064512',
+      phone: '13700000141', site: '食管', pathology: '鳞状细胞癌', icd10: 'C15.9', diagnosisDate: '2026-02-18',
+      outpatientNo: 'MZ240901', inpatientNo: 'ZY240201', reportDate: '2026-06-18',
+      reportUnit: '南昌大学第一附属医院', region: '南昌市西湖区', checkStatus: '警告', auditStatus: '未核对' },
+    { id: 'JX-2026-000145', name: '黄丽华', sex: '女', birth: '1972-07-19', idNo: '360104197207194520',
+      phone: '13700000145', site: '乳腺', pathology: '浸润性导管癌', icd10: 'C50.9', diagnosisDate: '2026-04-08',
+      outpatientNo: 'MZ240915', inpatientNo: 'ZY240236', reportDate: '2026-06-19',
+      reportUnit: '南昌市中心医院', region: '南昌市青云谱区', checkStatus: '错误', auditStatus: '需复核' },
+    { id: 'JX-2026-000152', name: '李国平', sex: '男', birth: '1969-09-02', idNo: '360111196909024517',
+      phone: '13700000152', site: '肝', pathology: '肝细胞癌', icd10: 'C22.0', diagnosisDate: '2026-04-21',
+      outpatientNo: 'MZ240927', inpatientNo: 'ZY240255', reportDate: '2026-06-21',
+      reportUnit: '南昌市中心医院', region: '南昌市青山湖区', checkStatus: '错误', auditStatus: '需复核' },
+    { id: 'JX-2026-000158', name: '吴桂兰', sex: '女', birth: '1954-01-30', idNo: '360121195401304526',
+      phone: '13700000158', site: '胃', pathology: '腺癌', icd10: 'C16.9', diagnosisDate: '2026-05-03',
+      outpatientNo: 'MZ240938', inpatientNo: 'ZY240268', reportDate: '2026-06-22',
+      reportUnit: '南昌县人民医院', region: '南昌市南昌县', checkStatus: '警告', auditStatus: '未核对' }
   ];
 
   function normalize(c) {

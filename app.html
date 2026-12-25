@@ -770,9 +770,9 @@ button,input,select,textarea{font-family:inherit}
     .pt-row2 .pt-sec{margin-top:0}
     @media (max-width:960px){.pt-row2{grid-template-columns:1fr}}
 </style>
-<link rel="stylesheet" href="portrait-cost.css?v=20261030v17">
-<link rel="stylesheet" href="portrait-overview.css?v=20261211-nlp">
-<link rel="stylesheet" href="specialty-overview.css?v=20261207">
+<link rel="stylesheet" href="portrait-cost.css?v=20261218a">
+<link rel="stylesheet" href="portrait-overview.css?v=20261216a">
+
 <link rel="stylesheet" href="ocr-assist.css?v=20261106h">
 </head>
 <body>
@@ -809,16 +809,14 @@ button,input,select,textarea{font-family:inherit}
 const menuData=[
   {id:'dashboard',label:'首页',icon:'●'},
   {id:'collection',label:'报告卡管理',icon:'●',children:[/* 报告卡录入入口暂时隐藏（页面保留，只能经「批量登记」collection-batch 及首页快捷入口进入；报告卡列表 / 上报数据管理已移除「+ 添加」「批量添加」按钮） */{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'datamgmt-card',label:'报告卡列表'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
-  /* 2026-12-07 筛查中心（一级导航）：对照《肿瘤筛查高危评估与阳性闭环管理_产品方案_001.docx》
-     4 个任务型页面 / 60 个功能点，链路为 登记 → 高危评估 → 检查(AI判读) → 人工审核 →
-     阳性转诊 → 确诊追踪 → 闭环。页面 id 全部以 xc- 开头，由 xc-data.js（数据层）+
-     xc-page-archive.js / xc-workbench.js / xc-referral.js / xc-stats-config.js 注册到 QCC 路由；
-     隐藏详情页用竖线形式：xc-archive|<MPI_ID>、xc-referral|<病例ID>。 */
-  {id:'screening',label:'筛查中心',icon:'●',children:[
-    {id:'xc-archive',label:'居民筛查档案'},
-    {id:'xc-workbench',label:'登记与评估检查工作台'},
-    {id:'xc-referral',label:'阳性转诊闭环处理'},
-    {id:'xc-stats-config',label:'统计分析与数据管理'}
+  /* 原「筛查中心」（居民筛查档案 / 登记与评估检查工作台 / 阳性转诊闭环处理 / 统计分析与数据管理）已整体删除，由下方「筛查中心」替代。 */
+  {id:'screening2',label:'筛查中心',icon:'●',children:[
+    {id:'xc2-registration',label:'评估记录'},
+    {id:'xc2-assessment',label:'高风险管理'},
+    {id:'xc2-exam',label:'筛查管理'},
+    {id:'xc2-referral',label:'转诊记录'},
+    {id:'xc2-performance',label:'统计分析'},
+    {id:'xc2-dict',label:'对接数据字典'}
   ]},
   {id:'followup',label:'随访结局管理',icon:'●',children:[{id:'followup-tasks',label:'随访任务列表'},{id:'followup',label:'随访信息管理'},{id:'postop-followup',label:'术后随访'},{id:'followup-cycle',label:'随访周期管理'}]},
   /* 2026-11-18 死亡信息管理：死亡信息列表从随访结局管理迁出。 */
@@ -922,13 +920,12 @@ const menuData=[
       {id:'hc-recommend',label:'社区优质内容推荐配置'}
     ]}
   ]},
-  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-dashboard',label:'画像总览'},{id:'sp-patients',label:'患者专科画像'},{id:'sp-config',label:'画像配置'},
-    /* 数据质控中心：沿用原有模块分组与隐藏详情页，保留既有的 QCC 页面规范。 */
-    {id:'qcc-root',label:'数据质控中心',children:[
-      {id:'qcc-events',label:'偏差事件'},
-      {id:'qcc-logs',label:'修正日志'},
-      {id:'qcc-archives',label:'终末画像归档'}
-    ]},
+  {id:'specialty-portrait',label:'专科画像',icon:'●',children:[{id:'sp-patients',label:'患者专科画像'},{id:'sp-config',label:'画像配置'},
+    /* 2026-12-15 偏差事件 / 修正日志 / 终末画像归档 提到二级：不再折叠在「数据质控中心」
+       分组之下，与患者专科画像 / 画像配置 同级；页面本体与 QCC 规范不变。 */
+    {id:'qcc-events',label:'偏差事件'},
+    {id:'qcc-logs',label:'修正日志'},
+    {id:'qcc-archives',label:'终末画像归档'},
     {id:'cap-group',label:'肿瘤专科能力分析',children:[{id:'cap-catalog',label:'肿瘤诊疗技术目录'},{id:'cap-records',label:'机构技术开展记录'},{id:'cap-quality',label:'医疗质量核心指标明细'},{id:'cap-complex',label:'疑难病例收治特征库'},{id:'cap-assessment',label:'肿瘤专科综合评估管理'}]}]},
   {id:'quality-control',label:'质控管理',icon:'●',children:[
     /* 2026-11-24 多源数据对账日志：对照 14 项功能点，与「一致性核验日志」同构的单页 3 视图
@@ -950,6 +947,7 @@ const menuData=[
        质控处置做在病例详情页内。菜单只保留本入口；
        旧 id qc-tnm / mdt-qc 由 LEGACY_MAP 重定向到本页。 */
     {id:'qc-mdt',label:'MDT指标统计'},
+    {id:'tq-workbench',label:'TNM分期质控'},
     {id:'qc-rules',label:'质控规则配置'},
     /* 2026-12-11 已下线：整改问题（qc-issues）、确诊病例质控（cq-workbench）两个入口及对应页面/详情页一并移除。 */
     /* 2026-12-11 专病病程质控：原页内两页签（病程记录 / 模板配置）改为
@@ -964,16 +962,16 @@ const menuData=[
        对照 4 张信息表 / 30 个功能点，单页 4 页签工作台（基础临床信息 / 报告编号索引 /
        质控结果明细 / 存储与脱敏），另有隐藏详情页 mrqc-case|<采集ID>（medical-record-qc.js）。 */
     {id:'mrqc-workbench',label:'病案首页质控'},
-    /* 2026-11-13 人群纳管与分组质控：
-       对照 3 张信息表 / 24 个功能点，单页 3 页签工作台（高危人群纳管质控 / 健康档案质控 /
-       分组与干预策略质控），按「质控员的一天」组织：工作台（环节漏斗+待办队列）/
- 环节处理台 pg-stage|<enroll|archive|group> / 患者链路 pg-case|patient|<患者ID> /
- 记录详情 pg-case|<enroll|archive|group>|<ID>
+    /* 2026-12-17 人群纳管与分组质控（简化版）：
+       纳管池 = 报告卡确诊患者（依据=诊断，确诊后 72h）+ 筛查中心高风险（依据=筛查，评估后 30 天）；
+       档案分两套：诊疗档案（确诊，11 字段）/ 评估档案（筛查高风险，9 字段）。
+       页面：菜单入口 pg-workbench（兼容旧链接，直接进入纳管质控，不再有质控工作台）/
+       单一质控清单 pg-stage|enroll（无页签条；分组质控清单/详情与页签已删除，旧路由回落纳管清单）/
+       记录详情 pg-case|enroll|<ID>（顶部四步进度条 纳管→建档→分组→干预）/
+       待纳管患者 pg-case|patient|<患者ID>（可补建纳管）
+       顶部三条预警条（应纳未纳 / 档案更新滞后 / 档案低质量）与名单弹窗已按业务要求删除
        （population-group-qc-data.js + population-group-qc.js）。 */
-    {id:'pg-workbench',label:'人群纳管与分组质控'},
-    /* MDT申请与结论闭环工作台已于 2026-12-08 下线（另一套演示数据），
-       功能点融进「MDT指标统计」的病例详情；mdt-qc 仅保留旧链接重定向。 */
-    {id:'qc-monitor',label:'全域数据质控与绩效监测'}
+    {id:'pg-workbench',label:'人群纳管与分组质控'}
   ]},
 
 ];
@@ -992,7 +990,7 @@ function findPath(items,id,path=[]){for(const item of items){const next=[...path
 function setActiveMenu(id){document.querySelectorAll('.menu-item').forEach(el=>el.classList.toggle('active',el.dataset.id===id));var node=(document.querySelector('.menu-item[data-id="'+id+'"]')||{}).parentElement;while(node){if(node.tagName==='LI'){var head=node.querySelector(':scope > .menu-item'),sub=node.querySelector(':scope > ul.submenu');if(head&&sub){head.classList.add('expanded');sub.classList.add('open')}}node=node.parentElement}}
 function updateBreadcrumb(id,extra){const path=findPath(menuData,id)||[];let html='<span class="crumb-home" onclick="navigateTo(\'dashboard\')">⌂ 首页</span>';path.forEach((p,i)=>{html+='<span class="crumb-sep">▸</span>';if(p.id==='hc-service'&&i<path.length-1)html+='<span>'+p.label+'</span>';else if(i===path.length-1&&!extra)html+='<span class="crumb-current">'+p.label+'</span>';else html+='<span class="crumb-link" onclick="navigateTo(\''+p.id+'\')">'+p.label+'</span>'});if(extra){html+='<span class="crumb-sep">▸</span><span class="crumb-current">'+extra+'</span>'}document.getElementById('breadcrumb').innerHTML=html}
 function navigateTo(id){if(id==='publish-news'){newsState.mode='list';newsState.editingId=null}if(id==='content-display'&&typeof displayConfigState!=='undefined'){displayConfigState.mode='list';displayConfigState.editingId=null;displayConfigState.page=1}if(id==='survey-list'){surveyState.mode='list';surveyState.editingId=null}if(id==='master-address'){addressState.mode='list';addressState.editingId=null;addressState.path=[]}if(id==='master-hospital'){hospitalState.mode='list';hospitalState.editingId=null;hospitalState.page=1;hospitalCascaderState.filter.region=[regionData[0]]}if(id==='master-pop'){popState.mode='list';popState.editingId=null;popState.editingStandardId=null;popState.editingDeathId=null;popState.popType='region';popState.page=1;popState.filters={year:'',gender:''};popCascaderState.filter.region=[regionData[0]];popTplState.mode='list';popTplState.editingId=null;popTplState.filters={kw:'',scenario:'',status:''}}
-if(id==='sp-config-check'){if(typeof window.renderSpecialtyPortrait==='function'){setActiveMenu('sp-config');renderPage('sp-config');if(typeof window._spCfgTabSwitch==='function')window._spCfgTabSwitch('check');updateBreadcrumb('sp-config','画像配置 · 采集核验')}return}
+if(id==='sp-config-check'){if(typeof window.renderSpecialtyPortrait==='function'){setActiveMenu('sp-config');renderPage('sp-config');if(typeof window._spCfgTabSwitch==='function')window._spCfgTabSwitch('check');updateBreadcrumb('sp-config','画像配置 · 质控规则配置')}return}
 if(id==='notice-center'){noticeCenterState.selectedId=null;setActiveMenu(id);document.getElementById('pageContainer').innerHTML=renderNoticeCenter();autoSizeSelects();const noticeMain=document.getElementById('mainContent');if(noticeMain)noticeMain.scrollTop=0;updateBreadcrumb(id);return}
 if(id==='notice-center-detail'){const noticeItem=newsData.find(r=>r.id===noticeCenterState.selectedId);if(noticeItem){setActiveMenu('notice-center');document.getElementById('pageContainer').innerHTML=renderNoticeCenter();autoSizeSelects();const noticeDetailMain=document.getElementById('mainContent');if(noticeDetailMain)noticeDetailMain.scrollTop=0;updateBreadcrumb('notice-center',noticeItem.title);return}}
 if(id==='collection-batch'&&!window.entryFlowKeepPicked)window.entryFlowPicked=false;else if(id!=='collection-batch')window.entryFlowKeepPicked=false;
@@ -1060,6 +1058,7 @@ function wbApplyRole(key){
   /* 科普与培训的行为按账号落账：身份一变，收藏角标与统计口径都要重算。
      kb-module.js 未加载时该钩子不存在，直接跳过。 */
   if(typeof window.KB_ON_USER_CHANGE==='function'){try{window.KB_ON_USER_CHANGE();}catch(e){}}
+  if(window.XC2&&typeof window.XC2.syncRoleFromShell==='function'){try{window.XC2.syncRoleFromShell();}catch(e){}}
 }
 function wbRoleToggle(){
   const box=document.getElementById('roleSwitch');
@@ -1740,7 +1739,11 @@ function reportCardsData(){
 }
 function renderReportCardList(){
 const cardCols=['报告卡编号','姓名','身份证号码','性别','年龄','出生日期','发病部位','ICD10','确诊日期','最后接触状态','最后接触时间','报告单位','来源类型','上传日期','校验状态','报告卡类型'];
-const cardRows=[{id:'JX-2026-000091',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺',pathology:'鳞状细胞癌',icd10:'C34.9',diagnosisDate:'2026-03-15',outpatientNo:'MZ240501',inpatientNo:'ZY240088',reportDate:'2026-06-15',doctor:'王医生',reportUnit:'江西省肿瘤医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-muted">未核对</span>',errors:[{step:0,field:'户籍详细地址',msg:'未填写户籍详细地址，建议补全'}]},{id:'JX-2026-000092',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺',pathology:'腺癌',icd10:'C34.9',diagnosisDate:'2026-04-20',outpatientNo:'MZ240622',inpatientNo:'ZY240103',reportDate:'2026-06-13',doctor:'李医生',reportUnit:'南昌大学第一附属医院',region:'南昌市东湖区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000093',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺上叶',pathology:'鳞状细胞癌',icd10:'C34.1',diagnosisDate:'2026-05-10',outpatientNo:'MZ240734',inpatientNo:'ZY240219',reportDate:'2026-06-10',doctor:'赵医生',reportUnit:'南昌市中心医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:1,field:'ICD10',msg:'ICD10编码 C34.1 与发病部位"肺上叶"不匹配，C34.1应为肺上叶恶性肿瘤，但病理类型"鳞状细胞癌"应归C34.9，请确认编码'},{step:0,field:'联系人电话',msg:'未填写联系人电话，疑似重卡核对时无法联系'}]},{id:'JX-2026-000102',name:'李娜',sex:'女',birth:'1978-08-15',idNo:'360103197808152345',phone:'13700000001',job:'干部',nation:'汉族',marriage:'已婚',workUnit:'西湖区教育局',household:'江西省/南昌市/西湖区/绳金塔街道',residence:'江西省/南昌市/西湖区/站前西路',site:'乳房',pathology:'浸润性导管癌',icd10:'C50.9',diagnosisDate:'2026-02-20',outpatientNo:'MZ240312',inpatientNo:'ZY240045',reportDate:'2026-06-14',doctor:'张医生',reportUnit:'南昌大学第一附属医院',region:'南昌市西湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000118',name:'王强',sex:'男',birth:'1990-02-28',idNo:'360702199002283456',phone:'13600000001',job:'农民',nation:'汉族',marriage:'未婚',workUnit:'赣州市章贡区农户',household:'江西省/赣州市/章贡区/长征大道街道',residence:'江西省/赣州市/章贡区/长征大道',site:'胃',pathology:'腺癌',icd10:'C16.9',diagnosisDate:'2026-01-15',outpatientNo:'MZ240201',inpatientNo:'ZY240012',reportDate:'2026-06-12',doctor:'刘医生',reportUnit:'赣州市中心医院',region:'赣州市章贡区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:0,field:'身份证号',msg:'身份证号校验位不通过，请重新核对'},{step:1,field:'住院号',msg:'住院号ZY240012与门诊号MZ240201编号格式不一致（同院应为统一前缀），请确认医院编码'},{step:1,field:'报告单位',msg:'赣州市中心医院与户籍地址赣州市章贡区不符，外地患者请补充说明'}]},{id:'JX-2026-000125',name:'刘洋',sex:'男',birth:'1988-06-07',idNo:'360104198806074567',phone:'13500000001',job:'退休',nation:'回族',marriage:'已婚',workUnit:'青云谱区退休',household:'江西省/南昌市/青云谱区/三家店街道',residence:'江西省/南昌市/青云谱区/三店西路',site:'肝',pathology:'肝细胞癌',icd10:'C22.0',diagnosisDate:'2026-04-01',outpatientNo:'MZ240655',inpatientNo:'ZY240098',reportDate:'2026-06-10',doctor:'吴医生',reportUnit:'南昌市中心医院',region:'南昌市青云谱区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000133',name:'陈静',sex:'女',birth:'1985-03-25',idNo:'360102198503255678',phone:'13900000005',job:'干部',nation:'汉族',marriage:'已婚',workUnit:'东湖区卫健委',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路',site:'结直肠',pathology:'腺癌',icd10:'C18.9',diagnosisDate:'2026-03-20',outpatientNo:'MZ240820',inpatientNo:'ZY240140',reportDate:'2026-06-08',doctor:'孙医生',reportUnit:'江西省肿瘤医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">合并卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[{step:1,field:'详细诊断结果',msg:'合并卡未填写详细诊断结果，请补充来源卡诊断信息'}]}];
+const cardRows=[{id:'JX-2026-000091',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺',pathology:'鳞状细胞癌',icd10:'C34.9',diagnosisDate:'2026-03-15',outpatientNo:'MZ240501',inpatientNo:'ZY240088',reportDate:'2026-06-15',doctor:'王医生',reportUnit:'江西省肿瘤医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-muted">未核对</span>',errors:[{step:0,field:'户籍详细地址',msg:'未填写户籍详细地址，建议补全'}]},{id:'JX-2026-000092',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺',pathology:'腺癌',icd10:'C34.9',diagnosisDate:'2026-04-20',outpatientNo:'MZ240622',inpatientNo:'ZY240103',reportDate:'2026-06-13',doctor:'李医生',reportUnit:'南昌大学第一附属医院',region:'南昌市东湖区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000093',name:'张伟',sex:'男',birth:'1965-03-12',idNo:'360102196503121234',phone:'13800000001',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'南昌第一机械厂',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路/民巷社区',site:'肺上叶',pathology:'鳞状细胞癌',icd10:'C34.1',diagnosisDate:'2026-05-10',outpatientNo:'MZ240734',inpatientNo:'ZY240219',reportDate:'2026-06-10',doctor:'赵医生',reportUnit:'南昌市中心医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:1,field:'ICD10',msg:'ICD10编码 C34.1 与发病部位"肺上叶"不匹配，C34.1应为肺上叶恶性肿瘤，但病理类型"鳞状细胞癌"应归C34.9，请确认编码'},{step:0,field:'联系人电话',msg:'未填写联系人电话，疑似重卡核对时无法联系'}]},{id:'JX-2026-000102',name:'李娜',sex:'女',birth:'1978-08-15',idNo:'360103197808152345',phone:'13700000001',job:'干部',nation:'汉族',marriage:'已婚',workUnit:'西湖区教育局',household:'江西省/南昌市/西湖区/绳金塔街道',residence:'江西省/南昌市/西湖区/站前西路',site:'乳房',pathology:'浸润性导管癌',icd10:'C50.9',diagnosisDate:'2026-02-20',outpatientNo:'MZ240312',inpatientNo:'ZY240045',reportDate:'2026-06-14',doctor:'张医生',reportUnit:'南昌大学第一附属医院',region:'南昌市西湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000118',name:'王强',sex:'男',birth:'1990-02-28',idNo:'360702199002283456',phone:'13600000001',job:'农民',nation:'汉族',marriage:'未婚',workUnit:'赣州市章贡区农户',household:'江西省/赣州市/章贡区/长征大道街道',residence:'江西省/赣州市/章贡区/长征大道',site:'胃',pathology:'腺癌',icd10:'C16.9',diagnosisDate:'2026-01-15',outpatientNo:'MZ240201',inpatientNo:'ZY240012',reportDate:'2026-06-12',doctor:'刘医生',reportUnit:'赣州市中心医院',region:'赣州市章贡区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:0,field:'身份证号',msg:'身份证号校验位不通过，请重新核对'},{step:1,field:'住院号',msg:'住院号ZY240012与门诊号MZ240201编号格式不一致（同院应为统一前缀），请确认医院编码'},{step:1,field:'报告单位',msg:'赣州市中心医院与户籍地址赣州市章贡区不符，外地患者请补充说明'}]},{id:'JX-2026-000125',name:'刘洋',sex:'男',birth:'1988-06-07',idNo:'360104198806074567',phone:'13500000001',job:'退休',nation:'回族',marriage:'已婚',workUnit:'青云谱区退休',household:'江西省/南昌市/青云谱区/三家店街道',residence:'江西省/南昌市/青云谱区/三店西路',site:'肝',pathology:'肝细胞癌',icd10:'C22.0',diagnosisDate:'2026-04-01',outpatientNo:'MZ240655',inpatientNo:'ZY240098',reportDate:'2026-06-10',doctor:'吴医生',reportUnit:'南昌市中心医院',region:'南昌市青云谱区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-success">通过</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[]},{id:'JX-2026-000133',name:'陈静',sex:'女',birth:'1985-03-25',idNo:'360102198503255678',phone:'13900000005',job:'干部',nation:'汉族',marriage:'已婚',workUnit:'东湖区卫健委',household:'江西省/南昌市/东湖区/董家窑街道',residence:'江西省/南昌市/东湖区/阳明路',site:'结直肠',pathology:'腺癌',icd10:'C18.9',diagnosisDate:'2026-03-20',outpatientNo:'MZ240820',inpatientNo:'ZY240140',reportDate:'2026-06-08',doctor:'孙医生',reportUnit:'江西省肿瘤医院',region:'南昌市东湖区',cardType:'<span class="badge badge-info">合并卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-success">已核对</span>',errors:[{step:1,field:'详细诊断结果',msg:'合并卡未填写详细诊断结果，请补充来源卡诊断信息'}]},
+{id:'JX-2026-000141',name:'周建国',sex:'男',birth:'1958-11-06',idNo:'360103195811064512',phone:'13700000141',job:'农民',nation:'汉族',marriage:'已婚',workUnit:'西湖区桃花镇农户',household:'江西省/南昌市/西湖区/桃花街道',residence:'江西省/南昌市/西湖区/抚生路/桃苑社区',site:'食管',pathology:'鳞状细胞癌',icd10:'C15.9',diagnosisDate:'2026-02-18',outpatientNo:'MZ240901',inpatientNo:'ZY240201',reportDate:'2026-06-18',doctor:'胡医生',reportUnit:'南昌大学第一附属医院',region:'南昌市西湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-muted">未核对</span>',errors:[{step:0,field:'户籍详细地址',msg:'未填写户籍详细地址，建议补全'}]},
+{id:'JX-2026-000145',name:'黄丽华',sex:'女',birth:'1972-07-19',idNo:'360104197207194520',phone:'13700000145',job:'职工',nation:'汉族',marriage:'已婚',workUnit:'青云谱区百货公司',household:'江西省/南昌市/青云谱区/洪都街道',residence:'江西省/南昌市/青云谱区/新溪桥路',site:'乳腺',pathology:'浸润性导管癌',icd10:'C50.9',diagnosisDate:'2026-04-08',outpatientNo:'MZ240915',inpatientNo:'ZY240236',reportDate:'2026-06-19',doctor:'熊医生',reportUnit:'南昌市中心医院',region:'南昌市青云谱区',cardType:'<span class="badge badge-warning">补报卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:0,field:'身份证号',msg:'身份证号校验位不通过，请重新核对'}]},
+{id:'JX-2026-000152',name:'李国平',sex:'男',birth:'1969-09-02',idNo:'360111196909024517',phone:'13700000152',job:'工人',nation:'汉族',marriage:'已婚',workUnit:'青山湖区纺织厂',household:'江西省/南昌市/青山湖区/塘山街道',residence:'江西省/南昌市/青山湖区/青山湖大道',site:'肝',pathology:'肝细胞癌',icd10:'C22.0',diagnosisDate:'2026-04-21',outpatientNo:'MZ240927',inpatientNo:'ZY240255',reportDate:'2026-06-21',doctor:'龚医生',reportUnit:'南昌市中心医院',region:'南昌市青山湖区',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-danger">错误</span>',auditStatus:'<span class="badge badge-danger">需复核</span>',errors:[{step:1,field:'ICD10',msg:'ICD-10编码依据不足，请补充病理或影像学证据'},{step:0,field:'联系人电话',msg:'联系电话与随访登记不一致，请重新核对'}]},
+{id:'JX-2026-000158',name:'吴桂兰',sex:'女',birth:'1954-01-30',idNo:'360121195401304526',phone:'13700000158',job:'退休',nation:'汉族',marriage:'已婚',workUnit:'南昌县莲塘镇退休',household:'江西省/南昌市/南昌县/莲塘镇',residence:'江西省/南昌市/南昌县/莲塘大道/莲塘社区',site:'胃',pathology:'腺癌',icd10:'C16.9',diagnosisDate:'2026-05-03',outpatientNo:'MZ240938',inpatientNo:'ZY240268',reportDate:'2026-06-22',doctor:'邓医生',reportUnit:'南昌县人民医院',region:'南昌市南昌县',cardType:'<span class="badge badge-info">原始卡</span>',checkStatus:'<span class="badge badge-warning">警告</span>',auditStatus:'<span class="badge badge-muted">未核对</span>',errors:[{step:1,field:'病理诊断',msg:'病理诊断仅填写「腺癌」，建议补充组织学分级与免疫组化信息'}]}];
 function cardSourceStatus(c){const sources=typeof sourceDataRecords==='undefined'?[]:sourceDataRecords.filter(r=>r.linkedCards.includes(c.id));if(!sources.length){const candidates=typeof sourceDataRecords==='undefined'?[]:sourceDataRecords.filter(r=>r.idNo===c.idNo&&!r.linkedCards.length);return '<span class="badge badge-muted">未关联</span> <button class="btn btn-ghost btn-xs" onclick="'+(candidates.length?'linkReportCardToSource(\''+c.id+'\')':'navigateTo(\'datamgmt-source\')')+'">'+(candidates.length?'关联源数据':'查看源数据')+'</button>'}const action=sources.length===1?'openSourceDataDetail(\''+sources[0].id+'\')':'navigateTo(\'datamgmt-source\')';return '<button class="btn btn-ghost btn-xs" onclick="'+action+'">已关联 '+sources.length+' 条</button>'}
 function maskIdentityNo(value){if(!value||value.length<8)return value||'-';return value.slice(0,6)+'********'+value.slice(-4)}
 function cardCells(c){const seq=cardRows.filter(function(r){return r.idNo===c.idNo}).findIndex(function(r){return r.id===c.id})+1;const age=c.birth?Math.floor((new Date()-new Date(c.birth))/(365.25*24*3600*1000)):'-';const follow=(window.reportCardFollowup||{})[c.id]||{};const source=typeof sourceDataRecords==='undefined'?null:sourceDataRecords.find(r=>r.linkedCards.includes(c.id));return '<td><a href="javascript:void(0)" style="color:var(--primary)" onclick="cardListDetail(\''+c.id+'\')">'+c.id+'</a><span style="color:#94a3b8;font-size:12px;margin-left:2px" title="多原发序号">（'+seq+'）</span></td><td>'+c.name+'</td><td>'+c.idNo+'</td><td>'+c.sex+'</td><td>'+age+'</td><td>'+c.birth+'</td><td>'+c.site+'</td><td>'+(c.icd10||'-')+'</td><td>'+c.diagnosisDate+'</td><td>'+(follow.state||'-')+'</td><td>'+(follow.dlc||'-')+'</td><td>'+c.reportUnit+'</td><td>'+(source?source.sourceType:'手工登记')+'</td><td>'+(source?source.uploadTime.slice(0,10):'-')+'</td><td>'+c.checkStatus+'</td><td>'+c.cardType+'</td>'}
@@ -1748,7 +1751,7 @@ function opBtns(c){const edit=cardCanEdit(c);return '<td class="sticky-col"><but
 function headRow(withCheck){return '<tr>'+(withCheck?'<th style="width:36px"></th>':'')+cardCols.map(h=>'<th>'+h+'</th>').join('')+'<th class="sticky-col" style="width:90px">操作</th></tr>'}
 if(typeof ensureReportCardMergeGroup==='function')ensureReportCardMergeGroup(cardRows);
 window.reportCardListData=cardRows;
-window.reportCardFollowup={'JX-2026-000091':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000092':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000093':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000102':{dlc:'2026-06-14',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000118':{dlc:'2026-06-12',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000125':{dlc:'2026-06-10',state:'死亡',deadplace:'医院',caus:'肝恶性肿瘤',causicd:'C22.0',deathda:'2026-06-28',deadDoct:'吴医生'},'JX-2026-000133':{dlc:'2026-06-08',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'}};
+window.reportCardFollowup={'JX-2026-000091':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000092':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000093':{dlc:'2026-06-15',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000102':{dlc:'2026-06-14',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000118':{dlc:'2026-06-12',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000125':{dlc:'2026-06-10',state:'死亡',deadplace:'医院',caus:'肝恶性肿瘤',causicd:'C22.0',deathda:'2026-06-28',deadDoct:'吴医生'},'JX-2026-000133':{dlc:'2026-06-08',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000141':{dlc:'2026-06-18',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000145':{dlc:'2026-06-19',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000152':{dlc:'2026-06-21',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'},'JX-2026-000158':{dlc:'2026-06-22',state:'存活',deadplace:'-',caus:'-',causicd:'-',deathda:'-',deadDoct:'-'}};
 const sourceFilter=window.cardSourceFilter||'';const cardTypeFilter=window.cardTypeFilter||'';const allRows=cardRows.filter(r=>{const linked=typeof sourceDataRecords!=='undefined'&&sourceDataRecords.some(s=>s.linkedCards.includes(r.id));const cardType=cardTypeText(r);return (!sourceFilter||(sourceFilter==='linked'?linked:!linked))&&(!cardTypeFilter||cardType===cardTypeFilter)}).map(r=>'<tr>'+cardCells(r)+opBtns(r)+'</tr>').join('');
 const dataTable='<div style="border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;margin-bottom:12px"><div class="table-wrap"><table class="data-table" style="margin:0;min-width:1900px"><thead>'+headRow(false)+'</thead><tbody>'+allRows+'</tbody></table></div></div>';
 return '<div class="page-toolbar"><div class="toolbar-actions"><button class="btn btn-outline btn-sm" onclick="toast(\'导出Excel中...\')">导出Excel</button></div></div>'+
@@ -3880,9 +3883,9 @@ return '<div class="page-toolbar"><div class="toolbar-actions"><button class="bt
 function followupBatchUpdateCount(){const c=document.querySelectorAll('.batch-followup-check:checked').length;const el=document.getElementById('batchCount');if(el)el.textContent=c}
 function followupBatchExecute(){const c=document.querySelectorAll('.batch-followup-check:checked').length;if(c===0){toast('请至少选择一条记录','error');return}showConfirm('批量随访确认','确定要对选中的 '+c+' 条记录执行批量随访吗？',()=>{toast('批量随访已执行，共生成 '+c+' 条随访记录')})}
 
-function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-reg-qc-log'){if(typeof window.renderRegQcLogPage==='function'){window.renderRegQcLogPage();return}html=''}else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(typeof id==='string'&&id.indexOf('xc-')===0)html=(typeof window.renderScreeningPage==='function'?window.renderScreeningPage(id):renderGeneric('筛查中心'));else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qccPageIds&&window.qccPageIds.indexOf(id)>=0)html=window.renderQCCPage(id);else if(typeof id==='string'&&window.qccPagePrefixes&&window.qccPagePrefixes.some(function(p){return id.indexOf(p)===0}))html=window.renderQCCPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-dashboard'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-config'?'config':id==='sp-dashboard'?'dashboard':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
+function renderPage(id){const titles={'datamgmt-import':'导入数据管理','datamgmt-patient':'患者信息管理','datamgmt-followup':'随访信息管理','quality-dup':'查重管理','quality-todo':'待办工作台','quality-rules':'质控规则','quality-log':'质控审计日志','followup-tasks':'随访任务','followup-analysis':'随访分析','followup':'随访信息上传','followup-upload':'随访批量上传','followup-plan':'随访计划','followup-batch':'随访计划','death-register':'死因批量登记（临时表）','death-entry':'随访报告信息','death-info':'死亡信息列表','death-cause':'死亡信息列表','analysis':'统计分析','data-report':'数据上报','master-hospital':'机构管理','master-pop':'人口基数管理','master-address':'行政区划管理','publish-news':'资讯管理','content-display':'展示配置','survey-list':'问卷列表','survey-design':'问卷设计','survey-publish':'发布管理','survey-responses':'答卷管理','survey-stats':'统计分析','survey-fill':'问卷填写','system-users':'用户管理','system-online':'在线用户','system-roles':'角色与权限管理','system-logs':'操作日志','system-config':'系统配置','warning-records':'预警记录','warning-tickets':'发病异常预警工单','warning-rules':'异常监测规则配置','cap-catalog':'肿瘤诊疗技术目录','cap-records':'机构技术开展记录','cap-quality':'医疗质量核心指标明细','cap-complex':'疑难病例收治特征库','mdl-features':'处置总览','mdl-registry':'责任方督导','mdl-training':'时限达成管理','mdl-predictions':'结论与整改成效','mdl-evaluation':'规则命中与误报','m2-hall':'监督整改调度大厅','m2-records':'预警记录中心','m2-stats':'预警统计与报表中心','m2-hospital':'机构端整改协同工作台','m2-rules':'预警规则库','kb-sci':'科普内容','kb-train':'培训内容','kb-mine':'我的内容','kb-usage':'使用统计','kb-dict':'分类维护','kb-library':'科普内容'};let html;if(id==='dashboard')html=renderDashboard();else if(id==='collection-entry')html=renderCardEntryForm();else if(id==='collection-batch')html=window.entryFlowPicked?renderHisUploadManagement():'<div class="panel"><div class="panel-body">'+renderEntryModeChoice()+'</div></div>';else if(id==='collection-reg-qc-log'){if(typeof window.renderRegQcLogPage==='function'){window.renderRegQcLogPage();return}html=''}else if(id==='collection-death')html=renderVoidCardManagement();else if(id==='death-register')html=renderDeathRegister();else if(id==='death-entry')html=renderDeathEntryForm();else if(id==='death-cause')html=renderDeathCause();else if(id==='death-info')html=renderDeathInfo();else if(id==='followup-tasks')html=renderFollowupTasks();else if(id==='followup')html=renderFollowupRecords();else if(id==='followup-upload')html=renderFollowupUploadPage();else if(id==='followup-plan')html=renderFollowupPlan();else if(id==='followup-batch')html=renderFollowupBatch();else if(id==='quality-todo')html=renderQualityTodo();else if(id==='quality-rules')html=renderQualityRules();else if(id==='quality-log')html=renderQualityLog();else if(id==='quality-dup'||id==='quality-dup-card'||id==='quality-dup-pop'||id==='quality-dup-param'||id==='quality-dup-field'){if(id!=='quality-dup')dedupState.subId=id;html=renderDedupPage()}else if(id==='datamgmt-card')html=renderReportCardList();else if(id==='publish-news')html=(newsState.mode==='form'?renderPublishNews():renderNewsList());else if(id==='content-display')html=(typeof displayConfigState!=='undefined'&&displayConfigState.mode==='form')?renderDisplayConfigForm():renderDisplayConfigList();else if(id==='master-address')html=(addressState.mode==='form'?renderAddressForm():renderAddressList());else if(id==='master-hospital')html=(hospitalState.mode==='form'?renderHospitalForm():renderHospitalList());else if(id==='master-pop')html=(popState.mode==='form'?renderPopulationForm():(popState.popType==='standard'&&popTplState.mode==='form'?renderPopTplForm():renderPopulationList()));else if(id==='analysis'||id==='report-files'||(id&&id.indexOf('analysis-')===0))html=(typeof DA!=='undefined'?DA.render(id):renderGeneric(titles[id]||'数据分析'));else if(id.startsWith('audit'))html=renderAuditPage(id);else if(id.startsWith('dict'))html=renderDictPage(id);else if(id==='system-online')html=renderOnlineUsers();else if(id==='system-users')html=(userState.mode==='form'?renderUserForm():renderUserList());else if(id==='system-roles')html=(roleState.mode==='form'?renderRoleForm():renderRoleList());else if(id==='system-menu')html=(menuPermState.mode==='form'?renderMenuPermForm():renderMenuPermList());else if(id.startsWith('survey'))html=renderSurveyPage(id);else if(window.warningPageIds&&window.warningPageIds.indexOf(id)>=0)html=window.renderWarningPage(id);else if(window.capabilityPageIds&&window.capabilityPageIds.indexOf(id)>=0)html=window.renderCapabilityPage(id);else if(window.modelPageIds&&window.modelPageIds.indexOf(id)>=0)html=window.renderModelPage(id);else if(typeof id==='string'&&id.indexOf('xc2-')===0)html=(typeof window.renderScreening2Page==='function'?window.renderScreening2Page(id):renderGeneric('筛查中心'));else if(window.monitor2PageIds&&window.monitor2PageIds.indexOf(id)>=0)html=window.renderMonitor2Page(id);else if(window.monitorPageIds&&window.monitorPageIds.indexOf(id)>=0)html=window.renderMonitorPage(id);else if(window.qccPageIds&&window.qccPageIds.indexOf(id)>=0)html=window.renderQCCPage(id);else if(typeof id==='string'&&window.qccPagePrefixes&&window.qccPagePrefixes.some(function(p){return id.indexOf(p)===0}))html=window.renderQCCPage(id);else if(window.qcPageIds&&window.qcPageIds.indexOf(id)>=0)html=window.renderQCPage(id);else if(window.cockpitPageIds&&window.cockpitPageIds.indexOf(id)>=0&&typeof window.renderCockpitPage==='function'){window.renderCockpitPage(id);const mc=document.getElementById('mainContent');if(mc)mc.scrollTop=0;return}else if(id==='sp-patients'||id==='sp-config'||id==='specialty-portrait'){if(typeof window.renderSpecialtyPortrait==='function'){var _spSub=id==='sp-config'?'config':'workbench';html=window.renderSpecialtyPortrait(_spSub)}else{html=renderGeneric('专科画像')}}else if(window.kbServicePageIds&&window.kbServicePageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(window.kbPageIds&&window.kbPageIds.indexOf(id)>=0){window.renderKBPage(id);return}else if(typeof id==='string'&&(id.indexOf('kb-detail|')===0||id.indexOf('kb-collection|')===0)){window.renderKBPage(id);return}else html=renderGeneric(titles[id]||'页面开发中');document.getElementById('pageContainer').innerHTML=html;if(id==='collection-entry')initEntryWizard();if(id==='master-pop'&&popState.mode==='form')updatePopChart();if(id==='master-pop'&&popState.popType==='standard'&&popTplState.mode==='form')popTplUpdateSum();if(id==='content-display'&&typeof dispCfgRefreshPreview==='function')dispCfgRefreshPreview();autoSizeSelects();const mainContent=document.getElementById('mainContent');if(mainContent)mainContent.scrollTop=0}
 function updateTime(){document.getElementById('currentTime').textContent=new Date().toLocaleString('zh-CN')}
-function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('qcc-event|')===0||_h.indexOf('qcc-version|')===0||_h.indexOf('qcc-')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('pg-stage|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-rules'||_h==='qc-performance')?_h:'dashboard')}
+function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerHTML='';buildMenu(menuData,menu);updateTime();var _h=decodeURIComponent((location.hash||'').replace(/^#/,'')).trim();var _ids=[];(function walk(items){items.forEach(function(i){if(i.id)_ids.push(i.id);if(i.children)walk(i.children)})})(menuData);navigateTo((_ids.indexOf(_h)>=0||_h.indexOf('death-consistency|')===0||_h.indexOf('registration-qc|')===0||_h.indexOf('multi-source-recon|')===0||_h.indexOf('wv2-record|')===0||_h.indexOf('wv2-rule|')===0||_h.indexOf('kb-detail|')===0||_h.indexOf('kb-collection|')===0||_h.indexOf('qc-pf-')===0||_h.indexOf('qc-mdt-')===0||_h.indexOf('tq-case|')===0||_h.indexOf('qcc-event|')===0||_h.indexOf('qcc-version|')===0||_h.indexOf('qcc-')===0||_h.indexOf('dcq-case|')===0||_h.indexOf('mrqc-case|')===0||_h.indexOf('pg-case|')===0||_h.indexOf('pg-stage|')===0||_h.indexOf('mdt-qc-case|')===0||_h==='qc-rules'||_h==='qc-performance')?_h:(_h.indexOf('aw-')===0?'registration-qc':'dashboard'))}
 setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initApp);
 </script>
 <script src="quality-score.js?v=20261210a"></script>
@@ -4294,7 +4297,7 @@ if (false && analysisMenu) analysisMenu.children = analysisWorkspaceNav.map(func
 <!-- 数据中心 ▸ 统计指标管理 / 漏报率分析（2026-11-24 新增） -->
 <script src="analysis-indicator.js?v=20261201b"></script>
 <script src="analysis-missed-rate.js?v=20261201b"></script>
-<script src="stats-module.js?v=20261202a"></script>
+<script src="stats-module.js?v=20261224a"></script>
 <!-- 统计分析 ▸ 快捷分析（2026-12-02 新增）：依赖 stats-module 的 qaQuery 数据接口与 DA.logOp -->
 <script src="analysis-quick.js?v=20261204q"></script>
 <script src="national-report.js?v=20261012f"></script>
@@ -4311,22 +4314,23 @@ function entryDiagUnitChange(sel){var cu=document.getElementById('entry-diag-uni
 function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','entry-manual-icd10','entry-remark','entry-diag-unit-custom'].forEach(function(id){var el=document.getElementById(id);if(el)el.value=''});var icd=entryControlOf('ICD10');if(icd)icd.value='';var t=document.getElementById('entry-icdo3-topo'),m=document.getElementById('entry-icdo3-morph');if(t)delete t.dataset.userEdited;if(m)delete m.dataset.userEdited;var rd=document.getElementById('entry-report-date');if(rd)rd.value=entryTodayStr();var du=document.getElementById('entry-diag-unit');if(du)du.selectedIndex=0;var cu=document.getElementById('entry-diag-unit-custom');if(cu)cu.style.display='none'}
 </script>
   <script src="portrait-transfers.js?v=20261030"></script>
-  <script src="portrait-cost.js?v=20261206"></script>
-  <script src="qc-center-shell.js?v=20261215a"></script>
-  <script src="qc-center-events.js?v=20261211v"></script>
+  <script src="portrait-cost.js?v=20261218a"></script>
+  <script src="qc-center-shell.js?v=20261218d"></script>
+  <script src="qc-center-events.js?v=20261218d"></script>
   <script src="qc-center-knowledge.js?v=20261211m"></script>
   <script src="qc-center-versions.js?v=20261211a"></script>
-  <script src="qc-center-perf.js?v=20261211f"></script>
-  <script src="qc-center-archive.js?v=20261215c"></script>
-  <!-- 筛查中心（2026-12-07）：数据层必须先于四个页面模块加载；页面挂 QCC 路由，依赖 qc-center-shell.js -->
-  <script src="xc-data.js?v=20261207a"></script>
-  <script src="xc-routes.js?v=20261207a"></script>
-  <script src="xc-page-archive.js?v=20261211a"></script>
-  <script src="xc-workbench.js?v=20261211a"></script>
-  <script src="xc-referral.js?v=20261211a"></script>
-  <script src="xc-stats-config.js?v=20261211a"></script>
-  <script src="specialty-portrait.js?v=20261215a"></script>
-  <script src="specialty-overview.js?v=20261207"></script>
+  <script src="qc-center-perf.js?v=20261218d"></script>
+  <script src="qc-center-archive.js?v=20261222a"></script>
+  <!-- 筛查中心2：全部模块统一基于 15 字段对接清单（xc2-data.js） -->
+  <script src="xc2-data.js?v=20261224t2"></script>
+  <script src="xc2-routes.js?v=20261224q2"></script>
+  <script src="xc2-assessment.js?v=20261225a1"></script>
+  <script src="xc2-registration.js?v=20261224l2"></script>
+  <script src="xc2-exam.js?v=20261224w2"></script>
+  <script src="xc2-referral.js?v=20261224y2"></script>
+  <script src="xc2-performance.js?v=20261224z9"></script>
+  <script src="xc2-dict.js?v=20261224c2"></script>
+  <script src="specialty-portrait.js?v=20261224a"></script>
   <script src="monitor-module.js?v=20260829b"></script>
 <script src="monitor2-module.js?v=20261022"></script>
 <script src="warning-module.js?v=20261024b"></script>
@@ -4344,13 +4348,13 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="kb-sheet.js?v=20261021e6"></script>
   <script src="kb-bulk.js?v=20261024c"></script>
   <script src="qc-data.js?v=20261208g"></script>
-  <script src="qc-ui.js?v=20261208b"></script>
+  <script src="qc-ui.js?v=20261222l"></script>
   <script src="qc-l1.js?v=20261021a"></script>
   <script src="qc-l2.js?v=20260928qc"></script>
   <script src="qc-l3.js?v=20260928qc"></script>
   <script src="qc-l4.js?v=20260928qc"></script>
   <script src="qc-l5.js?v=20260928qc"></script>
-  <script src="qc-performance.js?v=20261211a"></script>
+  <script src="qc-performance.js?v=20261223a"></script>
   <!-- MDT 多学科诊疗质控（2026-12-08 功能点融合）：唯一菜单入口「MDT指标统计」，
        单页三段——① 指标统计 / ② 质控待办 / ③ 质控报表，全部读同一批病例（qc-mdt-data.js）；
        质控处置（审核意见 / 指派责任人 / 提交整改 / 复核）在病例详情页内完成并留痕。 -->
@@ -4365,12 +4369,12 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 专病病程质控：侧栏父级 + 两个下级菜单（dcq-course 病程记录 / dcq-template 模板配置）
        + 隐藏详情页（dcq-case|<id>）；dcq-workbench 仅作旧链接兼容。
        数据层独立于 qc-data.js 主脊，接真实 HIS/EMR 病程模块时只替换 course-qc-data.js。 -->
-  <script src="course-qc-data.js?v=20261211j"></script>
-  <script src="course-qc.js?v=20261211j"></script>
-  <!-- 人群纳管与分组质控：工作台 + 环节处理台 + 患者链路 + 记录详情（pg-workbench / pg-stage|<kind> / pg-case|patient|<pid> / pg-case|<kind>|<id>）。
+  <script src="course-qc-data.js?v=20261223i"></script>
+  <script src="course-qc.js?v=20261224a"></script>
+  <!-- 人群纳管与分组质控：单一纳管质控清单 + 记录详情；入口 pg-workbench 直接进入纳管质控（pg-stage|enroll / pg-case|enroll|<id> / pg-case|patient|<pid>）。
        数据层独立于 qc-data.js 主脊，接真实筛查/主数据系统时只替换 population-group-qc-data.js。 -->
-  <script src="population-group-qc-data.js?v=20261210a"></script>
-  <script src="population-group-qc.js?v=20261210b"></script>
+  <script src="population-group-qc-data.js?v=20261222j"></script>
+  <script src="population-group-qc.js?v=20261222bd"></script>
   <script>
   /* ===== 质控管理入口（六大绩效质控 / 质控规则配置 / MDT指标统计）=====
    * 页面实现：qc-performance.js / quality-control.js / qc-mdt.js；
@@ -4604,9 +4608,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 报告卡录入/编辑页「关联报告」侧拉抽屉：病理 / 检验 / 影像报告编号绑定、格式校验、缺失预警、一致性核对 -->
   <script src="report-linkage.js?v=20261210j"></script>
 <script src="integration-management.js"></script>
-  <!-- 全域数据质控与绩效监测：单页 3 页签（质控指标定义库 / 机构质控绩效快照 /
-       质控预警与报告生成），对照 3 张信息表 / 24 个功能点小实现（qc-monitor.js）。 -->
-  <script src="qc-monitor.js?v=20261210d"></script>
+  <!-- 全域数据质控与绩效监测（qc-monitor.js）入口与页面已于 2026-12-21 下线，不再加载。 -->
   <!-- MDT 旧的独立工作台（qc-mdt-workflow.js + mdt-qc.js）已于 2026-12-08 下线：
        它是另一套 localStorage 演示数据，与指标统计的病例池毫无关系，并入只会造成
        「同一页面两套互不相干的记录」。8 个功能点已改为融进病例详情页
@@ -4628,11 +4630,16 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
        death-monitor/dist/index.html。同样置于最后加载以接住整条 renderPage 包装链；
        与发病版页面 id / holder / 存储键互不冲突，两者可并存。 -->
   <script src="death-monitor.js?v=20261208dmquota"></script>
-  <!-- 发病登记审核流程：React + antd + echarts 工程，通过 iframe 载入
-       audit-workflow/dist/index.html。4 个页面（工作台/追溯台/效能分析/配置中心）
-       共用同一 iframe 与 store，切换不重建文档以保留上下文。
-       菜单项由本脚本注入到「质控管理 ▸ 发病登记审核」（幂等），置于最后加载。 -->
-  <script src="audit-workflow.js?v=20261119b"></script>
+  <!-- 发病登记审核流程（audit-workflow.js + audit-workflow/ React 工程）已于 2026-12-15 下线：
+       它的 4 个作业面在「首页 ▸ 登记质控对账」里都有等价能力，且用的是同一批错卡数据——
+         审核工作台 ≈ 错卡对账行内「审核」弹窗（card-audit-ticket.js recordsSectionHtml）
+         审核追溯台 ≈ 错卡对账列表 + 审核记录弹窗
+         审核效能分析 ≈ 审核耗时统计弹窗 + 审核效率分析报告（registration-qc.js）
+         审核配置中心 ≈ 字典维护页签 + API 对接页签 + 页头权限视角（reg-qc-hub.js）
+       两套并存会造成「同一批卡两个审核入口、各自一份 localStorage 记录」。
+       旧脚本与 React 工程保留在仓库里供回溯，页面不再加载。
+       旧深链 #aw-* 由 initApp 回落为 #registration-qc（见下方 hash 白名单）。 -->
+  <!-- <script src="audit-workflow.js?v=20261119b"></script> -->
   <!-- 死亡信息管理 ▸ 一致性核验日志（死亡—发病一致性核验日志产品方案）：
        原生模块，IIFE + 包装 window.renderPage + 宿主类渲染。
        单页 3 视图：一致性核验工作台 / 冲突分析 / 核验配置；菜单项脚本幂等注入，
@@ -4641,17 +4648,17 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <!-- 错卡池（2026-11-26）：登记质控与多源对账共用的唯一病例数据源。
        只收报告卡列表中「警告 / 错误」的卡（干净卡不进本模块），
        必须先于两个业务模块加载：它们 buildSeed 时读 window.QC_POOL.badCards()。 -->
-  <script src="qc-badcard-pool.js?v=20261205p"></script>
+  <script src="qc-badcard-pool.js?v=20261221b"></script>
   <!-- 登记质控（结构 1:1 复刻 death-consistency-log.js，仅替换业务字段）：
        单页 3 视图（审核流程工作台 / 审核效率分析 / 规则与权限配置），
        12 列清单、审核弹窗、A4 报告、两级展开统计表、配置 3 页签。
        入口为「质控管理 ▸ 登记质控」（二级菜单，脚本幂等注入）。自包含数据层。
        置于最后加载以接住 renderPage 包装链。 -->
-  <script src="registration-qc.js?v=20261207c"></script>
+  <script src="registration-qc.js?v=20261221c"></script>
   <!-- 质控管理 ▸ 多源数据对账（14 项功能点，2026-11-24）：与「一致性核验日志」同构。
        单页 3 视图：对账日志工作台 / 冲突分析 / 对账配置。
        2026-11-26 起不再占独立菜单项——由 reg-qc-hub.js 合成「登记质控对账」的页签。 -->
-  <script src="multi-source-recon-log.js?v=20261207a"></script>
+  <script src="multi-source-recon-log.js?v=20261221c"></script>
   <!-- 合并外壳（2026-11-26）：把「登记质控」与「多源数据对账」合成一个入口 / 一条页签栏 / 一份权限。
        必须最后加载：它要改写前两个模块注入的菜单项，并接管 registration-qc 与 multi-source-recon 两条路由。 -->
   <script src="reg-qc-hub.js?v=20261205p"></script>
@@ -4662,11 +4669,33 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
        复核都在错卡对账办理；报告卡列表仅保留只读状态徽标（需核实修改 / 已核实）。
        必须最后加载：要包在最外层，且依赖前面已就绪的 reportCardListData / hospitalData /
        userData / regionData / cardListEdit / cardListDetail / appendCardRevision。 -->
-  <script src="card-audit-ticket.js?v=20261207p"></script>
+  <script src="card-audit-ticket.js?v=20261221h"></script>
   <!-- 29 项功能点验收自测（仅 ?feat-audit=1 时运行，正常使用不加载逻辑） -->
   <script src="feature-audit.js?v=20261207a"></script>
   <!-- 偏差事件改为校验上游原始数据：不再由专科画像同步问题接入，
-       原 qc-center-sources.js（画像同步 / 回写 / 回查桥）已停用，文件保留备查。 -->
-  <script src="qc-center-todo.js?v=20261215a"></script>
+       原 qc-center-sources.js（画像同步 / 回写 / 回查桥）已停用，对应文件已清理。 -->
+  <script src="qc-center-todo.js?v=20261218d"></script>
+  <!-- 旧深链回落（2026-12-15）：发病登记审核下线后，#aw-workbench / #aw-trace /
+       #aw-analysis / #aw-config 一律改送「首页 ▸ 登记质控对账」。
+       必须放在所有模块之后：registration-qc 的菜单与路由由 reg-qc-hub.js 在
+       DOMContentLoaded 时才注入，早于它的 initApp 跳转会落到首页。 -->
+  <script>
+  (function () {
+    function toHub() {
+      var h = '';
+      try { h = decodeURIComponent((location.hash || '').replace(/^#/, '')).trim(); } catch (e) {}
+      if (h.indexOf('aw-') !== 0) return;
+      try { history.replaceState(null, '', '#registration-qc'); } catch (e) { location.hash = '#registration-qc'; }
+      if (typeof window.navigateTo === 'function') window.navigateTo('registration-qc');
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(toHub, 0); });
+    else setTimeout(toHub, 0);
+    window.addEventListener('hashchange', toHub);
+  })();
+  </script>
+  <!-- TNM分期质控：单页 2 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
+       数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。 -->
+  <script src="tnm-qc-data.js?v=20261223a"></script>
+  <script src="tnm-qc.js?v=20261223a"></script>
 </body>
 </html>

@@ -188,8 +188,10 @@
        否则审核人一进来看到的全是默认责任人的在办事件。 */
     {
       (QCC.db.events || []).forEach(function (e) {
-        if (e.ownerId !== ownerId) return;
-        if (e.status !== '处理中' && e.status !== '已升级') return;
+        /* 无责任人事件已按户籍自动归属到登记处，也纳入在办待办（不再等人工指派） */
+        var mine = e.ownerId === ownerId || (!e.ownerId && (e.status === '待分配' || e.status === '处理中' || e.status === '已升级'));
+        if (!mine) return;
+        if (e.status !== '处理中' && e.status !== '已升级' && e.status !== '待分配') return;
         /* 挂着申请的事件，对能审批的人改由下面 A2 的「申请」项呈现，这里不重复列 */
         var st0 = QCC.stageOf(e);
         if (st0 && QCC.canHandleStage(st0)) return;
@@ -404,7 +406,7 @@
       try { ruleCount = (window.SP_QC_API && window.SP_QC_API.verifyRuleCount) ? window.SP_QC_API.verifyRuleCount() : 0; } catch (e) { ruleCount = 0; }
       verifyNote = ruleCount
         ? '画像核验无待办：当前 ' + ruleCount + ' 条事中核验规则在队列中均未命中（属正常结果）。'
-        : '画像核验无待办：尚未配置事中核验规则，可在「专科画像 ▸ 画像配置 ▸ 事中核验规则库」中添加。';
+        : '画像核验无待办：尚未配置质控规则，可在「专科画像 ▸ 画像配置 ▸ 质控规则配置」中添加。';
     }
 
     var body =

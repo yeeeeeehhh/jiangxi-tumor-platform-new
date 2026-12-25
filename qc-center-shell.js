@@ -235,9 +235,7 @@
         dueAt: dueAt || fmt(new Date(at.getTime() + hours * 3600000)), hours: hours
       });
     };
-    if (!e.ownerId && (e.status === '待分配' || e.status === '已升级')) {
-      add('assign', '指派', '审核人 / 管理员', parseTime(e.createdAt), null, e.dueAt);
-    }
+    /* 无责任人事件已按户籍自动归属到登记处，不再产生「待指派」环节 */
     if (e.status === '已修正') add('verify', '验证', '审核人', lastAt('提交修正'), QCC.STAGE_SLA.verify);
     if (e.status === '已验证') add('close', '关闭', '管理员', lastAt('验证通过'), QCC.STAGE_SLA.close);
     if (e.transfer && e.transfer.status === 'pending') {
@@ -462,6 +460,7 @@
         dueAt: fmt(due),
         description: extra && extra.description || summary,
         source: extra && extra.source || '登记报告卡',
+        terminalPortrait: !!(extra && extra.terminalPortrait === true),
         trigger: extra && extra.trigger || 'manual',
         ruleCode: extra && extra.ruleCode || '',
         portraitField: extra && extra.portraitField || '',
@@ -503,7 +502,7 @@
         { description: '报告卡病理类型与病理报告原文不一致，需核对病理报告后修正。', portraitField: '病理类型', portraitFieldLabel: '病理类型' }),
       ev('DX-2026-0005', '治疗方式「靶向」但无分子病理检测记录',
         { patient: '王秀兰', cardNo: 'JX-2026-000342', recordId: 'TE004', city: '上饶市' },
-        '肿瘤内科', '李慧敏', '江西省肿瘤医院', '一般', '待分配', '', -0.2, 8,
+        '肿瘤内科', '李慧敏', '江西省肿瘤医院', '一般', '处理中', '', -0.2, 8,
         [{ t: stamp(0, 8, 0), type: '创建', by: '登记处 · 县级', note: '治疗与检测记录不匹配' }],
         { description: '登记靶向治疗，但分子病理检测结果为空，需确认是否漏填检测记录。', portraitField: '治疗方式', portraitFieldLabel: '治疗方式' }),
       ev('DX-2026-0006', '分期 IV 期但远处转移记录为「无」',
@@ -536,7 +535,7 @@
         { description: '随访状态标记失访，但末次随访日期距今日仅 6 天，需确认状态是否误标。', portraitField: '随访状态', portraitFieldLabel: '随访状态' }),
       ev('DX-2026-0010', '病理报告缺失但 TNM 分期已填写',
         { patient: '何伟东', cardNo: 'JX-2026-001103', recordId: '' },
-        '病理科', '吴丽华', '江西省肿瘤医院', '一般', '待分配', '', -0.8, 9,
+        '病理科', '吴丽华', '江西省肿瘤医院', '一般', '处理中', '', -0.8, 9,
         [{ t: stamp(0, 9, 0), type: '创建', by: '质控员 · 黄文斌', note: '分期依据不足' }],
         { description: 'TNM 分期为 pT2N0M0，但病理报告未归档，分期缺少病理依据。', trigger: 'scan', ruleCode: 'R-MISS', portraitField: '诊断依据', portraitFieldLabel: '诊断依据' })
     ];
@@ -843,7 +842,7 @@
     var e = it.eventId ? QCC.findEvent(it.eventId) : null;
     if (!e) return true;
     switch (it.kind) {
-      case 'pendingAssign': return !e.ownerId && (e.status === '待分配' || e.status === '已升级');
+      case 'pendingAssign': return false;
       case 'submit': return e.status === '已修正';
       case 'transferReq': return !!(e.transfer && e.transfer.status === 'pending');
       case 'extReq': return !!(e.extension && e.extension.status === 'pending');
@@ -983,6 +982,11 @@
             var ref = e.recordRef || {};
             var m = /^(.*?)（([^（）]+)）\s*$/.exec(String(e.summary || ''));
             if (m && ref.patient && m[2] === ref.patient) e.summary = m[1];
+            /* 来源标记：仅终末画像质控生成的记录为 true，存量事件与其它来源一律为 false */
+            e.terminalPortrait = e.terminalPortrait === true;
+            /* 去掉「待分配」环节：按户籍自动归属，事件登记后直接进入「处理中」，
+               不再等人工指派责任人。老存档里的待分配统一归一到处理中。 */
+            if (e.status === '待分配') e.status = '处理中';
           });
           QCC.applyDuty();
           return QCC.db;
@@ -1332,18 +1336,17 @@
         if (allowEsc && (e.status === '处理中' || e.status === '待分配') && !extShield) {
           var due = parseTime(e.dueAt);
           if (due && due < now) {
-            /* 无人认领超时与处理超时要分开说：前者催的是「快指派」，后者催的是「快处理」 */
+            /* 已去掉「待分配」：事件按户籍自动归属到登记处，无责任人同样按处理超时口径升级 */
             var noOwner = !e.ownerId;
             var expired = !noOwner && ext;
             e.status = '已升级';
             e.timeline = e.timeline || [];
             e.timeline.push({
               t: fmt(now), type: '升级', by: '系统定时任务',
-              note: noOwner ? '超过 ' + e.dueAt + ' 仍未指派责任人，升级催办'
-                : expired ? '超过处理时限，自动升级；延期申请已超过审批时限仍未批准，不再豁免'
+              note: expired ? '超过处理时限，自动升级；延期申请已超过审批时限仍未批准，不再豁免'
                 : '超过处理时限，自动升级'
             });
-            /* 自动升级通知责任人；无主事件待指派，不单独通知督办人 */
+            /* 自动升级通知责任人；无主事件归登记处处理，不单独通知督办人 */
             if (!noOwner) {
               QCC.notify('escalate', e.id, e.ownerId, {
                 note: '超过处理时限 ' + e.dueAt + '，系统自动升级' + (expired ? '；延期申请尚未批准' : '')
@@ -1397,7 +1400,7 @@
       hospital: st ? st.hospital : route.org,
       recordOrg: route.org,
       severity: severity,
-      status: st ? '处理中' : '待分配',
+      status: '处理中',
       ownerId: st ? st.id : '',
       ownerName: st ? st.name : '',
       createdAt: fmt(now),
@@ -1405,9 +1408,12 @@
       dueAt: fmt(due),
       description: data.description || '',
       source: data.source || '登记报告卡',
+      /* 统一预警池内的来源标记：true=终末画像质控退回产生；其它入口不传即为 false */
+      terminalPortrait: data.terminalPortrait === true,
       /* 触发方式：manual 人工登记 / scan 规则扫描 / import 模块汇入；ruleCode 为空表示人工判断 */
       trigger: data.trigger || 'manual',
       ruleCode: data.ruleCode || '',
+      ruleMessage: data.ruleMessage || '',
       portraitField: data.portraitField || '',
       portraitFieldLabel: data.portraitFieldLabel || data.portraitField || '',
       timeline: [{ t: fmt(now), type: '创建', by: QCC.currentUserLabel(), note: '录入偏差事件' }]
@@ -1425,16 +1431,13 @@
     if (st) {
       QCC.notify('assign', e.id, st.id, { note: '创建时指定；处理时限至 ' + e.dueAt });
     } else {
-      /* 没有责任人的事件要有人来指派：以前只有等到待分配超时才通知审核人，
-         新报上来的事件在此之前对审核人完全不可见，只能靠他自己去列表里看。 */
-      QCC.notify('pendingAssign', e.id, QCC.REVIEWER_ID, {
-        note: '新事件待指派：责任科室 ' + (e.dept || '—') + '；创建人 ' + e.createdBy
-      });
+      /* 无责任人事件已按户籍自动归属到登记处，不再发「待指派」催办通知 */
     }
-    /* 受理回执：发现人上报后立刻知道「已受理、由谁处理」，或「等待指派」 */
+    /* 受理回执：发现人上报后立刻知道「已受理、由谁处理」 */
     if (isReporterCreated(e)) {
       QCC.notify('receipt', e.id, QCC.REPORTER_INBOX, {
-        note: st ? '已受理，责任人 ' + st.name + '（' + st.dept + '）' : '已受理，等待审核人指派责任人'
+        note: st ? '已受理，责任人 ' + st.name + '（' + st.dept + '）'
+          : '已受理，按户籍自动分派至 ' + route.org + '，可直接填写修正'
       });
     }
     return e;
@@ -1443,8 +1446,8 @@
   QCC.submitCorrection = function (eventId, data) {
     var e = QCC.findEvent(eventId);
     if (!e) return { ok: false, msg: '事件不存在' };
-    if (e.status !== '处理中' && e.status !== '已升级') {
-      return { ok: false, msg: '仅「处理中 / 已升级」事件可提交修正' };
+    if (e.status !== '处理中' && e.status !== '已升级' && e.status !== '待分配') {
+      return { ok: false, msg: '仅「待分配 / 处理中 / 已升级」事件可提交修正' };
     }
     if (!data.after || !String(data.after).trim()) return { ok: false, msg: '修正后数据必填' };
     if (!data.reason || !String(data.reason).trim()) return { ok: false, msg: '修正原因说明必填' };
@@ -1732,7 +1735,7 @@
   /* 质控轮次：a.qcRound 记「已完成的质控轮次数」。
      待归档记录的本次质控 = 已完成轮次 + 1；已归档记录的轮次即已完成轮次（至少 1）。
      旧数据没有 qcRound 字段时按留痕里的质控类记录推断，种子记录也能显示轮次。 */
-  QCC.QC_LOG_TYPES = ['生成快照', '生成最终快照', '一致性校验', '差异选值'];
+  QCC.QC_LOG_TYPES = ['一致性校验', '差异选值', '质控通过', '退回整改'];
   QCC.qcRoundDone = function (a) {
     if (!a) return 0;
     if (a.qcRound != null && a.qcRound !== '') return Number(a.qcRound) || 0;
@@ -1751,18 +1754,83 @@
     var a = typeof archive === 'string' ? QCC.findArchive(archive) : archive;
     if (!a) return 0;
     var done = QCC.qcRoundDone(a);
-    return a.status === '已归档' ? Math.max(done, 1) : done + 1;
+    if (a.status === '已归档' || a.qcResult === '通过') return Math.max(done, 1);
+    return done + 1;
   };
   QCC.qcRoundText = function (archive) {
     return '第 ' + QCC.qcRoundOf(archive) + ' 轮质控';
   };
 
-  /* 归档：必须先过一致性校验。存在差异时必须把每个差异字段的取值选定（resolved），
+  QCC.QC_RESULT_OPTIONS = ['通过', '退回整改'];
+
+  /* 提交质控结果。质控是归档前的独立闸门：
+     · 通过：有跨源差异时必须先选定全部差异的统一取值，结果写入数据源；
+     · 退回整改：必须填写问题说明，记录本轮结果，记录继续待归档等待下一轮质控。 */
+  QCC.doQc = function (archiveId, opts) {
+    var a = QCC.findArchive(archiveId);
+    if (!a) return { ok: false, msg: '归档记录不存在' };
+    if (a.status === '已归档') return { ok: false, msg: '该记录已归档，只读，不能再质控' };
+    opts = opts || {};
+    var result = opts.result;
+    if (QCC.QC_RESULT_OPTIONS.indexOf(result) < 0) return { ok: false, msg: '请选择质控结果' };
+    var note = String(opts.note == null ? '' : opts.note).replace(/^\s+|\s+$/g, '');
+    if (result === '退回整改' && !note) return { ok: false, msg: '退回整改必须填写问题说明' };
+
+    var chk = QCC.checkConsistency(archiveId) || { fields: 0, diffs: [], ok: true };
+    var resolved = opts.resolved || {};
+    if (result === '通过' && !chk.ok) {
+      var missing = chk.diffs.filter(function (d) {
+        var pick = resolved[d.key];
+        if (pick == null || pick === '') return true;
+        return !d.values.some(function (x) {
+          return x.value != null && x.value !== '' && String(x.value) === String(pick);
+        });
+      });
+      if (missing.length) {
+        return { ok: false, msg: '仍有 ' + missing.length + ' 处差异未选定有效取值，不能判定通过' };
+      }
+    }
+
+    var round = QCC.qcRoundDone(a) + 1;
+    a.logs = a.logs || [];
+    if (result === '通过') {
+      if (!chk.ok) {
+        chk.diffs.forEach(function (d) {
+          var pick = resolved[d.key];
+          (a.sources || []).forEach(function (s) {
+            if (s.values) s.values[d.key] = pick;
+          });
+        });
+        a.logs.push({ t: QCC.nowStr(), type: '差异选值', by: QCC.currentUserLabel(), round: round,
+          note: '第 ' + round + ' 轮质控 · ' + chk.diffs.length + ' 处差异已选定统一口径' });
+      }
+      a.qcRound = round;
+      a.qcResult = '通过';
+      a.qcNote = note;
+      a.qcAt = QCC.nowStr();
+      a.qcBy = QCC.currentUserLabel();
+      a.logs.push({ t: a.qcAt, type: '质控通过', by: a.qcBy, round: round,
+        note: '第 ' + round + ' 轮质控通过' + (note ? ' · ' + note : '') });
+    } else {
+      a.qcRound = round;
+      a.qcResult = '退回整改';
+      a.qcNote = note;
+      a.qcAt = QCC.nowStr();
+      a.qcBy = QCC.currentUserLabel();
+      a.logs.push({ t: a.qcAt, type: '退回整改', by: a.qcBy, round: round,
+        note: '第 ' + round + ' 轮质控退回整改 · ' + note });
+    }
+    QCC.save();
+    return { ok: true, archive: a, round: round, result: result };
+  };
+
+  /* 归档：必须先过质控与一致性校验。存在差异时必须把每个差异字段的取值选定（resolved），
      否则拒绝——方案 8.3「确认后才能继续归档」，不能靠人工口头确认。 */
   QCC.doArchive = function (archiveId, opts) {
     var a = QCC.findArchive(archiveId);
     if (!a) return { ok: false, msg: '归档记录不存在' };
     if (a.status === '已归档') return { ok: false, msg: '该记录已归档' };
+    if (a.qcResult !== '通过') return { ok: false, msg: '尚未通过质控，请先提交质控结果并判定通过' };
     opts = opts || {};
     var chk = QCC.checkConsistency(archiveId);
     if (!chk.ok) {
@@ -1777,7 +1845,7 @@
       chk.diffs.forEach(function (d) {
         var pick = resolved[d.key];
         (a.sources || []).forEach(function (s) {
-          if (s.values && Object.prototype.hasOwnProperty.call(s.values, d.key)) s.values[d.key] = pick;
+          if (s.values) s.values[d.key] = pick;
         });
       });
     }
@@ -2115,7 +2183,7 @@
     var mask = document.createElement('div');
     mask.className = 'qcc-mask qcc-mask-right';
     var box = document.createElement('div');
-    box.className = 'qcc-drawer';
+    box.className = 'qcc-drawer' + (opts.wide ? ' qcc-drawer-wide' : '');
     box.innerHTML = '<div class="qcc-modal-head"><div class="qcc-modal-title">' + E(opts.title || '') + '</div>' +
       '<button type="button" class="qcc-modal-x" data-qcc-close aria-label="关闭">×</button></div>' +
       '<div class="qcc-drawer-body">' + (opts.body || '') + '</div>' +
@@ -2391,6 +2459,8 @@
     '.qcc-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--border);background:#fbfcfe;flex:0 0 auto}',
     '.qcc-confirm-body{font-size:13.5px;line-height:1.8;color:var(--color-text-body)}',
     '.qcc-drawer{background:var(--surface);width:min(680px,100%);height:100%;display:flex;flex-direction:column;box-shadow:-16px 0 40px rgba(15,23,42,.2)}',
+    /* 宽抽屉：偏差事件弹窗要横铺「处理记录」8 列表格（与修正日志同构），窄屏由表内横向滚动兜底 */
+    '.qcc-drawer-wide{width:min(1200px,100%)}',
     '.qcc-drawer-body{padding:20px 22px;overflow:auto;flex:1 1 auto}',
     /* 卡片列表（知识库） */
     '.qcc-card-list{display:flex;flex-direction:column;gap:10px}',

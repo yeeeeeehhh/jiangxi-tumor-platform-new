@@ -2771,13 +2771,13 @@
       return '<div class="da-empty">综合部位数据分析页面未加载</div>';
     }
     if (id === 'analysis') id = state.page;
-    // 疾病统计并入统计分析「发病与死亡」；旧交叉/地图/JP/生存同页 Tab
+    // 疾病统计并入统计分析「发病与死亡」；旧交叉/地图/JP/TNM分期同页 Tab
     if (id === 'analysis-burden' || id === 'analysis-cross' || id === 'analysis-map' ||
         id === 'analysis-joinpoint' || id === 'analysis-survival') {
       if (window.STATS && window.STATS.handles('analysis-stats')) {
         var prime = { page: 'analysis-stats' };
         if (id === 'analysis-burden') prime.mode = 'burden';
-        else if (id === 'analysis-survival') prime.mode = 'survival';
+        else if (id === 'analysis-survival') prime.mode = 'tnm';
         else if (id === 'analysis-cross' || id === 'analysis-map' || id === 'analysis-joinpoint') prime.mode = 'burden';
         if (typeof window.STATS.prime === 'function') window.STATS.prime(prime);
         state.page = 'analysis-stats';

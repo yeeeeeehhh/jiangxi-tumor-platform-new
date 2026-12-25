@@ -448,9 +448,9 @@ check('告警级别下拉：提示 / 警告 / 严重，能按级别筛选', () =
   const opts = Array.from(document.querySelectorAll('#evfLevel option')).map(o => o.textContent.trim());
   assert.deepEqual(opts, ['全部', '提示', '警告', '严重'], '级别下拉为三级');
 
-  /* 列序：0 事件编号 1 画像编号 2 偏差原因 3 患者 4 责任人/单位 5 处理人 6 告警级别 7 状态 … */
+  /* 列序：0 事件编号 1 画像编号 2 偏差原因 3 患者 4 是否终末画像 5 责任人/单位 6 处理人 7 告警级别 8 状态 … */
   const levelText = () => Array.from(document.querySelectorAll('.qce-table tbody tr'))
-    .map(tr => tr.querySelectorAll('td')[6].textContent.trim());
+    .map(tr => tr.querySelectorAll('td')[7].textContent.trim());
 
   setSel('evfLevel', '严重');
   QCC.evFilter(document.getElementById('evfLevel'));
@@ -548,12 +548,12 @@ check('处理人列：提交过修正显示提交人，未提交显示 —', () 
   const rows = [...document.querySelectorAll('.qce-table tbody tr')];
   const rowOf = id => rows.find(r => r.textContent.includes(id));
   assert.ok(document.querySelector('.qce-table thead').textContent.includes('处理人'), '表头有处理人列');
-  // 0003 提交过修正 by 孙玉梅（处理人是第 6 个 td，0 基 5）
+  // 0003 提交过修正 by 孙玉梅（是否终末画像插在患者后，处理人是第 7 个 td，0 基 6）
   const r3 = rowOf('DX-2026-0003');
-  assert.ok(r3 && r3.querySelectorAll('td')[5].textContent.includes('孙玉梅'), '0003 处理人为孙玉梅');
+  assert.ok(r3 && r3.querySelectorAll('td')[6].textContent.includes('孙玉梅'), '0003 处理人为孙玉梅');
   // 0005 未提交修正 → —
   const r5 = rowOf('DX-2026-0005');
-  assert.ok(r5 && r5.querySelectorAll('td')[5].textContent.trim() === '—', '0005 处理人显示 —');
+  assert.ok(r5 && r5.querySelectorAll('td')[6].textContent.trim() === '—', '0005 处理人显示 —');
 });
 
 /* ---------------- 功能点 7 / 8 / 9 / 10：闭环 ---------------- */
@@ -626,30 +626,59 @@ check('功能点 8 / 9：处理弹窗只填修正后数据，原因自动取问�
   assert.equal(notes('submit', QCC.REVIEWER_ID).length, 1, '通知审核人验证');
 });
 
-check('功能点 8：修正记录在抽屉里展示前后值对比', () => {
+/* 处理记录：横向表格，表头只出现一次（与知识库「修正记录」8 列同构），一条记录一行 */
+const HLOG_HEAD = ['事件编号', '画像编号', '偏差原因', '修正前值', '修正后值', '验证结果', '处理人', '修正时间'];
+function hlogTable() { return drawerEl().querySelector('.qce-hlog-table'); }
+function hlogHeads() { return [...hlogTable().querySelectorAll('thead th')].map(x => x.textContent.trim()); }
+function hlogRows() { return [...hlogTable().querySelectorAll('tbody tr')]; }
+function hlogCells(row) { return [...row.querySelectorAll('td')]; }
+
+check('功能点 8：偏差事件弹窗「处理记录」横铺 8 列表格，表头只出现一次', () => {
   fresh();
   openDrawer('DX-2026-0003');   /* 种子有一条已通过的修正 */
-  const card = drawerEl().querySelector('.qce-correction');
-  assert.ok(card, '有修正记录卡');
-  assert.match(card.textContent, /形态码 8140\/3（腺癌）/, '展示修正前值');
-  assert.match(card.textContent, /形态码 8041\/3（小细胞癌）/, '展示修正后值');
-  assert.match(card.textContent, /核对病理报告原文/, '展示原因');
-  assert.match(card.textContent, /通过/, '展示验证结论');
+  assert.ok(drawerEl().classList.contains('qcc-drawer-wide'), '弹窗放宽，整表横铺得下');
+  const table = hlogTable();
+  assert.ok(table, '有处理记录表');
+  /* 字段口径与知识库「修正记录」表一致：
+     事件编号 / 画像编号 / 偏差原因 / 修正前值 / 修正后值 / 验证结果 / 处理人 / 修正时间 */
+  assert.deepEqual(hlogHeads(), HLOG_HEAD, '表头 8 列一次列全');
+  assert.equal(table.querySelectorAll('colgroup col').length, 8, '8 列定宽');
+  const row = hlogRows()[0];
+  assert.ok(row, '有处理记录行');
+  const cells = hlogCells(row);
+  assert.equal(cells.length, 8, '一条记录横铺一行 8 格');
+  /* 行内不再重复「事件编号 / 偏差原因 / 处理人…」这些字段标签，只放值 */
+  ['事件编号', '画像编号', '偏差原因', '修正前值', '修正后值', '验证结果', '处理人', '修正时间'].forEach(k => {
+    assert.ok(!cells.some(td => td.textContent.includes(k)), '行内不重复标签「' + k + '」');
+  });
+  assert.equal(drawerEl().querySelectorAll('.qce-hlog-item,.qce-hlog-k,.qce-hlog-row').length, 0, '旧的竖排卡片与逐项标签已移除');
+  assert.equal(cells[0].textContent.trim(), 'DX-2026-0003', '事件编号');
+  assert.equal(cells[1].textContent.trim(), 'TE005', '画像编号取事件关联的画像记录');
+  assert.match(cells[2].textContent, /核对病理报告原文/, '偏差原因取修正记录的 reason');
+  assert.ok(cells[3].querySelector('del.qcc-diff-old'), '修正前值样式：红字删除线');
+  assert.match(cells[3].querySelector('del.qcc-diff-old').textContent, /形态码 8140\/3（腺癌）/, '展示修正前值');
+  assert.ok(cells[4].querySelector('ins.qcc-diff-new'), '修正后值样式：绿字加粗');
+  assert.match(cells[4].querySelector('ins.qcc-diff-new').textContent, /形态码 8041\/3（小细胞癌）/, '展示修正后值');
+  assert.match(cells[5].textContent, /通过/, '展示验证结论');
+  assert.equal(cells[6].textContent.trim(), '孙玉梅', '处理人是提交修正的人');
+  assert.match(cells[7].textContent, /\d{4}-\d{2}-\d{2}/, '修正时间');
+  assert.ok(!drawerEl().querySelector('[data-qcc="kbcSediment"]'), '「沉淀为知识条目」留在知识库页，不进处理弹窗');
 });
 
-check('已处理事件点「查看」：修正前 / 修正后各一行带标签，排在动作区之前', () => {
+check('已处理事件点「查看」：动作区在上，处理记录表在下方', () => {
   fresh();
   openDrawer('DX-2026-0003');   /* 已修正，一条通过 */
   const d = drawerEl();
   const heads = [...d.querySelectorAll('.qce-sec-hd')].map(h => h.textContent.replace(/\s+/g, ''));
-  assert.deepEqual(heads, ['问题描述', '修正前后1条'], '两节：问题描述 → 修正前后');
-  const labels = [...d.querySelectorAll('.qce-cx-k')].map(x => x.textContent.trim());
-  assert.deepEqual(labels, ['修正前', '修正后'], '两行各有标签，不再是一条删除线箭头');
+  assert.deepEqual(heads, ['问题描述', '处理记录1条'], '两节：问题描述 → 处理记录');
+  assert.deepEqual(hlogHeads(), HLOG_HEAD, '处理记录是单表头 8 列');
+  assert.equal(hlogRows().length, 1, '一条处理记录一行');
   const html = d.innerHTML;
-  assert.ok(html.indexOf('修正前后') < html.indexOf('qce-act'), '修正前后排在动作区之前，点开就能看到');
+  assert.ok(html.indexOf('qce-act') < html.indexOf('处理记录'), '处理记录排在动作区之后（弹窗下方）');
+  assert.ok(d.querySelector('.qce-act [data-qcc="evVerifyPass"]'), '动作区仍给验证按钮');
 });
 
-check('已处理但没人工修正的事件：抽屉照样给「修正前 / 修正后」，不摆系统同步抬头', () => {
+check('已处理但没人工修正的事件：处理记录照样铺一行「修正前值 / 修正后值」，不摆空态', () => {
   fresh();
   const id = 'DX-2026-0010';
   const e = QCC.findEvent(id);
@@ -657,12 +686,20 @@ check('已处理但没人工修正的事件：抽屉照样给「修正前 / 修�
   QCC.save();                   /* 抽屉与列表渲染都会 reload，先落盘 */
   openDrawer(id);
   const d = drawerEl();
-  const labels = [...d.querySelectorAll('.qce-cx-k')].map(x => x.textContent.trim());
-  assert.deepEqual(labels, ['修正前', '修正后'], '已处理就一定有修正前后两行');
-  assert.equal(d.querySelectorAll('.qce-cx-head').length, 0, '卡片上不再有「系统同步 · 口径调整 · 已闭环」抬头');
-  assert.equal(d.querySelectorAll('.qce-cx-reason').length, 0, '卡片下不再有原因说明');
+  assert.ok(!d.querySelector('.qce-cx-head'), '不再有卡片式抬头');
+  assert.ok(!d.querySelector('.qce-cx-reason'), '不再有卡片下原因说明');
   assert.ok(!/事件已闭环，只读/.test(d.textContent), '不再出现「事件已闭环，只读」一行');
   assert.ok(!/没有修正记录/.test(d.textContent), '不再出现「没有修正记录」这种空话');
+  const rows = hlogRows();
+  assert.equal(rows.length, 1, '处理记录表有一行系统同步');
+  const cells = hlogCells(rows[0]);
+  assert.equal(cells.length, 8, '系统同步行同样是 8 格横铺');
+  assert.match(cells[2].textContent, /无人工修正，由系统按口径自动闭环/, '原因格注明系统闭环，不留空');
+  assert.ok(cells[3].textContent.trim() && cells[3].textContent.trim() !== '—', '修正前值如实取值');
+  assert.ok(cells[4].textContent.trim() && cells[4].textContent.trim() !== '—', '修正后值如实取值');
+  assert.equal(cells[5].textContent.trim(), '—', '没有人工验证就写 —，不编造结论');
+  assert.equal(cells[6].textContent.trim(), '系统同步', '处理人写系统同步');
+  assert.ok(!d.querySelector('.qce-hlog-empty'), '不摆空态');
 
   /* 列表里这条的处理人不能空着 */
   closeAll();
@@ -672,6 +709,103 @@ check('已处理但没人工修正的事件：抽屉照样给「修正前 / 修�
   assert.ok(row, '列表里有这行');
   const hd = row.querySelector('.qce-td-handler').textContent.trim();
   assert.equal(hd, '系统同步', '已处理行的处理人写系统同步');
+});
+
+check('处理中的事件：表单仍是问题描述 + 修正后数据 + 提交，处理记录为空态', () => {
+  fresh();
+  const d = openDrawer('DX-2026-0006');
+  const heads = [...d.querySelectorAll('.qce-sec-hd')].map(h => h.textContent.replace(/\s+/g, ''));
+  assert.deepEqual(heads, ['问题描述', '处理记录0条'], '两节：问题描述 → 处理记录（0 条）');
+  assert.ok(d.querySelector('.qce-desc'), '有问题描述');
+  assert.ok(d.querySelector('#evFixAfter'), '保留修正后数据输入');
+  assert.ok(d.querySelector('[data-qcc="evFixSubmit"]'), '保留提交修正按钮');
+  assert.ok(!d.querySelector('.qce-hlog-table'), '没有记录就不摆空表');
+  assert.ok(d.querySelector('.qce-hlog-empty'), '处理记录空态');
+  assert.ok(d.innerHTML.indexOf('qce-act') < d.innerHTML.indexOf('处理记录'), '处理记录在表单下方');
+});
+
+check('处理记录：提交修正后即时多一行，验证结论回写后同步更新', () => {
+  fresh();
+  const id = 'DX-2026-0005';
+  QCC.transition(id, 'assign', { ownerId: 'S007' });
+  openDrawer(id);
+  assert.ok(!hlogTable(), '提交前没有人工处理记录表');
+  assert.ok(drawerEl().querySelector('.qce-hlog-empty'), '提交前是空态');
+
+  setVal('evFixAfter', '补做分子病理检测');
+  click('[data-qcc="evFixSubmit"]');
+  let rows = hlogRows();
+  assert.equal(rows.length, 1, '提交后出现一行处理记录');
+  let cells = hlogCells(rows[0]);
+  assert.equal(cells.length, 8, '一行 8 格');
+  assert.equal(cells[1].textContent.trim(), 'TE004', '画像编号');
+  assert.match(cells[2].textContent, /登记靶向治疗/, '偏差原因取自动带入的问题描述');
+  assert.match(cells[3].textContent, /患者：王秀兰/, '修正前值为来源记录快照');
+  assert.match(cells[4].textContent, /补做分子病理检测/, '修正后值');
+  assert.match(cells[5].textContent, /待验证/, '新提交为待验证');
+  assert.ok(!drawerEl().querySelector('.qce-hlog-empty'), '有记录后不再显示空态');
+
+  /* 驳回：结论回写为不通过，驳回原因一并出现在处理记录的偏差原因格 */
+  QCC.transition(id, 'verify', { pass: false, rejectReason: '检测报告未见' });
+  openDrawer(id);
+  let row = hlogRows()[0];
+  assert.match(row.textContent, /不通过/);
+  assert.match(hlogCells(row)[2].textContent, /驳回原因：检测报告未见/);
+
+  /* 再交一版：两行按提交时间倒序，最新一条在前、且是待验证 */
+  setVal('evFixAfter', '已补传分子病理检测报告');
+  click('[data-qcc="evFixSubmit"]');
+  rows = hlogRows();
+  assert.equal(rows.length, 2, '两次提交两行记录');
+  assert.match(hlogCells(rows[0])[4].textContent, /已补传分子病理检测报告/, '最新一条在前');
+  assert.match(hlogCells(rows[0])[5].textContent, /待验证/);
+  assert.match(hlogCells(rows[1])[5].textContent, /不通过/, '被驳回的历史记录保持原结论');
+
+  /* 验证通过：回写最新一条，弹窗重绘后结论同步 */
+  QCC.transition(id, 'verify', { pass: true });
+  openDrawer(id);
+  rows = hlogRows();
+  assert.match(hlogCells(rows[0])[5].textContent, /通过/);
+  assert.ok(!/不通过/.test(rows[0].textContent), '最新一条已是通过');
+});
+
+check('处理记录：失效画像编号显示 —，同值修正不画删除线', () => {
+  fresh();
+  /* DX-2026-0009 的 recordId 为空：画像编号写 — 不编造 */
+  QCC.submitCorrection('DX-2026-0009', { before: '失访', after: '在访', reason: '核实最近一次随访后改状态' });
+  openDrawer('DX-2026-0009');
+  let row = hlogRows()[0];
+  assert.ok(row, '有处理记录行');
+  assert.equal(hlogCells(row)[1].textContent.trim(), '—', '无画像记录时画像编号格显示 —');
+  assert.equal(hlogCells(row)[1].textContent.includes('画像编号'), false, '行内不再写字段名');
+  closeAll();
+
+  /* DX-2026-0004 两条：最新一条前后值相同（姓名无误）→ 前后两格都按同值样式，且不挂删除线 */
+  openDrawer('DX-2026-0004');
+  const rows = hlogRows();
+  assert.equal(rows.length, 2, '两条修正记录');
+  const c0 = hlogCells(rows[0]);
+  assert.match(c0[5].textContent, /不通过/, '最新一条（16:00 提交）在前');
+  assert.match(c0[2].textContent, /驳回原因：/);
+  assert.equal(c0[3].querySelectorAll('del.qcc-diff-old').length, 0, '同值不画删除线');
+  assert.ok(c0[3].querySelector('.qcc-diff-same') && c0[4].querySelector('.qcc-diff-same'), '同值两格都用同值样式');
+  const c1 = hlogCells(rows[1]);
+  assert.match(c1[5].textContent, /通过/);
+  assert.ok(c1[3].querySelector('del.qcc-diff-old'), '不同值的旧记录仍是删除线');
+  assert.ok(c1[4].querySelector('ins.qcc-diff-new'), '新值仍是绿字加粗');
+});
+
+check('口径调整关闭的事件：修正后写「不再计入」，不假装有修正值', () => {
+  fresh();
+  const e = QCC.findEvent('DX-2026-0010');
+  e.status = '关闭';
+  e.timeline = (e.timeline || []).concat([{ t: '2026-12-03 15:31', type: '口径调整', by: '系统同步', note: '口径收紧' }]);
+  openDrawer(e.id);
+  const d = drawerEl();
+  assert.match(d.textContent, /已排除（口径收紧，不再计入偏差事件）/, '修正后写口径变化，不编字段值');
+  assert.equal(hlogCells(hlogRows()[0])[4].textContent.trim(), '已排除（口径收紧，不再计入偏差事件）', '写在表格的修正后值格');
+  assert.match(hlogCells(hlogRows()[0])[7].textContent, /2026-12-03 15:31/, '修正时间取最后一次处理节点');
+  assert.ok(!/未由人工作修正/.test(d.textContent), '不再挂原因说明');
 });
 
 check('口径调整关闭的事件：修正后写「不再计入」，不假装有修正值', () => {

@@ -683,6 +683,26 @@
             d.cases = d.cases.filter(function (c) { return badIds[c.caseId]; });
             d.logs = d.logs.filter(function (l) { return badIds[l.caseId]; });
             if (!d.cases.length || !d.logs.length) return buildSeed();
+            /* 增量补齐（2026-12-21）：错卡池新增病例时，旧库不重建，只为新病例补生成对账日志，
+               已有病例的日志与人工处理结果原样保留；新对账ID顺延在旧库最大序号之后。 */
+            var haveCase = {};
+            d.cases.forEach(function (c) { haveCase[c.caseId] = 1; });
+            var missing = window.QC_POOL.badCards().filter(function (c) { return badIds[c.caseId] && !haveCase[c.caseId]; });
+            if (missing.length) {
+              var full = buildSeed(), missIds = {};
+              missing.forEach(function (c) { missIds[c.caseId] = 1; });
+              full.cases.forEach(function (c) { if (missIds[c.caseId]) d.cases.push(c); });
+              var maxSeq = 0;
+              d.logs.forEach(function (l) {
+                var mm = /^DZ2026(\d+)$/.exec(l.reconId || '');
+                if (mm && parseInt(mm[1], 10) > maxSeq) maxSeq = parseInt(mm[1], 10);
+              });
+              full.logs.forEach(function (l) {
+                if (!missIds[l.caseId]) return;
+                maxSeq++; l.reconId = 'DZ2026' + pad(maxSeq, 5); d.logs.push(l);
+              });
+              try { localStorage.setItem(LS_KEY, JSON.stringify(d)); } catch (e) { /* 配额不足时仅在内存展示，下次 save 落盘 */ }
+            }
           }
           return d;
         }
@@ -1131,7 +1151,11 @@
            点了直接出 A4 报告；报告弹窗底部保留「审核记录清单」入口，
            全量清单 / 导出 CSV / 耗时统计都从那里进，功能点不丢。 */
         '<button class="btn btn-outline btn-sm" data-rqc="rqc:report" ' +
-          'title="按当前筛选范围生成审核报告（A4，可导出 PDF）">生成审核报告</button></div>' +
+          'title="按当前筛选范围生成审核报告（A4，可导出 PDF）">生成审核报告</button>' +
+        /* 审核耗时统计（2026-12-15 用户要求从卡片弹窗挪到这里）：
+           与「生成审核报告」同排同风格，统计的是全部审核记录的按机构 / 按审核人耗时与驳回率。 */
+        '<button class="btn btn-outline btn-sm" data-rqc="rqc:effstat" ' +
+          'title="按机构 / 按审核人统计审核耗时与驳回率">审核耗时统计</button></div>' +
     '</div></div>';
   }
   /* 分析页筛选条：来源系统 / 字段类型 / 机构 / 采集年度 + 重置 + 报告 + 报表 */
@@ -2373,6 +2397,17 @@
      · auditStatusOf(caseId)                    该卡最新审核状态（RQC_API 派生，只读）
      · jumpToAudit(caseId)                      限定到该病例（审核记录已并入行内审核弹窗） */
   window.MRL_API = {
+    /* 演示重置（2026-12-21）：这些病例的对账日志还原到确定性种子，
+       撤销演示审核联动产生的「已解决」等内存外副作用；其它数据不动。 */
+    resetDemoCases: function (caseIds) {
+      var ids = {};
+      (caseIds || []).forEach(function (id) { ids[String(id)] = 1; });
+      if (!Object.keys(ids).length) return false;
+      var fresh = buildSeed().logs.filter(function (l) { return ids[String(l.caseId)]; });
+      DB.logs = DB.logs.filter(function (l) { return !ids[String(l.caseId)]; }).concat(fresh);
+      save();
+      return true;
+    },
     resolveByCase: function (caseId, reason, operator) {
       var n = 0, at = nowStr();
       DB.logs.forEach(function (l) {

@@ -574,26 +574,27 @@
     var now = new Date();
     var evs = QCC.db.events || [];
     var overdue = evs.filter(function (e) { return e.status === '已升级'; });
-    var unassigned = evs.filter(function (e) { return !e.ownerId && e.status === '待分配'; });
+    /* 已去掉「待分配」：事件按户籍自动归属、登记后直接进入「处理中」，不再人工指派 */
+    var processing = evs.filter(function (e) { return e.status === '处理中'; });
     var awaitingVerify = evs.filter(function (e) { return e.status === '已修正'; });
     var awaitingClose = evs.filter(function (e) { return e.status === '已验证'; });
     var soon = evs.filter(function (e) {
       var due = QCC.parseTime(e.dueAt);
       if (!due) return false;
       var left = due - now;
-      return left > 0 && left <= 2 * 3600000 && (e.status === '处理中' || e.status === '待分配');
+      return left > 0 && left <= 2 * 3600000 && e.status === '处理中';
     });
 
     var tiles = [
       { key: 'overdue', label: '已超时未处理', n: overdue.length, cls: 'is-bad', hint: '已过处理时限，状态为「已升级」' },
       { key: 'soon', label: '2 小时内到期', n: soon.length, cls: 'is-warn', hint: '即将超时，优先处理' },
-      { key: 'unassigned', label: '待指派责任人', n: unassigned.length, cls: 'is-warn', hint: '尚无责任人' },
+      { key: 'processing', label: '处理中', n: processing.length, cls: 'is-warn', hint: '已按户籍自动归属，待填写修正' },
       { key: 'verify', label: '待验证', n: awaitingVerify.length, cls: '', hint: '责任人已提交修正' },
       { key: 'close', label: '待关闭', n: awaitingClose.length, cls: '', hint: '验证已通过，待归档' }
     ];
 
-    /* 最需要先看的三条：超时的、快到期的、没人认领的 */
-    var urgent = overdue.concat(soon).concat(unassigned)
+    /* 最需要先看的三条：超时的、快到期的 */
+    var urgent = overdue.concat(soon)
       .filter(function (e, i, arr) { return arr.indexOf(e) === i; })
       .slice(0, 3);
 
@@ -1273,7 +1274,7 @@
      先清空偏差事件页的旧筛选：LIST_F 是跨页保留的模块私有状态，
      上一次点磁贴留下的状态条件会叠加到这里，出现「磁贴 4 条、点进去 0 条」。 */
   QCC.actions.perfMon = function (key) {
-    var map = { overdue: '已升级', unassigned: '待分配', verify: '已修正', close: '已验证' };
+    var map = { overdue: '已升级', processing: '处理中', verify: '已修正', close: '已验证' };
     /* evPresetStatus 内部会清空旧筛选，只保留这次要的状态 */
     if (QCC.evPresetStatus) QCC.evPresetStatus(map[key] || '');
     go('qcc-events');

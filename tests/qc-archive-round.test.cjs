@@ -36,9 +36,12 @@ ok(QCC.qcRoundOf('AR-2026-0003') === 1, '已归档 0003 显示第 1 轮');
 ok(QCC.qcRoundDone(QCC.findArchive('AR-2026-0005')) === 2, '种子 0005 已完成 2 轮');
 ok(QCC.qcRoundOf('AR-2026-0005') === 2, '已归档 0005 显示第 2 轮');
 
-/* 3. 归档后写回 qcRound 与带轮次的留痕 */
+/* 3. 质控通过后才可归档，归档写回 qcRound 与带轮次的留痕 */
+const q = QCC.doQc('AR-2026-0004', { result: '通过' });
+ok(q.ok === true && q.round === 1, '无差异记录质控通过返回 round=1');
+ok(QCC.qcRoundOf('AR-2026-0004') === 1, '待归档质控通过显示第 1 轮');
 const r = QCC.doArchive('AR-2026-0004', { access: '仅本科室可见' });
-ok(r.ok === true && r.round === 1, '无差异记录归档返回 round=1');
+ok(r.ok === true && r.round === 1, '质控通过后归档返回 round=1');
 const a4 = QCC.findArchive('AR-2026-0004');
 ok(a4.qcRound === 1, '归档后 a.qcRound=1');
 const qcLogs = a4.logs.filter(l => ['生成快照', '一致性校验', '归档'].indexOf(l.type) >= 0);

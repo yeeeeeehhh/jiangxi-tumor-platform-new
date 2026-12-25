@@ -81,15 +81,25 @@ check('CAT 已注册且导出对账融合接口', () => {
   return '导出 9 项齐全';
 });
 
-check('演示数据：4 张错卡铺开四种状态（无单 / 待处理 / 待复核 / 已结单）', () => {
+check('演示数据：8 张错卡铺开四种状态（无单 / 待处理 / 待复核 / 已结单）', () => {
   const { CAT } = boot();
   const byCard = {};
   CAT.tickets().forEach((t) => { byCard[t.cardId] = t; });
-  assert.equal(Object.keys(byCard).length, 3, '应有 3 张演示单（无单的那张不进库），实际 ' + Object.keys(byCard).length);
+  assert.equal(Object.keys(byCard).length, 4, '应有 4 张演示单（无单的那几张不进库），实际 ' + Object.keys(byCard).length);
   assert.equal(byCard['JX-2026-000091'], undefined, '000091 应无工单');
   assert.equal((byCard['JX-2026-000133'] || {}).stage, 'pending', '000133 应待处理');
+  assert.equal((byCard['JX-2026-000141'] || {}).stage, 'done', '000141 应已结单');
+  assert.equal((byCard['JX-2026-000141'] || {}).auditStatus, '通过', '000141 审核状态应为通过');
+  assert.match(CAT.rowActionHtml('JX-2026-000141'), /已核实/, '000141 操作列应为「已核实」');
   assert.equal((byCard['JX-2026-000093'] || {}).stage, 'reviewing', '000093 应待复核');
   assert.equal((byCard['JX-2026-000118'] || {}).stage, 'done', '000118 应已结单');
+  /* 2026-12-21 新增的无单卡：操作列应为「审核」（可派单） */
+  for (const card of ['JX-2026-000145', 'JX-2026-000152', 'JX-2026-000158']) {
+    assert.equal(byCard[card], undefined, card + ' 应无工单');
+    const h = CAT.rowActionHtml(card);
+    assert.match(h, /data-cat="cat:dispatch"/, card + ' 应渲染派单按钮: ' + h);
+    assert.match(h, />审核</, card + ' 文案应为「审核」: ' + h);
+  }
   /* 待复核 / 已结单 两单要带完整处理结果，弹窗里才看得出「已处理」 */
   const rev = byCard['JX-2026-000093'];
   assert.ok(rev.fixResult, '待复核单应有处理结果');
@@ -102,7 +112,7 @@ check('演示数据：4 张错卡铺开四种状态（无单 / 待处理 / 待�
   const pend = byCard['JX-2026-000133'];
   assert.equal(pend.fixResult || '', '', '待处理单不应带处理结果');
   assert.equal((pend.rectifications || []).length, 0, '待处理单不应带整改记录');
-  return 'pending / reviewing / done 各 1 张';
+  return 'pending ×1 / reviewing ×1 / done ×2，无单 ×4';
 });
 
 check('§2.5 操作列三态齐全：审核 / 审核中 / 已核实', () => {
@@ -350,6 +360,7 @@ check('派单：弹窗渲染完整 + 填写意见后真正落库', () => {
   const created = ticketByCard(CAT, 'JX-2026-000091');
   assert.ok(created, '未生成 000091 的工单');
   assert.equal(created.stage, 'pending', '新工单应为待处理');
+  assert.match(created.log[0].note, /^演示：/, '演示卡点的审核应标记为演示单');
   const rowNow = CAT.rowActionHtml('JX-2026-000091');
   assert.equal(rowNow.indexOf('cat:dispatch'), -1, '派单后不应再有派单按钮: ' + rowNow);
   assert.match(rowNow, /审核中/, '派单后文案应为「审核中」: ' + rowNow);
@@ -482,6 +493,27 @@ check('存量清理：错卡池 4 张卡上的历史测试工单被撤销，让�
   assert.match(CAT.rowActionHtml('JX-2026-000091'), /cat:dispatch/, '000091 应回到可派单态');
   assert.match(CAT.rowActionHtml('JX-2026-000118'), /已核实/, '000118 应显示已核实');
   return '4 张旧单撤销，四态铺开';
+});
+
+check('2026-12-21 演示卡审核后刷新还原，不保留真实状态', () => {
+  const first = boot();
+  first.CAT.openDispatch('JX-2026-000145');
+  const m = first.document.querySelector('.cat-modal');
+  m.querySelector('[data-cat="cat:audit-status"]').value = '通过';
+  m.querySelector('[data-cat="cat:opinion"]').value = '演示态刷新还原验证';
+  m.querySelector('[data-cat="cat:dispatch-ok"]').click();
+  closeModals(first.document);
+  const created = ticketByCard(first.CAT, 'JX-2026-000145');
+  assert.ok(created, '演示卡派单后本次会话应立即可见');
+  assert.match(created.log[0].note, /^演示：/, '新派工单应带演示标记');
+  boot.keepStore = first.store;
+  const second = boot();
+  boot.keepStore = null;
+  assert.equal(ticketByCard(second.CAT, 'JX-2026-000145'), null, '刷新后 000145 应回到无工单');
+  assert.match(second.CAT.rowActionHtml('JX-2026-000145'), /cat:dispatch/, '刷新后应重新可审核');
+  assert.equal(ticketByCard(second.CAT, 'JX-2026-000133').stage, 'pending', '其它演示基线保持');
+  assert.equal(ticketByCard(second.CAT, 'JX-2026-000141').stage, 'done', '已核实演示基线保持');
+  return '通过态派单 → 刷新回到无单';
 });
 
 check('语法与加载期无异常（bootRepair 已执行）', () => {

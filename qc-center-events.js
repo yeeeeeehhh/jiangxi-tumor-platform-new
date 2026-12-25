@@ -164,6 +164,96 @@
     return false;
   }
 
+  /* ---------------- 修正后数据 · 字段格式校验 ----------------
+     处理弹窗只有一个输入框，但要校验的是「这个偏差对应的画像字段」的格式。
+     字段 key 优先取事件自带的 portraitField / sourceRule，取不到再从画像问题清单
+     (SP_QC_API.issueOf) 里取首个命中字段。拿到 key 后用 SP_QC_API.fieldMeta 读
+     类型 / 可选值，决定校验规则与提示文案，错误直接贴在输入框上并带上字段名。 */
+  /* 描述关键词 → 画像字段：种子事件没带 portraitField，按问题描述判断这条偏差
+     实际指向哪个字段，比取 issueOf 的第一个缺失字段更贴合语义。
+     顺序即优先级：越具体的词放越前，避免「病理分级」被「病理」先命中成病理类型。 */
+  var FIX_FIELD_HINTS = [
+    { re: /形态码|ICD-O|8041|小细胞癌|形态学/, key: 'icdo3morph', label: 'ICD-O-3 形态码', type: '文本' },
+    { re: /部位码|ICD-10|原发部位/, key: 'icd10', label: 'ICD-10', type: '文本' },
+    { re: /病理分级|中分化|低分化|高分化|分级/, key: 'grade', label: '病理分级', type: '文本' },
+    { re: /病理报告|病理依据|病理类型|分子病理/, key: 'path', label: '病理类型', type: '文本' },
+    { re: /远处转移|分期|TNM|IV\s*期|Ⅲ|Ⅳ/, key: 'stage', label: '分期期别', type: '分类' },
+    { re: /死亡日期|死亡登记|死亡时间/, key: 'deathDate', label: '死亡日期', type: '日期' },
+    { re: /末次随访|末次联系|失访/, key: 'lastfu', label: '末次随访日期', type: '日期' },
+    { re: /随访状态/, key: 'followstate', label: '随访状态', type: '分类' },
+    { re: /手术日期|确诊日期|首次治疗|操作日期/, key: 'tfirst', label: '首次治疗日期', type: '日期' },
+    { re: /靶向治疗|治疗方式|放疗|免疫治疗|内分泌治疗/, key: '__modes', label: '治疗方式', type: '多值' },
+    { re: /报告卡编号|串号|身份证号/, key: '', label: '报告卡信息', type: '文本' }
+  ];
+
+  function fixFieldMeta(e) {
+    if (!e) return null;
+    var api = window.SP_QC_API;
+    var rid = (e.recordRef || {}).recordId || '';
+    var it = (api && typeof api.issueOf === 'function' && rid) ? api.issueOf(rid) : null;
+    var desc = String(e.description || e.summary || '');
+    /* 修正值取自画像要素关联的编码体系字典项（无字典项时回退画像分类选值） */
+    function withFixOptions(meta) {
+      if (meta) meta.fixOptions = (api && typeof api.fieldFixOptions === 'function') ? api.fieldFixOptions(meta.key) : [];
+      return meta;
+    }
+    /* 1) 事件自带的字段 key 最可靠 */
+    var key = e.portraitField || e.sourceRule || '';
+    var meta = (key && api && typeof api.fieldMeta === 'function') ? api.fieldMeta(key) : null;
+    if (meta) return withFixOptions(meta);
+    /* 2) 按描述关键词判断偏差字段 */
+    for (var i = 0; i < FIX_FIELD_HINTS.length; i++) {
+      var h = FIX_FIELD_HINTS[i];
+      if (!h.re.test(desc)) continue;
+      if (!h.key) return { key: '', label: h.label, type: h.type, options: null, fixOptions: [] };
+      var m = (api && typeof api.fieldMeta === 'function') ? api.fieldMeta(h.key) : null;
+      if (m) return withFixOptions(m);
+      return withFixOptions({ key: h.key, label: h.label, type: h.type, options: null });
+    }
+    /* 3) 兜底：从画像问题清单取首个命中字段 */
+    if (it && it.missing && it.missing.length) return withFixOptions({ key: it.missing[0].key, label: it.missing[0].label, type: '文本', options: null });
+    return null;
+  }
+
+  /* 按字段类型给出格式要求文案，写在输入框下方，提交前就知道该填什么格式 */
+  function fixFormatHint(meta) {
+    if (!meta) return '请按画像字段的原始格式填写修正后的准确值。';
+    var opts = meta.options;
+    if (meta.type === '日期') return '格式：YYYY-MM-DD，如 2026-03-18。';
+    if (meta.type === '数值') return '请填写有效数字' + (meta.key === 'age' ? '（0–120）' : '') + '。';
+    if (meta.type === '分类' && opts && opts.length) return '请从以下取值中选一个：' + opts.join('、') + '。';
+    if (meta.type === '多值') return '多个值请用「、」分隔。';
+    return '请按「' + E(meta.label) + '」的原始格式填写修正后的准确值。';
+  }
+
+  /* 校验修正后数据的格式；返回错误文案或 null（通过）。
+     只校验格式，不校验业务真伪——业务判断由后面的验证环节做。 */
+  function validateFixValue(meta, value) {
+    value = String(value == null ? '' : value).trim();
+    if (!value) return '请填写修正后数据';
+    if (!meta) return null;
+    if (meta.type === '日期') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return '日期格式应为 YYYY-MM-DD';
+      var d = new Date(value);
+      if (isNaN(d.getTime())) return '日期格式应为 YYYY-MM-DD';
+    }
+    if (meta.type === '数值') {
+      var n = Number(value);
+      if (!isFinite(n)) return '请输入有效数字';
+      if (meta.key === 'age' && (n < 0 || n > 120)) return '年龄应在 0–120 岁之间';
+    }
+    /* 有画像要素关联编码体系给出的下拉选项时，只按这套选项校验，
+       不再叠加旧的 meta.options 枚举——两套取值打架会让下拉里的合法值被误判为错误 */
+    if (meta.fixOptions && meta.fixOptions.length) {
+      if (meta.fixOptions.indexOf(value) < 0) return '请从下拉框选择一个规范值';
+      return null;
+    }
+    if (meta.type === '分类' && meta.options && meta.options.length) {
+      if (meta.options.indexOf(value) < 0) return '取值应为：' + meta.options.join('、') + ' 之一';
+    }
+    return null;
+  }
+
   /* ---------------- 上游原始患者记录（specialty-portrait.js 暴露 tumorEvents），惰性取 ---------------- */
   function records() {
     var list = window.tumorEvents;
@@ -181,9 +271,9 @@
     return QCC.db.events.slice();
   }
 
-  /* 无责任人且可指派的事件：待分配，或待分配超时后的「已升级 + 无责任人」 */
+  /* 无责任人事件不再走人工指派：归属已按户籍自动落到登记处，打开即可直接填修正。 */
   function isAssignable(e) {
-    return !!e && !e.ownerId && (e.status === '待分配' || e.status === '已升级');
+    return false;
   }
   function isClosed(e) { return !!e && e.status === '关闭'; }
 
@@ -249,6 +339,11 @@
     /* 精确状态：只由外部跳转预设（绩效页监控磁贴）写入，不进下拉、不在界面上露出 */
     if (LIST_F.evExact) list = list.filter(function (e) { return e.status === LIST_F.evExact; });
     if (LIST_F.evfOverdue) list = list.filter(function (e) { return e.status === '已升级'; });
+    /* 来源筛选：只认显式标记为 true 的终末画像质控记录，其它来源均归为非终末画像 */
+    if (LIST_F.evfTerminal) {
+      var wantTerminal = LIST_F.evfTerminal === '1';
+      list = list.filter(function (e) { return (e.terminalPortrait === true) === wantTerminal; });
+    }
 
     var key = LIST_SORT.key, dir = LIST_SORT.dir === 'asc' ? 1 : -1;
     list.sort(function (a, b) {
@@ -290,8 +385,10 @@
           ' placeholder="事件编号 / 偏差原因 / 患者" oninput="QCC.evSearch(this)"></div>' +
         '<div class="form-group"><label>状态</label>' + statusSelect() + '</div>' +
         '<div class="form-group"><label>告警级别</label>' + levelSelect() + '</div>' +
+        '<div class="form-group"><label>是否终末画像</label>' + terminalSelect() + '</div>' +
         '<div class="form-group"><label>超时</label>' + overdueSelect() + '</div>' +
         '<div class="sp-filter-actions">' +
+          '<button type="button" class="btn btn-outline btn-sm" data-qcc="evWarningReport">导出</button>' +
           '<button type="button" class="btn btn-ghost btn-sm" data-qcc="evFilterReset">重置筛选</button>' +
         '</div>' +
       '</div>';
@@ -323,6 +420,13 @@
       { value: '警告', label: '警告' },
       { value: '严重', label: '严重' }
     ], LIST_F.evfLevel);
+  }
+  /* 来源区分：终末画像质控退回的事件为「是」，人工 / 规则扫描等其它来源为「否」 */
+  function terminalSelect() {
+    return selectHtml('evfTerminal', [
+      { value: '1', label: '仅终末画像' },
+      { value: '0', label: '非终末画像' }
+    ], LIST_F.evfTerminal);
   }
 
   function sortTh(label, key) {
@@ -376,6 +480,10 @@
     /* 事件编号打头：处理人手里拿到的就是这个号，先看到它再对上画像 */
     var idCell = '<td class="qcc-nowrap"><span class="qcc-mono qce-id">' + E(e.id) + '</span></td>';
     var patientCell = '<td class="qce-td-patient">' + E(ref.patient || '—') + '</td>';
+    /* 来源字段与筛选同口径：只有终末画像质控退回生成的记录显示「是」 */
+    var isTerminal = e.terminalPortrait === true;
+    var terminalCell = '<td class="qce-nowrap qce-td-terminal">' +
+      QCC.badge(isTerminal ? '是' : '否', isTerminal ? 'badge-info' : 'badge-neutral') + '</td>';
     var closed = isClosed(e);
     var act = opBtn(closed ? '查看' : '处理', 'evOpenDrawer', e.id, closed ? 'btn-ghost' : 'btn-primary');
     return '<tr class="qce-row' + (e.status === '已升级' ? ' qcc-row-high' : '') + (OPEN_ID === e.id ? ' is-open' : '') + '">' +
@@ -383,6 +491,7 @@
       cardCell +
       '<td class="qce-td-sum" title="' + E(e.summary) + '">' + E(e.summary) + '</td>' +
       patientCell +
+      terminalCell +
       '<td class="qce-td-dept">' + E(e.hospital || e.dept || '—') + '</td>' +
       '<td class="qce-td-handler">' + handlerOf(e) + '</td>' +
       '<td class="qce-nowrap">' + levelBadge(e) + '</td>' +
@@ -421,10 +530,6 @@
     var start = (LIST_PAGE - 1) * PAGE_SIZE;
     var rows = list.slice(start, start + PAGE_SIZE).map(listRow).join('');
 
-    /* 页头不放按钮：导出由「修正日志 ▸ 导出样本」承担，本页只看队列。
-       时限与升级设置在「专科画像 ▸ 画像配置 ▸ 事中核验规则库」面板头部；手工登记入口不暴露。 */
-    var actions = '';
-
     var body = listFilters() +
       (rows
         ? '<div class="table-wrap"><table class="data-table qce-table"><thead><tr>' +
@@ -432,6 +537,7 @@
             '<th>画像编号</th>' +
             '<th>偏差原因</th>' +
             '<th>患者</th>' +
+            '<th>是否终末画像</th>' +
             '<th>责任人/单位</th>' +
             '<th>处理人</th>' +
             '<th>告警级别</th>' +
@@ -444,7 +550,6 @@
     return QCC.page({
       id: 'qcc-events',
       title: '偏差事件',
-      actions: actions,
       body: body
     });
   }
@@ -478,26 +583,97 @@
     return '患者：' + (ref.patient || '—') + '；报告卡：' + (ref.cardNo || '—');
   }
 
-  /* 修正记录卡：逐条列出本次闭环的修正与验证结论。
-     修正前 / 修正后各占一行、带标签——已处理的事件点「查看」，
-     第一眼要看到的就是「原来是什么、改成了什么」，不再用一条删除线箭头糊过去。 */
-  function correctionCard(c) {
-    var flag = c.result === '通过' ? 'badge-success' : (c.result === '不通过' ? 'badge-danger' : 'badge-neutral');
-    var same = String(c.before == null ? '' : c.before) === String(c.after == null ? '' : c.after);
-    return '<div class="qce-correction">' +
-      '<div class="qce-cx-head"><span class="qcc-mono qcc-muted">' + E(c.id) + '</span>' +
-        QCC.badge(c.result || '待验证', flag) + '</div>' +
-      '<div class="qce-cx-diff">' +
-        '<div class="qce-cx-line"><span class="qce-cx-k">修正前</span>' +
-          '<span class="qce-cx-v' + (same ? ' is-same' : '') + '">' + E(c.before || '—') + '</span></div>' +
-        '<div class="qce-cx-line"><span class="qce-cx-k">修正后</span>' +
-          '<span class="qce-cx-v is-new">' + E(c.after || '—') + '</span></div>' +
-      '</div>' +
-      '<div class="qce-cx-reason">原因：' + E(c.reason || '—') + '</div>' +
-      (c.rejectReason ? '<div class="qce-cx-reject">驳回原因：' + E(c.rejectReason) + '</div>' : '') +
-      '<div class="qce-cx-meta">提交人：' + E(c.by) + ' · ' + E(c.at) +
-        (c.verifier ? ' ｜ 验证人：' + E(c.verifier) + ' · ' + E(c.verifiedAt) : '') + '</div>' +
-      '</div>';
+  /* ---------------- 处理记录 ----------------
+     偏差事件弹窗在动作区下面放一块「处理记录」：横向表格，一条质控处理一行，
+     字段与知识库「修正记录」表一致：事件编号、画像编号、偏差原因、修正前值、
+     修正后值、验证结果、处理人、修正时间。表头只出现一次，行内不再重复字段名。
+     知识库表的「操作 ▸ 沉淀为知识条目」是知识库页的动作，不搬进处理弹窗。 */
+  var HANDLE_COLS = [
+    { label: '事件编号', width: '118px' },
+    { label: '画像编号', width: '102px' },
+    { label: '偏差原因', width: '' },
+    { label: '修正前值', width: '186px' },
+    { label: '修正后值', width: '206px' },
+    { label: '验证结果', width: '92px' },
+    { label: '处理人', width: '84px' },
+    { label: '修正时间', width: '136px' }
+  ];
+
+  /* 修正前 / 修正后两格：同值不画删除线；有变化的旧值红删、新值绿粗；
+     空值给 —，不编造。 */
+  function diffPair(beforeRaw, afterRaw) {
+    var before = beforeRaw == null ? '' : String(beforeRaw);
+    var after = afterRaw == null ? '' : String(afterRaw);
+    if (before === after) {
+      return {
+        before: '<span class="qcc-diff-same">' + E(before || after || '—') + '</span>',
+        after: '<span class="qcc-diff-same">' + E(after || before || '—') + '</span>'
+      };
+    }
+    return {
+      before: before ? '<del class="qcc-diff-old">' + E(before) + '</del>' : '<span class="qcc-muted">—</span>',
+      after: after ? '<ins class="qcc-diff-new">' + E(after) + '</ins>' : '<span class="qcc-muted">—</span>'
+    };
+  }
+
+  /* 一条人工修正记录 → 表格一行（8 列） */
+  function handleLogRow(e, c) {
+    var pid = (e.recordRef || {}).recordId || '';
+    var result = c.result || '待验证';
+    var flag = result === '通过' ? 'badge-success' : (result === '不通过' ? 'badge-danger' : 'badge-neutral');
+    var d = diffPair(c.before, c.after);
+    return '<tr>' +
+      '<td class="qce-hlog-eid qcc-mono">' + E(c.eventId || e.id) + '</td>' +
+      '<td class="qce-hlog-pid qcc-mono">' + (pid ? E(pid) : '—') + '</td>' +
+      '<td>' + E(c.reason || e.summary || '—') +
+        (c.rejectReason ? '<div class="qce-hlog-reject">驳回原因：' + E(c.rejectReason) + '</div>' : '') + '</td>' +
+      '<td>' + d.before + '</td>' +
+      '<td>' + d.after + '</td>' +
+      '<td>' + QCC.badge(result, flag) + '</td>' +
+      '<td class="qce-hlog-nowrap">' + E(c.by || '—') + '</td>' +
+      '<td class="qce-hlog-nowrap">' + E(c.at || '—') + '</td>' +
+      '</tr>';
+  }
+
+  /* 没有人工修正、但已由系统自动闭环的事件：同样铺一行，处理人写「系统同步」，
+     修正前 / 修正后由 sysClosePair 如实取值，不摆空表。 */
+  function sysLogRow(e) {
+    var pid = (e.recordRef || {}).recordId || '';
+    var p = sysClosePair(e);
+    var d = diffPair(p.before, p.after);
+    var tl = e.timeline || [];
+    var lastAt = '';
+    for (var i = tl.length - 1; i >= 0; i--) { if (tl[i] && tl[i].t) { lastAt = tl[i].t; break; } }
+    return '<tr>' +
+      '<td class="qce-hlog-eid qcc-mono">' + E(e.id) + '</td>' +
+      '<td class="qce-hlog-pid qcc-mono">' + (pid ? E(pid) : '—') + '</td>' +
+      '<td>' + E(e.summary || '—') + '<div class="qce-hlog-note">无人工修正，由系统按口径自动闭环</div></td>' +
+      '<td>' + E(p.before) + '</td>' +
+      '<td>' + E(p.after) + '</td>' +
+      '<td><span class="qcc-muted">—</span></td>' +
+      '<td class="qce-hlog-nowrap">系统同步</td>' +
+      '<td class="qce-hlog-nowrap">' + E(lastAt || e.createdAt || '—') + '</td>' +
+      '</tr>';
+  }
+
+  /* 处理记录整节：表头固定 8 列；默认按提交时间倒序（与修正日志同一排序）。
+     新提交的修正立即出现，验证结论由流程回写到对应记录上。 */
+  function handleLogSection(e) {
+    var list = QCC.eventCorrections(e.id);
+    var closedRow = (!list.length && isDone(e)) ? sysLogRow(e) : '';
+    var n = list.length ? list.length + ' 条' : (closedRow ? '系统同步' : '0 条');
+    var cols = HANDLE_COLS.map(function (c) { return '<col' + (c.width ? ' style="width:' + c.width + '"' : '') + '>'; }).join('');
+    var head = HANDLE_COLS.map(function (c) { return '<th>' + E(c.label) + '</th>'; }).join('');
+    var rows = list.length
+      ? list.map(function (c) { return handleLogRow(e, c); }).join('')
+      : closedRow;
+    var body = rows
+      ? '<div class="table-wrap"><table class="data-table qce-hlog-table"><colgroup>' + cols + '</colgroup>' +
+        '<thead><tr>' + head + '</tr></thead><tbody>' + rows + '</tbody></table></div>'
+      : '<div class="qce-hlog-empty">暂无处理记录，提交修正后在此留痕。</div>';
+    return '<section class="qce-sec qce-hlog">' +
+      '<div class="qce-sec-hd">处理记录<span class="qce-sec-n">' + E(n) + '</span></div>' +
+      body + '</section>';
   }
 
   /* 没有人工修正记录、但确实已经处理完的事件（口径收紧自动关闭 / 画像侧补录后自动闭环），
@@ -528,54 +704,53 @@
     var p = sysClosePair(e);
     return '<div class="qce-correction">' +
       '<div class="qce-cx-diff">' +
-        '<div class="qce-cx-line"><span class="qce-cx-k">修正前</span>' +
+        '<div class="qce-cx-line"><span class="qce-cx-k">修正前值</span>' +
           '<span class="qce-cx-v">' + E(p.before) + '</span></div>' +
-        '<div class="qce-cx-line"><span class="qce-cx-k">修正后</span>' +
+        '<div class="qce-cx-line"><span class="qce-cx-k">修正后值</span>' +
           '<span class="qce-cx-v is-new">' + E(p.after) + '</span></div>' +
       '</div>' +
       '</div>';
   }
 
-  /* 抽屉正文：只讲两件事——出了什么问题、该填什么。
-     已经处理完的事件，修正前后直接排在问题描述下面（查看就是来对这两个值的）；
-     处理中的事件则先给表单、修正记录压后。
+  /* 抽屉正文：保持简洁——出了什么问题（问题描述）、该填什么（动作区），
+     下面固定跟「处理记录」：质控处理的留痕，字段与修正日志一致。
+     动作区仍按状态只给一个动作组，处理完由流程回写处理记录，不另加说明块。
      没有徽标抬头、没有环节节点条、没有事件信息四格、没有时间线：
      那些在列表行和修正日志里都查得到。 */
   function drawerBody(e) {
-    var corrList = QCC.eventCorrections(e.id);
     var desc = (e.description && e.description !== e.summary) ? e.description : (e.description || e.summary || '');
-    var done = isDone(e);
-    var corrSec = corrList.length
-      ? '<section class="qce-sec"><div class="qce-sec-hd">修正前后<span class="qce-sec-n">' +
-          corrList.length + ' 条</span></div>' + corrList.map(correctionCard).join('') + '</section>'
-      : (done
-          ? '<section class="qce-sec"><div class="qce-sec-hd">修正前后<span class="qce-sec-n">系统同步</span></div>' +
-            sysCloseCard(e) + '</section>'
-          : '');
+    var advice = eventAdvice(e);
     var act = rowActionHtml(e);
+    var origin = '';
+    if (e.terminalPortrait === true) {
+      var archId = e.archiveId || (e.recordRef || {}).archiveId || '';
+      var round = e.archiveRound != null ? e.archiveRound : (e.recordRef || {}).archiveRound;
+      origin = '<div class="qce-origin">' + QCC.badge('终末画像', 'badge-info') +
+        '<span class="qce-origin-txt">质控退回' +
+          (round != null && round !== '' ? ' · 第 ' + E(round) + ' 轮' : '') +
+          (archId ? ' · 归档记录 ' + E(archId) : '') + '</span>' +
+        (archId ? '<button type="button" class="btn btn-sm btn-ghost" data-qcc="arcOpen" data-arg="' +
+          E(archId) + '">查看归档记录</button>' : '') +
+        '</div>';
+    }
     return '<div class="qce-drawer">' +
-      '<section class="qce-sec"><div class="qce-sec-hd">问题描述</div>' +
+      '<section class="qce-sec"><div class="qce-sec-hd">问题描述</div>' + origin +
         '<p class="qce-desc">' + E(desc) + '</p></section>' +
-      (done ? corrSec : '') +
+      (advice ? '<section class="qce-sec"><div class="qce-sec-hd">处理建议</div>' +
+        '<p class="qce-desc qce-advice">' + E(advice) + '</p></section>' : '') +
       (act ? '<div class="qce-act">' + act + '</div>' : '') +
-      (done ? '' : corrSec) +
+      handleLogSection(e) +
       '</div>';
   }
 
   /* 抽屉里的动作区：按状态永远只有一个动作组，不会出现空态
-       待分配 / 已升级无责任人 → 自动归属展示（按户籍路由到登记处，时限 / 升级）
-       处理中 / 已升级        → 提交修正表单
+       待分配 / 处理中 / 已升级 → 直接提交修正（不再要求先人工指派责任人；
+       无责任人事件已按户籍自动归属到登记处，打开即可填修正）
        已修正                 → 验证通过 / 验证不通过
        已验证                 → 关闭事件
        关闭                   → 只读 */
   function rowActionHtml(e) {
-    if (isAssignable(e)) {
-      var r = QCC.routeRegistry(e);
-      return '<div class="qce-act-title">自动分派归属</div>' +
-        '<div class="qcc-hint">归属已按患者户籍地自动分派至 <b>' + E(r.org) + '</b>，责任人由登记处内部接单；本窗口不修改数据。</div>' +
-        assignPanelBody(e);
-    }
-    if (e.status === '处理中' || e.status === '已升级') return fixForm(e);
+    if (e.status === '待分配' || e.status === '处理中' || e.status === '已升级') return fixForm(e);
     if (e.status === '已修正') {
       return '<div class="qcc-hint">对照上面的修正前后值与原始单据核实：通过则进入「已验证」，不通过则退回「处理中」重新修正。</div>' +
         '<div class="qce-act-btns">' +
@@ -617,16 +792,67 @@
     '</div>';
   }
 
+  /* 处理建议：优先取画像侧规则的「修改建议」（verify.message / abnormal.suggest / missing.hint），
+     每条只展示当前事件命中的那一条；取不到再退回事件描述里的「建议：…」兜底。 */
+  function eventAdvice(e) {
+    var api = window.SP_QC_API;
+    if (api && typeof api.issueOf === 'function' && e) {
+      try {
+        if (e.trigger === 'scan' && (e.ruleMessage || e.message)) return String(e.ruleMessage || e.message);
+        var recordId = (e.recordRef && e.recordRef.recordId) || e.id || '';
+        var it = api.issueOf(recordId) || {};
+        var ruleId = e.ruleCode || e.sourceRule || (e.recordRef || {}).ruleCode || '';
+        var field = e.portraitField || '';
+        var hitRule = null;
+        (it.verify || []).some(function (v) {
+          if (ruleId && String(v.ruleId) === String(ruleId)) { hitRule = v; return true; }
+          if (field && String(v.field) === String(field)) { hitRule = v; return true; }
+          return false;
+        });
+        if (hitRule && hitRule.message) return String(hitRule.message);
+        var hitAb = null;
+        (it.abnormal || []).some(function (a) {
+          if (ruleId && String(a.ruleId) === String(ruleId)) { hitAb = a; return true; }
+          return false;
+        });
+        if (hitAb && hitAb.suggest) return String(hitAb.suggest);
+        var hitMiss = null;
+        (it.missing || []).some(function (m) {
+          if (field && String(m.key) === String(field)) { hitMiss = m; return true; }
+          return false;
+        });
+        if (hitMiss && hitMiss.hint) return String(hitMiss.hint);
+      } catch (err) { /* 画像模块未加载时忽略，按事件描述兜底 */ }
+    }
+    var desc = String((e && e.description) || '');
+    var m = /建议[：:]([^\n。]+)/.exec(desc);
+    return m ? m[1].trim() : '';
+  }
+
   /* ---------------- 提交修正表单 ---------------- */
   /* 处理弹窗只让填一样东西：修正后数据。
      修正原因不再让人手填——问题描述本身就是依据，提交时自动带过去，
      修正日志 / 知识库的「原因」列因此不会空。 */
   function fixForm(e) {
-    return '<div class="qce-fix-panel">' +
-      QCC.field({
-        id: 'evFixAfter', label: '修正后数据', required: true,
-        placeholder: '填写修正后的准确值，如「形态码 8041/3（小细胞癌）」'
-      }) +
+    var meta = fixFieldMeta(e);
+    var label = meta && meta.label ? ('修正后数据（' + meta.label + '）') : '修正后数据';
+    var hint = fixFormatHint(meta);
+    var opts = meta && meta.fixOptions ? meta.fixOptions : [];
+    var fld = { id: 'evFixAfter', label: label, required: true };
+    if (opts.length) {
+      /* 画像要素关联了编码体系：直接下拉选字典维护的规范值，不手填 */
+      fld.type = 'select';
+      fld.options = opts;
+      fld.value = '';
+      fld.placeholder = '请选择修正后的规范值';
+      hint = '从下拉框选择该字段关联编码体系中的规范值。';
+    } else {
+      fld.placeholder = meta && meta.options && meta.options.length
+        ? ('如「' + meta.options[0] + '」')
+        : '填写修正后的准确值，如「形态码 8041/3（小细胞癌）」';
+    }
+    fld.hint = hint;
+    return '<div class="qce-fix-panel">' + QCC.field(fld) +
       '<div class="qcc-form-foot">' +
         '<button type="button" class="btn btn-primary" data-qcc="evFixSubmit" data-arg="' + E(e.id) + '">提交修正</button>' +
       '</div></div>';
@@ -665,8 +891,8 @@
       wide: true,
       title: '登记偏差事件',
       body:
-        '<div class="qcc-hint qce-new-hint">在原始单据上发现问题后登记，事件进入「待分配」。' +
-          '归属按患者户籍地自动分派到对应登记处，无需人工指派；规则扫描命中的问题会自动进入本列表。</div>' +
+        '<div class="qcc-hint qce-new-hint">在原始单据上发现问题后登记，事件进入「处理中」。' +
+          '归属按患者户籍地自动分派到对应登记处，无需人工指派，登记后即可直接填写修正；规则扫描命中的问题会自动进入本列表。</div>' +
         '<div class="qcc-form-grid">' +
           QCC.field({
             id: 'evNewSummary', label: '偏差原因', required: true, wide: true,
@@ -874,6 +1100,8 @@
       drawer = QCC.drawer({
         title: '偏差事件 · ' + OPEN_ID,
         body: '',
+        /* 处理记录是与修正日志同构的 8 列表格，弹窗放宽到能横铺整表，不折成卡片 */
+        wide: true,
         onClose: function () { drawer = null; OPEN_ID = ''; rerenderList(); }
       });
     }
@@ -996,19 +1224,97 @@
 
   QCC.evExport = function () {
     var list = filteredEvents();
-    var rows = [['事件编号', '偏差原因', '来源', '患者', '画像编号', '责任人/单位', '处理人', '告警级别', '状态', '处理时限', '创建时间']];
+    var rows = [['事件编号', '偏差原因', '来源', '是否终末画像', '患者', '画像编号', '责任人/单位', '处理人', '告警级别', '状态', '处理时限', '创建时间']];
     list.forEach(function (e) {
       var ref = e.recordRef || {};
       var corrs = (QCC.db.corrections || []).filter(function (c) { return c.eventId === e.id; });
       var handler = corrs.length ? (corrs[0].by || '') : '—';
       rows.push([
-        e.id, e.summary, e.source || '', ref.patient || '', ref.cardNo || '',
+        e.id, e.summary, e.source || '', e.terminalPortrait === true ? '是' : '否', ref.patient || '', ref.cardNo || '',
         e.hospital || e.dept || '', handler, levelLabel(e.severity || '一般'), statusBinText(e),
         QCC.countdown(e.dueAt).text, e.createdAt
       ]);
     });
     downloadCsv('偏差事件_' + QCC.today() + '.csv', rows);
     QCC.toast('已导出 ' + list.length + ' 条事件');
+  };
+
+  /* ============================================================================
+   * 质控预警报告：按当前筛选的事件队列生成，预览后可导出 CSV 表格或打印为 PDF。
+   * ========================================================================== */
+  function warningStats(list) {
+    var sev = { '提示': 0, '警告': 0, '严重': 0 }, done = 0, over = 0, terminal = 0;
+    list.forEach(function (e) {
+      sev[levelLabel(e.severity || '一般')]++;
+      if (isDone(e)) done++;
+      var cd = QCC.countdown(e.dueAt);
+      if (!isDone(e) && cd && /超时/.test(cd.text || '')) over++;
+      if (e.terminalPortrait === true) terminal++;
+    });
+    return { total: list.length, sev: sev, done: done, pending: list.length - done, over: over, terminal: terminal };
+  }
+  function warningRows(list) {
+    var rows = [['序号', '事件编号', '画像编号', '患者', '偏差原因', '是否终末画像', '责任人/单位', '处理人', '告警级别', '状态', '处理时限', '创建时间']];
+    list.forEach(function (e, i) {
+      var ref = e.recordRef || {};
+      var corrs = (QCC.db.corrections || []).filter(function (c) { return c.eventId === e.id; });
+      var handler = corrs.length ? (corrs[0].by || '') : (e.ownerName || '—');
+      rows.push([i + 1, e.id, ref.cardNo || '', ref.patient || '', e.summary || '',
+        e.terminalPortrait === true ? '是' : '否', e.hospital || e.dept || '', handler,
+        levelLabel(e.severity || '一般'), statusBinText(e), QCC.countdown(e.dueAt).text, e.createdAt]);
+    });
+    return rows;
+  }
+  var REP_MODAL = null;
+  QCC.evWarningReport = function () {
+    QCC.reload();
+    var list = filteredEvents();
+    if (!list.length) { QCC.toast('当前筛选条件下没有事件，无法生成报告', 'error'); return; }
+    var s = warningStats(list);
+    var head = '<div class="qewr-doc" id="qewrDoc">' +
+      '<div class="qewr-title">质控预警报告</div>' +
+      '<div class="qewr-sub">数据质控中心 · 偏差事件预警 · 生成时间 ' + E(QCC.now ? QCC.now() : (new Date()).toLocaleString('zh-CN', { hour12: false })) + '</div>' +
+      '<div class="qewr-sum">' +
+      '<span>事件总数 <b>' + s.total + '</b></span>' +
+      '<span>严重 <b class="lv-sev">' + s.sev['严重'] + '</b></span>' +
+      '<span>警告 <b class="lv-warn">' + s.sev['警告'] + '</b></span>' +
+      '<span>提示 <b class="lv-info">' + s.sev['提示'] + '</b></span>' +
+      '<span>已处理 <b>' + s.done + '</b></span>' +
+      '<span>未处理 <b class="lv-warn">' + s.pending + '</b></span>' +
+      '<span>已超时 <b class="lv-sev">' + s.over + '</b></span>' +
+      '<span>终末画像 <b>' + s.terminal + '</b></span>' +
+      '</div>';
+    var bodyRows = warningRows(list).slice(1).map(function (r) {
+      var lvcls = r[8] === '严重' ? 'lv-sev' : r[8] === '警告' ? 'lv-warn' : 'lv-info';
+      var cells = r.map(function (v, i) {
+        return i === 8 ? '<td><span class="' + lvcls + '">' + E(v) + '</span></td>' : '<td>' + E(v) + '</td>';
+      });
+      return '<tr>' + cells.join('') + '</tr>';
+    }).join('');
+    var table = '<table class="qewr-table"><thead><tr>' +
+      ['序号', '事件编号', '画像编号', '患者', '偏差原因', '终末画像', '责任人/单位', '处理人', '级别', '状态', '处理时限', '创建时间']
+        .map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + bodyRows + '</tbody></table>';
+    var foot = '<div class="qewr-foot">本报告按当前筛选条件生成，反映生成时点的偏差事件预警状态；处理结论以偏差事件中心记录为准。</div></div>';
+    REP_MODAL = QCC.modal({
+      title: '质控预警报告',
+      wide: true,
+      body: head + table + foot,
+      foot: '<button type="button" class="btn btn-ghost" data-qcc-close>关闭</button>' +
+        '<button type="button" class="btn btn-outline" data-qcc="evWarnCsv">导出表格（CSV）</button>' +
+        '<button type="button" class="btn btn-primary" data-qcc="evWarnPdf">导出 PDF</button>',
+      onClose: function () { REP_MODAL = null; }
+    });
+  };
+  QCC.evWarnCsv = function () {
+    var list = filteredEvents();
+    if (!list.length) { QCC.toast('没有可导出的事件', 'error'); return; }
+    downloadCsv('质控预警报告_' + QCC.today() + '.csv', warningRows(list));
+    QCC.toast('已导出质控预警报告表格（CSV · UTF-8 BOM）');
+  };
+  QCC.evWarnPdf = function () {
+    QCC.toast('已打开打印对话框，请在「目标打印机」中选择「另存为 PDF」');
+    setTimeout(function () { try { window.print(); } catch (e) { QCC.toast('当前环境不支持打印导出', 'error'); } }, 120);
   };
 
   /* ============================================================================
@@ -1021,9 +1327,15 @@
     /* 只校验修正后数据：原因不用填，取事件自己的问题描述 */
     var root = drawer ? drawer.el : document;
     clearErrors(root);
-    if (!after) { fail(root, 'evFixAfter', '请填写修正后数据'); return; }
-
     var e = QCC.findEvent(eventId);
+    var meta = fixFieldMeta(e);
+    var fmtErr = validateFixValue(meta, after);
+    if (fmtErr) {
+      var fieldName = meta && meta.label ? meta.label : '修正后数据';
+      fail(root, 'evFixAfter', '「' + fieldName + '」格式错误：' + fmtErr);
+      return;
+    }
+
     var reason = (e ? (e.description || e.summary || '') : '').trim();
     var res = QCC.submitCorrection(eventId, {
       before: e ? recordSnapshot(e) : '',
@@ -1112,6 +1424,7 @@
   ['evOpen', 'evBack', 'evQuick', 'evNew', 'evNewOk', 'evNewSev',
     'evSlaCfg', 'evSlaSave', 'evSlaReset',
     'evFilterReset', 'evPage', 'evSort', 'evExport',
+    'evWarningReport', 'evWarnCsv', 'evWarnPdf',
     'evOpenDrawer', 'evCloseDrawer', 'evOpenPortrait',
     'evFixSubmit', 'evVerifyPass', 'evVerifyFail', 'evVerifyFailOk', 'evClose'
   ].forEach(function (name) {
@@ -1244,6 +1557,7 @@
 
     /* ---- 列表 ---- */
     '.qce-table{width:100%;table-layout:auto}',
+    '.qce-table th,.qce-table td{padding-left:10px;padding-right:10px}',
     '.qce-table th.qce-th-sort{cursor:pointer;user-select:none}',
     '.qce-table th.qce-th-sort:hover{color:var(--primary)}',
     '.qce-td-sum{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -1251,6 +1565,10 @@
     '.qce-link{color:var(--primary);font-weight:600;text-decoration:none;white-space:nowrap}',
     '.qce-link:hover{text-decoration:underline}',
     '.qce-td-patient{font-size:13px;max-width:120px;line-height:1.35;white-space:nowrap}',
+    '.qce-td-terminal{font-size:12.5px}',
+    '.qce-origin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 10px;' +
+      'border:1px solid #d7e3f5;border-radius:6px;background:#f7faff;font-size:12.5px;color:#475569}',
+    '.qce-origin-txt{line-height:1.6;min-width:0;word-break:break-word}',
     '.qce-td-card{font-size:12.5px;max-width:150px;line-height:1.35;color:#64748b;white-space:nowrap}',
     '.qce-td-dept{font-size:13px;color:var(--color-text-body);white-space:nowrap}',
     '.qce-td-handler{font-size:13px;color:var(--color-text-body);white-space:nowrap}',
@@ -1278,6 +1596,7 @@
     /* 长文本整宽铺开，行高放宽到 1.95 */
     '.qce-desc{margin:0;padding:14px 16px;border-radius:8px;background:#f8fafc;' +
       'font-size:13.5px;line-height:1.95;color:var(--color-text-body)}',
+    '.qce-advice{background:#eff6ff;border:1px solid #dbeafe;color:#1e3a5f}',
     '.qce-act{padding:0}',
     '.qce-act-title{font-size:13px;font-weight:600;color:var(--color-text-title);margin-bottom:10px}',
     '.qce-act-btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}',
@@ -1293,9 +1612,21 @@
     '.qce-cx-v.is-same{color:#64748b}',
     '.qce-cx-v.is-new{color:#1f7a45;font-weight:600;' +
       'text-decoration:underline;text-decoration-color:#bfe0cb;text-underline-offset:3px}',
-    '.qce-cx-reason{font-size:12.5px;line-height:1.7;color:var(--color-text-body);margin-top:6px}',
     '.qce-cx-meta{font-size:12px;color:var(--color-text-muted);margin-top:6px}',
-    '.qce-cx-reject{font-size:12.5px;color:#842029;background:#fde7ea;border-radius:4px;padding:6px 9px;margin-top:6px}',
+
+    /* ---- 处理记录（偏差事件弹窗下方，字段同修正日志） ---- */
+    '.qce-hlog .table-wrap{border:1px solid var(--border);border-radius:8px;background:#fff}',
+    '.qce-hlog-table{width:100%;min-width:1000px;table-layout:fixed;margin:0;font-size:13px}',
+    '.qce-hlog-table th{height:38px;background:#f8fafc;color:#5b6673;font-weight:600;font-size:12.5px;padding:0 12px;text-align:left}',
+    '.qce-hlog-table td{height:auto;padding:10px 12px;vertical-align:top;line-height:1.6;white-space:normal;word-break:break-word;color:var(--color-text-body);border-bottom:1px solid var(--border)}',
+    '.qce-hlog-table tbody tr:last-child td{border-bottom:0}',
+    '.qce-hlog-eid{font-weight:600;color:#1e3a5f;white-space:nowrap}',
+    '.qce-hlog-pid,.qce-hlog-nowrap{white-space:nowrap}',
+    '.qce-hlog-table del.qcc-diff-old{color:#b42335;text-decoration:line-through;text-decoration-color:#e08e99}',
+    '.qce-hlog-table ins.qcc-diff-new{color:#2e7d32;font-weight:600;text-decoration:none}',
+    '.qce-hlog-reject{font-size:12px;line-height:1.6;color:#842029;background:#fde7ea;border-radius:4px;padding:3px 7px;margin-top:6px}',
+    '.qce-hlog-note{font-size:12px;line-height:1.6;color:#94a3b8;margin-top:2px}',
+    '.qce-hlog-empty{padding:14px 16px;border-radius:8px;background:#f8fafc;color:var(--color-text-muted);font-size:12.5px;line-height:1.7}',
 
     /* ---- 指派面板 ---- */
     '.qce-esc-mark{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}',
@@ -1338,7 +1669,36 @@
     '.qcc-check input{margin-top:3px;flex:0 0 auto}',
     '.qcc-check span{display:flex;flex-direction:column;gap:2px;min-width:0}',
     '.qcc-check b{font-size:13px;font-weight:600;color:var(--color-text-title)}',
-    '.qcc-check i{font-style:normal;font-size:12px;color:#64748b}'
+    '.qcc-check i{font-style:normal;font-size:12px;color:#64748b}',
+
+    /* ---- 质控预警报告 ---- */
+    '.qewr-doc{color:#1f2937;font-size:13px;line-height:1.6}',
+    '.qewr-title{font-size:20px;font-weight:700;text-align:center;color:#1e293b;margin:4px 0 6px}',
+    '.qewr-sub{text-align:center;color:#64748b;font-size:12px;margin-bottom:14px}',
+    '.qewr-sum{display:flex;flex-wrap:wrap;gap:8px 18px;padding:12px 14px;margin-bottom:14px;' +
+      'background:#f7faff;border:1px solid #dbe6f5;border-radius:6px;font-size:13px;color:#475569}',
+    '.qewr-sum b{color:#1e293b;font-size:15px;margin-left:3px}',
+    '.lv-sev{color:#dc2626!important;font-weight:600}',
+    '.lv-warn{color:#d97706!important;font-weight:600}',
+    '.lv-info{color:#2563eb!important;font-weight:600}',
+    '.qewr-table{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:auto}',
+    '.qewr-table th,.qewr-table td{border:1px solid #d7dee8;padding:6px 8px;text-align:left;' +
+      'vertical-align:top;word-break:break-word}',
+    '.qewr-table th{background:#f1f5f9;font-weight:600;color:#334155;white-space:nowrap}',
+    '.qewr-foot{margin-top:12px;color:#94a3b8;font-size:12px;line-height:1.6}',
+    /* 打印：只留报告体，隐藏导航/页头/弹窗按钮 */
+    '@media print{@page{size:A4;margin:14mm}' +
+      '.topbar,.sidebar,.breadcrumb,.qcc-head,.qcc-filter,.qcc-tabs,.qcc-head-actions,' +
+      '.qcc-modal-head,.qcc-modal-foot,.qewr-print-css{display:none!important}' +
+      '.qcc-page{display:none!important}' +
+      '.qcc-mask{position:static!important;display:block!important;background:#fff!important;padding:0!important}' +
+      '.qcc-modal{width:100%!important;max-width:none!important;max-height:none!important;' +
+      'box-shadow:none!important;border-radius:0!important}' +
+      '.qcc-modal-body{overflow:visible!important;padding:0!important}' +
+      '.qewr-table thead{display:table-header-group}' +
+      '.qewr-table tr{break-inside:avoid}' +
+      '.main-content{position:static;padding:0;overflow:visible}' +
+      'body{background:#fff}}'
   ].join('\n');
 
   var styleEl = document.createElement('style');

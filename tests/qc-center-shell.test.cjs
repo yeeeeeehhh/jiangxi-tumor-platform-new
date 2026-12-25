@@ -283,34 +283,72 @@ check('一致性校验：无差异记录返回 ok', () => {
   assert.equal(c.diffs.length, 0);
 });
 
-check('归档：有差异时未选定全部取值必须拒绝', () => {
+check('质控：归档前必须先有质控通过结果', () => {
   QCC.reset();
-  const r = QCC.doArchive('AR-2026-0001', {});
+  const r = QCC.doArchive('AR-2026-0004', { access: '仅本科室可见' });
   assert.equal(r.ok, false);
-  assert.match(r.msg, /差异未选定/);
-  assert.equal(QCC.findArchive('AR-2026-0001').status, '待归档', '拒绝时不应改变状态');
-  /* 只选一部分仍然拒绝 */
-  const half = QCC.doArchive('AR-2026-0001', { resolved: { grade: '低分化' } });
-  assert.equal(half.ok, false);
+  assert.match(r.msg, /尚未通过质控/);
+  assert.equal(QCC.findArchive('AR-2026-0004').status, '待归档');
 });
 
-check('归档：选定全部差异后可归档，取值回写三源', () => {
+check('质控：退回整改必须填写问题说明，并保持待归档状态', () => {
+  QCC.reset();
+  const bad = QCC.doQc('AR-2026-0004', { result: '退回整改', note: '' });
+  assert.equal(bad.ok, false);
+  assert.match(bad.msg, /问题说明/);
+
+  const r = QCC.doQc('AR-2026-0004', { result: '退回整改', note: '诊断依据缺失，需补病理报告' });
+  assert.equal(r.ok, true);
+  assert.equal(r.round, 1);
+  const a = QCC.findArchive('AR-2026-0004');
+  assert.equal(a.status, '待归档', '退回整改不应改为已归档');
+  assert.equal(a.qcResult, '退回整改');
+  assert.equal(a.qcRound, 1);
+  assert.match(a.qcNote, /诊断依据缺失/);
+  assert.equal(QCC.qcRoundOf(a), 2, '退回后下一次质控为第 2 轮');
+  assert.ok(a.logs.some(l => l.type === '退回整改' && l.round === 1));
+});
+
+check('质控：通过前必须选定全部差异取值', () => {
+  QCC.reset();
+  const r = QCC.doQc('AR-2026-0001', { result: '通过' });
+  assert.equal(r.ok, false);
+  assert.match(r.msg, /差异未选定/);
+  const half = QCC.doQc('AR-2026-0001', { result: '通过', resolved: { grade: '低分化' } });
+  assert.equal(half.ok, false, '只选一部分仍然拒绝');
+  const a = QCC.findArchive('AR-2026-0001');
+  assert.equal(a.status, '待归档');
+  assert.ok(!a.qcResult, '未通过时不应留下质控结果');
+});
+
+check('质控：选定全部差异并判定通过后，取值回写三源并可归档', () => {
+  QCC.reset();
   const c = QCC.checkConsistency('AR-2026-0001');
   const resolved = {};
   c.diffs.forEach(d => { resolved[d.key] = d.values[1].value; });
-  const r = QCC.doArchive('AR-2026-0001', { resolved: resolved, access: '全院可见' });
-  assert.equal(r.ok, true);
+  const q = QCC.doQc('AR-2026-0001', { result: '通过', resolved: resolved });
+  assert.equal(q.ok, true);
+  assert.equal(q.round, 1);
   const a = QCC.findArchive('AR-2026-0001');
-  assert.equal(a.status, '已归档');
-  assert.equal(a.access, '全院可见');
-  assert.ok(a.archivedAt && a.snapshotAt);
-  const after = QCC.checkConsistency('AR-2026-0001');
-  assert.equal(after.ok, true, '归档后三源取值应一致');
-  assert.ok(a.logs.some(l => l.type === '归档'));
+  assert.equal(a.qcResult, '通过');
+  assert.equal(a.status, '待归档', '质控通过后仍待归档，归档动作另起');
+  assert.equal(QCC.checkConsistency('AR-2026-0001').ok, true, '选定值应回写三源');
+
+  const r = QCC.doArchive('AR-2026-0001', { access: '全院可见' });
+  assert.equal(r.ok, true);
+  const after = QCC.findArchive('AR-2026-0001');
+  assert.equal(after.status, '已归档');
+  assert.equal(after.access, '全院可见');
+  assert.ok(after.archivedAt && after.snapshotAt);
+  assert.ok(after.logs.some(l => l.type === '质控通过' && l.round === 1));
+  assert.ok(after.logs.some(l => l.type === '归档'));
 });
 
-check('归档：无差异记录直接归档，无需 resolved', () => {
+check('质控：无差异记录判定通过后可归档，无需 resolved', () => {
   QCC.reset();
+  const q = QCC.doQc('AR-2026-0004', { result: '通过' });
+  assert.equal(q.ok, true);
+  assert.equal(QCC.findArchive('AR-2026-0004').status, '待归档');
   const r = QCC.doArchive('AR-2026-0004', { access: '仅本科室可见' });
   assert.equal(r.ok, true);
   assert.equal(QCC.findArchive('AR-2026-0004').status, '已归档');

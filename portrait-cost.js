@@ -237,6 +237,7 @@
     var m=model(current),a=m.stats,available=m.data.connected!==false;
     var amount=function(v){return available?money(v):'—'};
     var ownShare=available&&a.paymentComplete?percent(a.personal,a.total):'—';
+    var fundShare=available&&a.paymentComplete?percent(a.fund,a.total):'—';
     var outShare=available?percent(a.outOfProvince,a.total):'—';
     var status=!available?'未接入':m.data.mode==='demo'?'示例数据':'医保结算';
     var info=[];
@@ -246,11 +247,13 @@
     if(m.issues.length)info.push('部分结算数据待核对');
     var details='患者另有 '+m.pending+' 笔未明确归属费用；当前瘤例涉及 '+m.shared+' 笔共同费用，均未重复分摊。'+(m.issues.length?' '+m.issues.length+' 项结算数据待核对。':'');
     var personalSub=!available?'待接入':a.personal===null?'个人支付数据待补全':!a.paymentComplete?'支付数据待核对':'占总费用 '+ownShare;
+    var fundSub=!available?'待接入':a.fund===null?'医保支付数据待补全':!a.paymentComplete?'支付数据待核对':'占总费用 '+fundShare;
     var staySub=!available?'待接入':a.admissions===null?'住院就诊标识待补全':a.admissions?'累计 '+a.admissions+' 次住院':'暂无有效住院结算';
     var outSub=!available?'待接入':a.regionMissing?'就医地区待补全':'占总费用 '+outShare;
     return '<div class="sp-cost-context"><span class="sp-cost-note">当前瘤例累计 · 截至 '+esc(day(m.data.updatedAt)?m.asOf:'数据日期未提供')+'</span><span class="badge '+(m.data.mode==='demo'&&available?'badge-caution':'badge-info')+'">'+status+'</span></div>'+
       '<div class="sp-cost-kpis">'+
       metric('累计医疗费用',amount(a.total),'已接入的相关就诊费用','当前瘤例全部已接入有效结算的累计净额，退款已冲减；不含未明确归属及多瘤例共同费用。')+
+      metric('医保基金支付',amount(a.fund),fundSub,'医保统筹基金等支付的合计；占比为同一批结算的医保基金支付合计除以医疗总费用。')+
       metric('个人支付',amount(a.personal),personalSub,'个人账户与个人现金支付合计；占比为同一批结算的个人支付合计除以医疗总费用。')+
       metric('次均住院费用',amount(a.average),staySub,'住院净费用合计除以按机构与就诊标识去重的有效住院次数。')+
       metric('省外医疗费用',amount(a.outOfProvince),outSub,'按医疗机构所在地判定江西省外就医费用及其占总费用比例；地区缺失时不推断。')+

@@ -44,12 +44,6 @@
     { id: '360402', name: '濂溪区', level: 'dist', parent: '360400' },
     { id: '360403', name: '浔阳区', level: 'dist', parent: '360400' }
   ];
-  /* 简化寿命表：年龄组 → 年预期生存概率（用于相对生存） */
-  var LIFE_TABLE = [
-    0.998, 0.999, 0.999, 0.998, 0.997, 0.996,
-    0.995, 0.993, 0.990, 0.985, 0.978, 0.968,
-    0.955, 0.935, 0.905, 0.860, 0.790, 0.700
-  ];
   var SITES = [
     { id: 'ALL', name: '全部恶性肿瘤', icd: 'C00-C97' },
     { id: 'C34', name: '肺', icd: 'C33-C34' },
@@ -273,7 +267,7 @@
   /* ========== 状态 ========== */
   var state = {
     page: 'analysis-stats',
-    mode: 'burden', // burden | survival
+    mode: 'burden', // burden | tnm | quick
     yearMode: 'single',
     year: 2023,
     yearStart: 2014,
@@ -285,10 +279,7 @@
     cardStatus: '有效主档',
     std: 'cn',
     viewMode: 'table',
-    survSite: 'C34',
-    survYears: 5,
-    survStrata: 'stage',
-    survRegion: '360000',
+    tnmChart: 'bar', // bar | pie
     drill: null
   };
 
@@ -337,6 +328,12 @@
       '.st-line-wrap{width:100%;max-width:920px;height:200px;overflow:hidden;background:#fafbfc;border:1px solid #f2f3f5;border-radius:2px}',
       '.st-line{width:100%;height:auto;display:block}',
       '.st-line-chart{width:100%;height:200px;display:block;vertical-align:top}',
+      /* TNM 分期分布：柱状图 / 饼图（内联 SVG，可随「导出」保存为 PNG） */
+      '.st-tnm-chart{padding:12px 12px 8px}',
+      '.st-tnm-svg{display:block;width:100%;height:auto;max-width:760px;margin:0 auto}',
+      '.st-tnm-svg text{font-family:inherit}',
+      '.st-tnm-note{font-size:12px;color:#86909c;line-height:1.6;padding:8px 12px 10px;border-top:1px solid #f2f3f5}',
+      '.st-tnm-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0}',
       /* 查询条：单行工具栏，弱背景 */
       '.st-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 8px;padding:10px 12px;background:#fff;border:1px solid #e5e6eb;border-radius:2px;overflow:visible}',
       '.st-filter .form-group{margin:0;width:108px;position:relative}',
@@ -577,19 +574,21 @@ function renderStats() {
       mode = 'burden';
       state.mode = 'burden';
     }
+    /* 兼容旧「生存分析」页内模式：现改为 TNM 分期分布 */
+    if (state.mode === 'survival') state.mode = 'tnm';
     var content = '';
     if (state.mode === 'quick') {
       content = (window.QA && typeof window.QA.renderWorkspace === 'function')
         ? window.QA.renderWorkspace()
         : '<div class="da-empty">快捷分析模块未加载</div>';
-    } else if (state.mode === 'survival') {
-      content = renderSurvival();
+    } else if (state.mode === 'tnm') {
+      content = renderTnm();
     } else {
       content = (window.DA && typeof window.DA.renderBurdenBody === 'function')
         ? window.DA.renderBurdenBody()
         : filterBar() + renderBurdenMode();
     }
-    var headMeta = state.mode === 'burden' || state.mode === 'quick'
+    var headMeta = state.mode === 'burden' || state.mode === 'quick' || state.mode === 'tnm'
       ? ''
       : '<div class="st-head-meta"><span>' + state.year + ' 年</span><span class="dot"></span><span>' +
         htmlEsc(regionName(state.regionId)) + '</span><span class="dot"></span><span>' +
@@ -599,12 +598,12 @@ function renderStats() {
       '<div class="st-workspace' + (state.mode === 'burden' ? ' st-workspace-da' : '') + '">' + content + '</div></div>';
   }
 
-  /* 页内一级工作模式：常规统计 / 生存分析 / 快捷分析。
+  /* 页内一级工作模式：常规统计 / TNM分期分布 / 快捷分析。
      快捷分析状态由 analysis-quick.js 持有，这里只负责切换与挂载。 */
   function statsTabs() {
     var items = [
       { k: 'burden', l: '常规统计' },
-      { k: 'survival', l: '生存分析' },
+      { k: 'tnm', l: 'TNM分期分布' },
       { k: 'quick', l: '快捷分析' }
     ];
     return '<div class="st-tabs" role="tablist">' + items.map(function (it) {
@@ -615,197 +614,204 @@ function renderStats() {
   }
 
 
-  /* ========== 生存 ========== */
-  function expectedSurvival(years, ageIdx) {
-    var p = 1;
-    var idx = Math.max(0, Math.min(LIFE_TABLE.length - 1, ageIdx == null ? 10 : ageIdx));
-    for (var y = 0; y < years; y++) {
-      var i = Math.min(LIFE_TABLE.length - 1, idx + Math.floor(y / 5));
-      p *= LIFE_TABLE[i];
-    }
-    return p;
-  }
+  /* ========== TNM 分期分布 ========== */
+  var TNM_STAGES = [
+    { id: 'I', name: 'I期', color: '#00b42a' },
+    { id: 'II', name: 'II期', color: '#165dff' },
+    { id: 'III', name: 'III期', color: '#ff7d00' },
+    { id: 'IV', name: 'IV期', color: '#f53f3f' },
+    { id: 'NA', name: '未分期', color: '#c9cdd4' }
+  ];
+  /* 各癌种 TNM 分期基准构成：I / II / III / IV / 未分期（合计 1）。
+     纯前端原型数据：分期例数与 casesOf() 的报告发病数同源，按基准构成确定性拆分，
+     不另起一套总数；接真实登记库时只需替换 tnmDistribution()。 */
+  var TNM_MIX = {
+    ALL: [0.16, 0.21, 0.25, 0.23, 0.15],
+    C34: [0.16, 0.12, 0.30, 0.34, 0.08],
+    C50: [0.32, 0.34, 0.19, 0.07, 0.08],
+    C16: [0.16, 0.20, 0.31, 0.24, 0.09],
+    C18: [0.17, 0.24, 0.29, 0.20, 0.10],
+    C22: [0.12, 0.20, 0.30, 0.30, 0.08],
+    C15: [0.15, 0.23, 0.33, 0.19, 0.10],
+    C53: [0.30, 0.28, 0.24, 0.10, 0.08],
+    C61: [0.22, 0.26, 0.24, 0.16, 0.12],
+    C67: [0.28, 0.27, 0.20, 0.14, 0.11],
+    C73: [0.48, 0.24, 0.14, 0.05, 0.09]
+  };
 
-  function simulatePatients(siteId, strataKey, nTarget) {
-    var base = { C34: 0.42, C50: 0.78, C16: 0.48, C18: 0.62, C22: 0.28, ALL: 0.55 }[siteId] || 0.5;
-    var groups = strataKey === 'stage'
-      ? [{ id: 'I-II', name: '早期(I-II)', f: 1.35 }, { id: 'III-IV', name: '晚期(III-IV)', f: 0.65 }]
-      : strataKey === 'sex'
-        ? [{ id: '男', name: '男', f: 0.92 }, { id: '女', name: '女', f: 1.1 }]
-        : [{ id: 'all', name: '合计', f: 1 }];
-    var patients = [];
-    groups.forEach(function (g) {
-      var n = Math.round((nTarget || 400) / groups.length);
-      for (var i = 0; i < n; i++) {
-        var h = hash(siteId + '|' + g.id + '|' + i);
-        var ageIdx = 6 + (h % 10);
-        var u = ((h % 10000) / 10000);
-        // 指数分布生存时间（月），与分组因子相关
-        var lambda = 0.018 / (base * g.f);
-        var time = Math.min(state.survYears * 12, -Math.log(Math.max(0.001, 1 - u)) / lambda);
-        var followMax = state.survYears * 12;
-        var censored = time >= followMax || ((h >> 3) % 7) === 0;
-        if (censored && time >= followMax) time = followMax;
-        if (censored && time < followMax) time = Math.max(1, time * 0.85);
-        patients.push({
-          group: g.id, groupName: g.name, time: time, event: censored ? 0 : 1, ageIdx: ageIdx
-        });
-      }
+  function tnmDistribution(year, regionId, siteId, sex) {
+    var total = casesOf(year, regionId, siteId, sex).incTotal;
+    var mix = TNM_MIX[siteId] || TNM_MIX.ALL;
+    var key = year + '|' + regionId + '|' + siteId + '|' + sex;
+    var raw = mix.map(function (w, i) {
+      return total * w * (0.94 + (hash(key + '|' + i) % 13) / 100);
     });
-    return { groups: groups, patients: patients };
-  }
+    var sumRaw = raw.reduce(function (a, b) { return a + b; }, 0);
+    raw = sumRaw > 0 ? raw.map(function (v) { return v * total / sumRaw; }) : raw;
+    /* 最大余数法取整：各期例数之和严格等于报告发病数 */
+    var nums = raw.map(function (v) { return Math.floor(v); });
+    var rest = total - nums.reduce(function (a, b) { return a + b; }, 0);
+    var order = raw.map(function (v, i) { return { i: i, frac: v - Math.floor(v) }; })
+      .sort(function (a, b) { return b.frac - a.frac || a.i - b.i; });
+    for (var k = 0; k < rest && order.length; k++) nums[order[k % order.length].i]++;
 
-  function kmFromPatients(patients) {
-    var times = {};
-    patients.forEach(function (p) {
-      var t = Math.round(p.time);
-      if (!times[t]) times[t] = { t: t, d: 0, c: 0 };
-      if (p.event) times[t].d++; else times[t].c++;
+    var stages = TNM_STAGES.map(function (s, i) {
+      return {
+        id: s.id, name: s.name, color: s.color, n: nums[i],
+        pct: total ? nums[i] / total * 100 : 0
+      };
     });
-    var keys = Object.keys(times).map(Number).sort(function (a, b) { return a - b; });
-    var n = patients.length, s = 1, points = [{ month: 0, surv: 1 }], varSum = 0;
-    keys.forEach(function (t) {
-      var row = times[t];
-      if (n > 0 && row.d > 0) {
-        s *= (1 - row.d / n);
-        if (n > row.d) varSum += row.d / (n * (n - row.d));
-      }
-      points.push({ month: t, surv: Math.max(0, s), se: s * Math.sqrt(varSum) });
-      n -= (row.d + row.c);
-    });
-    // 阶梯终点对齐随访年限
-    var endM = state.survYears * 12;
-    var last = points[points.length - 1];
-    if (last.month < endM) points.push({ month: endM, surv: last.surv, se: last.se });
-    var atEnd = points.filter(function (p) { return p.month <= endM; }).pop() || last;
-    var se = atEnd.se || 0.02;
+    var staged = nums[0] + nums[1] + nums[2] + nums[3];
     return {
-      points: points,
-      rate: atEnd.surv,
-      ratePct: atEnd.surv * 100,
-      ciLo: Math.max(0, (atEnd.surv - 1.96 * se) * 100),
-      ciHi: Math.min(100, (atEnd.surv + 1.96 * se) * 100),
-      n: patients.length,
-      censor: patients.filter(function (p) { return !p.event; }).length
+      total: total, stages: stages, staged: staged, unknown: nums[4],
+      stagePct: total ? staged / total * 100 : null,
+      earlyPct: staged ? (nums[0] + nums[1]) / staged * 100 : null
     };
   }
 
-  function logRankTest(groupsPatients) {
-    // Mantel-Haenszel Log-rank（两组）
-    if (groupsPatients.length < 2) return null;
-    var a = groupsPatients[0], b = groupsPatients[1];
-    var allTimes = {};
-    a.concat(b).forEach(function (p) {
-      var t = Math.round(p.time);
-      if (!allTimes[t]) allTimes[t] = 1;
-    });
-    var times = Object.keys(allTimes).map(Number).sort(function (x, y) { return x - y; });
-    var n1 = a.length, n2 = b.length, O1 = 0, E1 = 0, V = 0;
-    var i1 = 0, i2 = 0;
-    var aSorted = a.slice().sort(function (x, y) { return x.time - y.time; });
-    var bSorted = b.slice().sort(function (x, y) { return x.time - y.time; });
-    times.forEach(function (t) {
-      var d1 = 0, d2 = 0, c1 = 0, c2 = 0;
-      while (i1 < aSorted.length && Math.round(aSorted[i1].time) === t) {
-        if (aSorted[i1].event) d1++; else c1++;
-        i1++;
+  function tnmAxis(maxN) {
+    if (maxN <= 0) return { max: 5, step: 1.25 };
+    var mag = Math.pow(10, Math.floor(Math.log(maxN) / Math.LN10));
+    var mult = [1, 2, 2.5, 5, 10];
+    for (var i = 0; i < mult.length; i++) {
+      var step = mult[i] * mag;
+      if (maxN / step <= 4) {
+        return { max: Math.ceil(maxN / step) * step, step: step };
       }
-      while (i2 < bSorted.length && Math.round(bSorted[i2].time) === t) {
-        if (bSorted[i2].event) d2++; else c2++;
-        i2++;
-      }
-      var d = d1 + d2, n = n1 + n2;
-      if (n > 1 && d > 0) {
-        var e1 = d * (n1 / n);
-        O1 += d1; E1 += e1;
-        V += (n1 * n2 * d * (n - d)) / (n * n * (n - 1));
-      }
-      n1 -= (d1 + c1); n2 -= (d2 + c2);
-    });
-    if (V <= 0) return { p: 1, chi2: 0 };
-    var chi2 = Math.pow(O1 - E1, 2) / V;
-    // 卡方 1df 近似 p
-    var p = Math.exp(-0.5 * chi2) / Math.sqrt(2 * Math.PI * Math.max(chi2, 0.01));
-    p = Math.min(1, Math.max(0.0001, p));
-    return { p: p, chi2: chi2 };
-  }
-
-  function kmCurve(siteId, strataKey) {
-    var sim = simulatePatients(siteId, strataKey, 800);
-    var byGroup = {};
-    sim.patients.forEach(function (p) {
-      if (!byGroup[p.group]) byGroup[p.group] = [];
-      byGroup[p.group].push(p);
-    });
-    var curves = sim.groups.map(function (g) {
-      var km = kmFromPatients(byGroup[g.id] || []);
-      // 相对生存：OS / 期望生存（按平均年龄组）
-      var avgAge = Math.round(((byGroup[g.id] || []).reduce(function (s, p) { return s + p.ageIdx; }, 0) / Math.max(1, (byGroup[g.id] || []).length)));
-      var expS = expectedSurvival(state.survYears, avgAge);
-      var rel = expS > 0 ? Math.min(1, km.rate / expS) : null;
-      return {
-        id: g.id, name: g.name, n: km.n, censor: km.censor, points: km.points,
-        rate: km.rate, ratePct: km.ratePct, ciLo: km.ciLo, ciHi: km.ciHi,
-        relPct: rel == null ? null : rel * 100, expS: expS, patients: byGroup[g.id] || []
-      };
-    });
-    return curves;
-  }
-
-  function stairPath(points, w, h, pad, maxM) {
-    if (!points.length) return '';
-    var d = '';
-    var prevY = null;
-    points.forEach(function (p, i) {
-      var x = pad + (p.month / maxM) * (w - pad * 2);
-      var y = h - pad - p.surv * (h - pad * 2);
-      if (i === 0) { d += 'M' + x + ' ' + y; prevY = y; }
-      else { d += ' H' + x + ' V' + y; prevY = y; }
-    });
-    return d;
-  }
-
-  function renderSurvival() {
-    var hasLife = LIFE_TABLE && LIFE_TABLE.length === 18;
-    var filter = '<div class="st-filter">' +
-      '<div class="form-group"><label>地区</label><select onchange="STATS.set(\'survRegion\',this.value)">' + regionOptions(state.survRegion || '360000') + '</select></div>' +
-      '<div class="form-group"><label>癌种</label><select onchange="STATS.set(\'survSite\',this.value)">' + siteOptions(state.survSite) + '</select></div>' +
-      '<div class="form-group"><label>随访终点</label><select onchange="STATS.set(\'survYears\',+this.value)"><option value="1"' + (state.survYears === 1 ? ' selected' : '') + '>1年</option><option value="3"' + (state.survYears === 3 ? ' selected' : '') + '>3年</option><option value="5"' + (state.survYears === 5 ? ' selected' : '') + '>5年</option></select></div>' +
-      '<div class="form-group"><label>分层</label><select onchange="STATS.set(\'survStrata\',this.value)"><option value="none"' + (state.survStrata === 'none' ? ' selected' : '') + '>不分层</option><option value="stage"' + (state.survStrata === 'stage' ? ' selected' : '') + '>分期</option><option value="sex"' + (state.survStrata === 'sex' ? ' selected' : '') + '>性别</option></select></div>' +
-      '<div class="st-actions"><button class="btn btn-primary btn-sm" onclick="STATS.query()">计算</button><button class="btn btn-outline btn-sm" onclick="STATS.exportSurvival()">导出</button></div></div>';
-
-    var curves = kmCurve(state.survSite, state.survStrata === 'none' ? 'none' : state.survStrata);
-    var w = 560, h = 220, pad = 28, maxM = state.survYears * 12;
-    var colors = ['#0b65c2', '#c44569', '#16a34a'];
-    var paths = curves.map(function (c, i) {
-      return '<path fill="none" stroke="' + colors[i] + '" stroke-width="2" d="' + stairPath(c.points, w, h, pad, maxM) + '"/>';
-    }).join('');
-    var legend = curves.map(function (c, i) {
-      return '<span style="margin-right:12px;font-size:12px;color:' + colors[i] + '">● ' + htmlEsc(c.name) + '</span>';
-    }).join('');
-
-    var table = '<div class="table-wrap"><table class="data-table" style="min-width:672px"><thead><tr><th class="txt">分组</th><th class="num">例数</th><th class="num">删失</th><th class="num">' + state.survYears + '年观察生存率</th><th class="num">95%CI</th><th class="num">相对生存率</th></tr></thead><tbody>' +
-      curves.map(function (c) {
-        return '<tr><td class="txt">' + htmlEsc(c.name) + '</td><td class="num">' + c.n + '</td><td class="num">' + c.censor +
-          '</td><td class="num">' + c.ratePct.toFixed(1) + '%</td><td class="num">' + c.ciLo.toFixed(1) + '% ~ ' + c.ciHi.toFixed(1) + '%</td>' +
-          '<td class="num">' + (c.relPct == null ? '—' : c.relPct.toFixed(1) + '%') + '</td></tr>';
-      }).join('') + '</tbody></table></div>';
-
-    var logrank = '';
-    if (curves.length >= 2) {
-      var lr = logRankTest([curves[0].patients, curves[1].patients]);
-      var p = lr ? lr.p : 1;
-      logrank = '<div style="margin-top:10px;font-size:13px">Log-rank χ²=' + (lr ? lr.chi2.toFixed(2) : '—') +
-        '，P=<span class="' + (p < 0.05 ? 'st-danger' : '') + '">' + p.toFixed(4) + '</span>' +
-        '，删失 ' + curves.reduce(function (s, c) { return s + c.censor; }, 0) + ' 例</div>';
     }
+    return { max: 10 * mag, step: 2.5 * mag };
+  }
 
-    var lifeNote = hasLife ? '' : '<div class="st-alert">缺少预期生存率（寿命表），无法计算相对生存率。</div>';
+  function tnmBarSvg(d) {
+    var w = 620, h = 320, left = 54, right = 16, top = 30, bottom = 50;
+    var plotW = w - left - right, plotH = h - top - bottom;
+    var maxN = Math.max.apply(null, d.stages.map(function (s) { return s.n; }).concat([1]));
+    var axis = tnmAxis(maxN), yMax = axis.max, ticks = Math.round(yMax / axis.step);
+    var axes = '';
+    /* 横向网格与 Y 轴刻度 */
+    for (var g = 0; g <= ticks; g++) {
+      var gv = axis.step * g;
+      var gy = top + plotH * (1 - gv / yMax);
+      axes += '<line x1="' + left + '" y1="' + gy + '" x2="' + (w - right) + '" y2="' + gy + '" stroke="' +
+        (g === 0 ? '#c9cdd4' : '#f2f3f5') + '" stroke-width="1"/>' +
+        '<text x="' + (left - 8) + '" y="' + (gy + 4) + '" text-anchor="end" font-size="11" fill="#86909c">' +
+        fmtNum(gv) + '</text>';
+    }
+    var slot = plotW / d.stages.length;
+    var barW = Math.min(58, slot * 0.46);
+    var bars = d.stages.map(function (s, i) {
+      var cx = left + slot * (i + 0.5);
+      var bh = Math.max(s.n > 0 ? 1 : 0, plotH * s.n / yMax);
+      var by = top + plotH - bh;
+      var tip = htmlEsc(s.name + '：' + fmtNum(s.n) + ' 例（' + s.pct.toFixed(1) + '%）');
+      return '<g><title>' + tip + '</title>' +
+        '<rect x="' + (cx - barW / 2).toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) +
+        '" height="' + bh.toFixed(1) + '" rx="3" fill="' + s.color + '"/>' +
+        '<text x="' + cx.toFixed(1) + '" y="' + (by - 6).toFixed(1) +
+        '" text-anchor="middle" font-size="12" font-weight="600" fill="#1f2329">' + fmtNum(s.n) + '</text>' +
+        '<text x="' + cx.toFixed(1) + '" y="' + (top + plotH + 20) +
+        '" text-anchor="middle" font-size="12" fill="#4e5969">' + htmlEsc(s.name) + '</text>' +
+        '<text x="' + cx.toFixed(1) + '" y="' + (top + plotH + 37) +
+        '" text-anchor="middle" font-size="11" fill="#86909c">' + s.pct.toFixed(1) + '%</text></g>';
+    }).join('');
+    return '<svg id="stTnmSvg" class="st-tnm-svg" xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h +
+      '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="TNM分期分布柱状图">' + axes + bars + '</svg>';
+  }
 
-    return filter + lifeNote +
+  function tnmPieSvg(d) {
+    var w = 620, h = 320, cx = 190, cy = 160, r = 112, inner = 64;
+    var total = d.total;
+    var slices = '';
+    var angle = -Math.PI / 2;
+    var pt = function (rad, ang) {
+      return (cx + rad * Math.cos(ang)).toFixed(2) + ' ' + (cy + rad * Math.sin(ang)).toFixed(2);
+    };
+    d.stages.forEach(function (s) {
+      if (!s.n || !total) return;
+      var a = s.n / total * Math.PI * 2;
+      var tip = '<title>' + htmlEsc(s.name + '：' + fmtNum(s.n) + ' 例（' + s.pct.toFixed(1) + '%）') + '</title>';
+      if (s.n === total) {
+        slices += '<circle cx="' + cx + '" cy="' + cy + '" r="' + ((r + inner) / 2) + '" fill="none" stroke="' + s.color +
+          '" stroke-width="' + (r - inner) + '">' + tip + '</circle>';
+        return;
+      }
+      var a0 = angle, a1 = angle + a;
+      var large = a > Math.PI ? 1 : 0;
+      slices += '<path d="M' + pt(r, a0) + ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + pt(r, a1) +
+        ' L' + pt(inner, a1) + ' A' + inner + ' ' + inner + ' 0 ' + large + ' 0 ' + pt(inner, a0) + ' Z" fill="' +
+        s.color + '" stroke="#fff" stroke-width="1.5">' + tip + '</path>';
+      angle = a1;
+    });
+    var legendX = 356, rowH = 34, legendTop = cy - (d.stages.length * rowH) / 2 + 20;
+    var legend = d.stages.map(function (s, i) {
+      var ly = legendTop + i * rowH;
+      return '<circle cx="' + (legendX + 6) + '" cy="' + (ly - 4) + '" r="5" fill="' + s.color + '"/>' +
+        '<text x="' + (legendX + 18) + '" y="' + ly + '" font-size="13" fill="#1f2329">' + htmlEsc(s.name) + '</text>' +
+        '<text x="' + (w - 18) + '" y="' + ly + '" text-anchor="end" font-size="12" fill="#4e5969">' +
+        fmtNum(s.n) + ' 例 · ' + s.pct.toFixed(1) + '%</text>';
+    }).join('');
+    var center = '<text x="' + cx + '" y="' + (cy - 2) +
+      '" text-anchor="middle" font-size="22" font-weight="700" fill="#1f2329">' + fmtNum(total) + '</text>' +
+      '<text x="' + cx + '" y="' + (cy + 18) +
+      '" text-anchor="middle" font-size="11" fill="#86909c">发病例数</text>';
+    return '<svg id="stTnmSvg" class="st-tnm-svg" xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h +
+      '" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="TNM分期分布饼图">' + slices + center + legend + '</svg>';
+  }
+
+  function tnmChartToggle() {
+    var isPie = state.tnmChart === 'pie';
+    return '<div class="st-seg" role="group" aria-label="图表类型">' +
+      '<button type="button" class="' + (isPie ? '' : 'on') + '" aria-pressed="' + (isPie ? 'false' : 'true') +
+      '" onclick="STATS.set(\'tnmChart\',\'bar\')">柱状图</button>' +
+      '<button type="button" class="' + (isPie ? 'on' : '') + '" aria-pressed="' + (isPie ? 'true' : 'false') +
+      '" onclick="STATS.set(\'tnmChart\',\'pie\')">饼图</button></div>';
+  }
+
+  function tnmFilterBar() {
+    return '<div class="st-filter">' +
+      '<div class="form-group"><label>统计年度</label><select onchange="STATS.set(\'year\',+this.value)">' + yearOptions(state.year, 2014, 2023) + '</select></div>' +
+      '<div class="form-group"><label>地区</label><select onchange="STATS.set(\'regionId\',this.value)">' + regionOptions(state.regionId) + '</select></div>' +
+      '<div class="form-group" style="width:132px"><label>癌种</label><select onchange="STATS.set(\'siteId\',this.value)">' + siteOptions(state.siteId) + '</select></div>' +
+      '<div class="form-group"><label>性别</label><select onchange="STATS.set(\'sex\',this.value)">' +
+      '<option' + (state.sex === '合计' ? ' selected' : '') + '>合计</option><option' + (state.sex === '男' ? ' selected' : '') +
+      '>男</option><option' + (state.sex === '女' ? ' selected' : '') + '>女</option></select></div>' +
+      '<div class="st-actions"><button class="btn btn-ghost btn-sm" onclick="STATS.resetTnm()">重置</button>' +
+      '<button class="btn btn-primary btn-sm" onclick="STATS.query()">统计</button>' +
+      '<button class="btn btn-outline btn-sm" onclick="STATS.exportTnm()">导出</button></div></div>';
+  }
+
+  function renderTnm() {
+    var d = tnmDistribution(state.year, state.regionId, state.siteId, state.sex);
+    var empty = !d.total;
+    var svg = empty ? '' : (state.tnmChart === 'pie' ? tnmPieSvg(d) : tnmBarSvg(d));
+    var chartBody = empty
+      ? '<div style="padding:48px 0;text-align:center;color:#86909c;font-size:13px">暂无登记数据</div>'
+      : '<div class="st-tnm-chart">' + svg + '</div>';
+
+    var metrics = '<div class="st-metrics">' +
+      metricItem('发病例数', fmtNum(d.total), true) +
+      metricItem('已明确分期', fmtNum(d.staged)) +
+      metricItem('分期完整率', d.stagePct == null ? '—' : d.stagePct.toFixed(1) + '%') +
+      metricItem('早期（I–II期）占比', d.earlyPct == null ? '—' : d.earlyPct.toFixed(1) + '%') +
+      '</div>';
+
+    var table = '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+      '<th class="txt">TNM 分期</th><th class="num">例数</th><th class="num">占比</th></tr></thead><tbody>' +
+      d.stages.map(function (s) {
+        return '<tr><td class="txt"><i class="st-tnm-dot" style="background:' + s.color + '"></i>' + htmlEsc(s.name) +
+          '</td><td class="num">' + fmtNum(s.n) + '</td><td class="num">' + s.pct.toFixed(1) + '%</td></tr>';
+      }).join('') +
+      '<tr class="total"><td class="txt">合计</td><td class="num">' + fmtNum(d.total) + '</td><td class="num">' +
+      (d.total ? '100.0%' : '—') + '</td></tr></tbody></table></div>';
+
+    var note = '<div class="st-tnm-note">占比 = 该分期例数 ÷ 发病例数；未分期病例计入合计、不纳入早期占比。' +
+      '早期（I–II期）占比 =（I期 + II期）÷ 已明确分期例数。统计范围：' + state.year + ' 年 · ' +
+      htmlEsc(regionName(state.regionId)) + ' · ' + htmlEsc(siteName(state.siteId)) + ' · ' + htmlEsc(state.sex) + '。</div>';
+
+    return tnmFilterBar() + metrics +
       '<div class="st-grid2">' +
-      panel('Kaplan-Meier 曲线', '', '<div>' + legend + '</div><svg id="stSurvSvg" class="st-line" viewBox="0 0 ' + w + ' ' + h + '">' + paths + '</svg>', true) +
-      panel('生存率表', '', table + logrank, false) +
+      panel('TNM分期分布', tnmChartToggle(), chartBody, false) +
+      panel('分期构成明细', '', table + note, false) +
       '</div>';
   }
 
@@ -848,7 +854,7 @@ function renderStats() {
     injectStyles();
     // 旧独立菜单入口并入同页 Tab
     var modeByPage = {
-      'analysis-survival': 'survival'
+      'analysis-survival': 'tnm'
     };
     if (modeByPage[id]) {
       state.mode = modeByPage[id];
@@ -1187,16 +1193,27 @@ function renderStats() {
     },
     drillDown: function (kind, id) { showDrill(kind, id); },
     closeModal: closeStModal,
-    exportSurvival: function () {
-      exportSvgAsPng(document.getElementById('stSurvSvg'), 'survival_km.png');
-      var curves = kmCurve(state.survSite, state.survStrata === 'none' ? 'none' : state.survStrata);
-      downloadCSV('survival_' + state.survSite + '.csv',
-        ['分组', '例数', '删失', '观察生存率%', 'CI下限', 'CI上限', '相对生存率%'],
-        curves.map(function (c) {
-          return [c.name, c.n, c.censor, c.ratePct.toFixed(2), c.ciLo.toFixed(2), c.ciHi.toFixed(2),
-            c.relPct == null ? '' : c.relPct.toFixed(2)];
+    resetTnm: function () {
+      state.year = 2023;
+      state.regionId = '360000';
+      state.siteId = 'ALL';
+      state.sex = '合计';
+      state.tnmChart = 'bar';
+      state.mode = 'tnm';
+      toast('已重置');
+      refresh();
+    },
+    exportTnm: function () {
+      var t0 = Date.now();
+      var d = tnmDistribution(state.year, state.regionId, state.siteId, state.sex);
+      exportSvgAsPng(document.getElementById('stTnmSvg'), 'tnm_stage_' + state.year + '_' + state.regionId + '.png');
+      downloadCSV('tnm_stage_' + state.year + '_' + state.regionId + '.csv',
+        ['统计年度', '地区', '癌种', '性别', 'TNM分期', '例数', '占比%'],
+        d.stages.map(function (s) {
+          return [state.year, regionName(state.regionId), siteName(state.siteId), state.sex, s.name, s.n, s.pct.toFixed(2)];
         }));
-      if (window.DA && window.DA.logOp) window.DA.logOp('导出结果', { rows: curves.length });
+      if (window.DA && window.DA.logOp) window.DA.logOp('导出结果', { costMs: Math.max(1, Date.now() - t0), rows: d.stages.length });
+      toast('已导出 TNM 分期分布图表与数据');
     }
   };
 

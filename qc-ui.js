@@ -127,6 +127,8 @@
     '#pageContainer table.qc-tbl td.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}',
     '#pageContainer table.qc-tbl tr.abn-row{background:#fffbfb}',
     '#pageContainer table.qc-tbl.compact td{height:40px;font-size:12.5px}',
+    /* 卡片内的宽表（评估干预记录 / 筛查信息）：单元格不折行，靠容器横向滚动保证列整齐 */
+    '#pageContainer .qc-card table.qc-tbl td{white-space:nowrap}',
     '#pageContainer .qc-link{background:none;border:0;padding:0;color:var(--primary);font-weight:600;font-size:13px;cursor:pointer;font-family:inherit}',
     '#pageContainer .qc-link:hover{text-decoration:underline}',
     '#pageContainer .qc-link.mut{color:#64748b;font-weight:500}',
@@ -151,6 +153,7 @@
     /* 键值 / 定义块 */
     '#pageContainer .qc-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 18px}',
     '#pageContainer .qc-kv.c3{grid-template-columns:repeat(3,minmax(0,1fr))}',
+    '#pageContainer .qc-kv.c4{grid-template-columns:repeat(4,minmax(0,1fr))}',
     '#pageContainer .qc-kv .k{font-size:12px;color:#667085}',
     '#pageContainer .qc-kv .vl{font-size:13px;font-weight:600;color:#1f2937;margin-top:2px;word-break:break-all}',
     '#pageContainer .qc-note{padding:11px 13px;background:#f8fafc;border:1px solid #e6edf5;border-left:3px solid var(--primary);border-radius:0 6px 6px 0;font-size:12.5px;color:#475569;line-height:1.65}',
@@ -254,7 +257,7 @@
        注意 grid 上是 align-items:end，跨行的 .acts 会贴到该行底部，
        因此这里显式给 align-self:start，避免按钮与末行字段之间被拉出空白带。 */
     '@media(max-width:1280px){#pageContainer .qc-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}#pageContainer .qc-filter{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:10px}#pageContainer .qc-filter .acts{grid-column:1/-1;justify-content:flex-end;align-self:end}}',
-    '@media(max-width:900px){#pageContainer .qc-kpis,#pageContainer .qc-kpis.g5,#pageContainer .qc-kpis.g4{grid-template-columns:repeat(2,minmax(0,1fr))}#pageContainer .qc-grid2,#pageContainer .qc-grid13{grid-template-columns:1fr}#pageContainer .qc-filter{grid-template-columns:repeat(2,minmax(0,1fr))}#pageContainer .qc-filter .acts{grid-column:1/-1}#pageContainer .qc-kv,#pageContainer .qc-kv.c3{grid-template-columns:1fr}}'
+    '@media(max-width:900px){#pageContainer .qc-kpis,#pageContainer .qc-kpis.g5,#pageContainer .qc-kpis.g4{grid-template-columns:repeat(2,minmax(0,1fr))}#pageContainer .qc-grid2,#pageContainer .qc-grid13{grid-template-columns:1fr}#pageContainer .qc-filter{grid-template-columns:repeat(2,minmax(0,1fr))}#pageContainer .qc-filter .acts{grid-column:1/-1}#pageContainer .qc-kv,#pageContainer .qc-kv.c3,#pageContainer .qc-kv.c4{grid-template-columns:1fr}}'
   ].join('\n');
   var styleEl = document.createElement('style');
   styleEl.textContent = CSS;
@@ -855,7 +858,7 @@
 
   /* 键值块 */
   function kv(pairs, cols) {
-    return '<div class="qc-kv' + (cols === 3 ? ' c3' : '') + '">' + pairs.map(function (p) {
+    return '<div class="qc-kv' + (cols === 3 ? ' c3' : (cols === 4 ? ' c4' : '')) + '">' + pairs.map(function (p) {
       return '<div><div class="k">' + esc(p[0]) + '</div><div class="vl">' + (p[1] == null ? '-' : p[1]) + '</div></div>';
     }).join('') + '</div>';
   }

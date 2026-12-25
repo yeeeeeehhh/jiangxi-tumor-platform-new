@@ -1,11 +1,11 @@
 /* 肿瘤专科画像 V16.0
    患者详情、画像指标总览、字段核对和导出共用 SP_PROFILE_FIELDS / spProfileRead。
-   36 个画像要素按患者基础、肿瘤特征、诊疗过程、随访与结局组织。
+   38 个画像要素按患者基础、肿瘤特征、诊疗过程、随访与结局组织。
    患者字段按患者标识去重且冲突单列；瘤例字段逐份统计，缺失不补零。
    当前使用内置样例记录；医保费用通过 SPCost 独立接入，单瘤例净额与画像相加对账。
    列表筛选不含分期：分期是肿瘤特征的分析维度，不是列表查询条件。
    列表关键字检索报告卡编号 / 姓名 / 身份证号，瘤种、地市、医院各有独立下拉。
-   患者基础块「筛查信息」展示筛查机构、项目、时间、结果、建议五项。
+   患者基础块「筛查信息」展示筛查机构、项目、时间、结果四项。
    肿瘤特征块不含分期确认日期：stageDate 仅用于截止日过滤、时间线与瘤例排序。
    多原发瘤例切换键在顶部患者条，切换后四块画像同步变化。
    V16 就地补强（不加新页面）：MPL_ID 主索引 + 跨系统身份匹配规则 + 字段可信度标记；
@@ -13,11 +13,13 @@
    支持时间范围筛选、从结局逆向回溯、导出 CSV；全周期画像快照（关键指标提取/完整度/用途/版本/对比/导出）。
    V16.3 画像详情「数据质检与补录」抽屉：缺失值/异常值校验、自动提醒、人工补录覆盖层、
    已核对标记，以及智能校验与补录操作日志的检索与导出。
-   画像总览（二级菜单「画像总览」，页面在 specialty-overview.js）只做汇总呈现：统计口径经
-   SP_OVERVIEW_DATA 取自本文件的既有函数；取数期间以 _spOverviewScope 的截止日为准，不影响「患者专科画像」页。
+   画像详情页只做个体呈现；群体汇总不另设页面，统计口径统一由本文件的既有函数给出。
+   V16.3.1 事中核验规则库：规则类型加「自定义表达式」（纯文本框，SQL 写法也能直接跑），
+   规则列表加「来源」列区分报告弹窗配置与手工新增。
+   V16.35 检查检验质量评分改为必填字段齐全度：每项必填字段等权，只看有没有填，不再做四维加权；可信度仍独立判定。
 */
 (function(){ 'use strict';
-var SP_BUILD='V16.3-qc-drawer@20261201';
+var SP_BUILD='V16.35-exam-field-score@20261218';
 if(typeof console!=='undefined')console.log('[specialty-portrait] '+SP_BUILD+' loaded');
 
 /* ===================== 样式 ===================== */
@@ -46,6 +48,9 @@ spStyle.textContent=`
 .sp-qscore.mid b{color:#b45309}
 .sp-qscore.low b{color:#b91c1c}
 .sp-table-wrap{overflow-x:auto}
+/* 要素与映射合并表：列多且行多，限制为一个视口内的滚动区，横向滚动条始终可达，表头吸顶 */
+.sp-elem-merge-wrap{max-height:calc(100vh - 380px);overflow:auto}
+.sp-elem-merge-wrap thead th{position:sticky;top:0;z-index:2;background:#f8fafc;box-shadow:0 1px 0 var(--color-border)}
 /* 列表首列「画像编号」：等宽数字 + 主题色下划线，明确是可点的跳转入口 */
 .sp-card-no{color:var(--color-primary);font-family:var(--font-num);font-weight:600;text-decoration:none;white-space:nowrap}
 .sp-card-no:hover{text-decoration:underline}
@@ -111,6 +116,10 @@ spStyle.textContent=`
 .sp-cfg-summary b{font-family:var(--font-num);font-weight:700;color:var(--color-text-title);margin-left:4px}
 .sp-cfg-summary .is-wait b{color:var(--color-caution-fg)}
 .sp-cfg-summary .is-ok b{color:var(--color-success-fg)}
+/* 风险分级模型区块：上下排列，只在已有卡片上保存/启停 */
+.sp-risk-msg{margin-top:8px;font-size:12px;line-height:1.55;color:#b91c1c}
+.sp-risk-msg.ok{color:var(--color-text-muted)}
+select.rm-max.sp-risk-err,input.rm-min.sp-risk-err,input.rm-max.sp-risk-err{border-color:#dc2626 !important;background:#fef2f2}
 /* 长表（版本 / 快照）限高滚动，表头吸附：铺满整宽后行数多，不限高会把页面拉成数千像素 */
 .sp-cfg-scroll{max-height:460px;overflow:auto}
 .sp-cfg-scroll thead th{position:sticky;top:0;z-index:2;background:#f8fafc}
@@ -127,6 +136,12 @@ spStyle.textContent=`
 .sp-btn-red{background:#dc2626!important;color:#fff!important;border-color:#dc2626!important}
 .sp-btn-red:hover{background:#b91c1c!important;border-color:#b91c1c!important}
 .sp-form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 16px}
+.sp-form-sep{grid-column:1 / -1;margin-top:2px;padding-top:12px;border-top:1px solid var(--color-border);font-size:var(--fs-sm);font-weight:700;color:var(--color-text-title)}
+/* 维度弹窗内的权重分配表：不能沿用全局 .data-table 的 min-width:1100px，否则会撑破弹窗 */
+.sp-dimw-table{width:100%;min-width:0;border-collapse:collapse;table-layout:auto}
+.sp-dimw-table th{height:36px;text-align:left;background:var(--color-bg-subtle);color:var(--color-text-muted);border-bottom:1px solid var(--color-border);padding:0 12px;white-space:nowrap;font-size:var(--fs-xs);font-weight:600}
+.sp-dimw-table td{height:42px;border-bottom:1px solid var(--color-border);padding:4px 12px;white-space:normal;vertical-align:middle;font-size:var(--fs-body)}
+.sp-dimw-table th:last-child,.sp-dimw-table td:last-child{width:170px}
 .sp-form-row{display:flex;flex-direction:column;gap:5px}
 .sp-form-row label{font-size:var(--fs-xs);color:var(--color-text-muted)}
 .sp-form-row input:not([type=checkbox]):not([type=radio]),.sp-form-row select{height:34px;padding:0 10px;border:1px solid var(--color-border-strong);border-radius:6px;font-size:var(--fs-body);background:var(--surface);color:var(--color-text-body)}
@@ -134,6 +149,24 @@ spStyle.textContent=`
 .sp-form-ro{height:34px;display:flex;align-items:center;padding:0 10px;border:1px dashed var(--color-border);border-radius:6px;font-size:var(--fs-sm);background:var(--color-bg-subtle);color:var(--color-text-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sp-form-ro.empty{color:var(--color-text-muted)}
 .sp-form-hint{font-size:var(--fs-2xs);color:var(--color-text-muted);line-height:1.5}
+/* 校验字段多选：可勾选的字段清单，超过一屏内部滚动，不撑高弹窗 */
+.sp-multisel{border:1px solid var(--color-border-strong);border-radius:6px;background:var(--surface);padding:6px 8px;max-height:158px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:0 10px}
+.sp-form-row .sp-multisel-item{display:flex;align-items:center;gap:6px;padding:3px 2px;border-radius:4px;cursor:pointer;font-size:var(--fs-xs);color:var(--color-text-body);line-height:1.4}
+.sp-form-row .sp-multisel-item:hover{background:var(--color-bg-subtle)}
+.sp-form-row .sp-multisel-item input{width:14px;height:14px;margin:0;accent-color:var(--color-primary);cursor:pointer;flex:0 0 auto}
+.sp-multisel-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-multisel-bar{display:flex;align-items:center;gap:10px;font-size:var(--fs-2xs);color:var(--color-text-muted)}
+.sp-multisel-bar a{cursor:pointer;color:var(--color-primary)}
+.sp-multisel-bar a:hover{text-decoration:underline}
+/* 逻辑校验表达式：字段按钮点一下把字段 key 插到光标处，已出现在表达式里的字段高亮 */
+.sp-expr-fields{border:1px solid var(--color-border-strong);border-radius:6px;background:var(--surface);padding:6px 8px;max-height:132px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(154px,1fr));gap:4px 8px}
+.sp-expr-fields button{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;height:28px;padding:0 7px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--color-text-body);font-size:var(--fs-xs);cursor:pointer;text-align:left;font-family:inherit}
+.sp-expr-fields button:hover{background:var(--color-bg-subtle);border-color:var(--color-border)}
+.sp-expr-fields button.is-used{background:var(--color-primary-soft);border-color:var(--color-primary);color:var(--color-primary)}
+.sp-expr-fields button b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-expr-fields button code{flex:0 0 auto;font-family:var(--font-num);font-size:var(--fs-2xs);color:var(--color-text-muted)}
+.sp-expr-fields button.is-used code{color:var(--color-primary)}
+.sp-expr-bar{display:flex;align-items:center;gap:10px;font-size:var(--fs-2xs);color:var(--color-text-muted)}
 /* ---- 01 患者详情：摘要条 + 四块画像 + 时间线 ---- */
 .sp-detail-shell{min-width:0}
 .sp-detail-back{display:flex;align-items:center;margin-bottom:10px}
@@ -153,6 +186,9 @@ spStyle.textContent=`
 .sp-chip-audit.adopted{background:#dcfce7;color:#15803d}
 .sp-chip-audit.pending{background:#fef3c7;color:#b45309}
 .sp-chip-audit.draft{background:#f1f5f9;color:#64748b}
+.sp-chip-audit.passed{background:#dcfce7;color:#15803d}
+.sp-chip-audit.failed{background:#fee2e2;color:#b91c1c}
+.sp-chip-audit.unknown{background:#f1f5f9;color:#64748b}
 .sp-profile-blocks{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:16px}
 .sp-profile-block{background:var(--surface);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-xs);min-width:0}
 .sp-block-head{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--color-border);flex-wrap:wrap}
@@ -174,16 +210,12 @@ spStyle.textContent=`
 .sp-conf-high{background:#dcfce7;color:#15803d}
 .sp-conf-mid{background:#fef3c7;color:#b45309}
 .sp-conf-low{background:#f1f5f9;color:#64748b}
-/* 时间轴工具栏与交互：时间范围筛选 / 逆向回溯高亮 / 来源与可信度 */
+/* 时间轴工具栏与交互：时间范围筛选 / 逆向回溯高亮 */
 .sp-tl-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:var(--fs-xs)}
 .sp-tl-toolbar label{color:var(--color-text-muted)}
 .sp-tl-date{height:28px;padding:0 6px;border:1px solid var(--color-border-strong);border-radius:6px;font-size:var(--fs-xs);background:var(--surface)}
-.sp-tl-src{display:block;font-size:var(--fs-2xs);color:var(--color-text-muted);margin-top:2px}
-.sp-tl-death{box-shadow:inset 3px 0 0 #8d78cb;padding-left:9px}
 .sp-tl-trace{background:var(--color-primary-soft);box-shadow:inset 3px 0 0 var(--color-primary)}
-/* 临床文档中心工具栏 */
-.sp-doc-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;font-size:var(--fs-xs)}
-.sp-doc-path{font-family:var(--font-num);font-size:11px;color:var(--color-text-muted);word-break:break-all}
+.sp-tl-more{margin-top:8px;text-align:center}
 /* 生存结局与疗效评价：表格 + 一行说明，风格与其他面板一致 */
 .sp-export-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .sp-export-row .sp-cfg-hint{flex:1 1 320px;min-width:0}
@@ -213,9 +245,6 @@ spStyle.textContent=`
 .sp-snap-row.invalid input{border-color:var(--color-danger-fg)}
 .sp-snap-row.invalid .sp-snap-err{display:block}
 .sp-snap-hint{font-size:var(--fs-2xs);color:var(--color-text-muted);line-height:1.6}
-.sp-snap-presets{display:flex;gap:6px;flex-wrap:wrap}
-.sp-snap-presets button{height:24px;padding:0 10px;border:1px solid var(--color-border);border-radius:12px;background:var(--surface);color:var(--color-text-body);font-size:var(--fs-2xs);cursor:pointer;font-family:inherit}
-.sp-snap-presets button:hover{border-color:var(--color-primary);color:var(--color-primary)}
 /* 生成快照弹窗：勾选即生成最终快照 */
 .sp-snap-final{flex-direction:row;align-items:flex-start;gap:10px;padding:10px 12px;border:1px dashed var(--color-border-strong);border-radius:var(--radius-sm);background:var(--surface);transition:border-color .15s,background .15s}
 .sp-snap-final.on{border-color:var(--color-primary);background:var(--color-primary-soft)}
@@ -227,8 +256,9 @@ spStyle.textContent=`
 .sp-snap-stage.final{border-color:#f59e0b;background:#fffbeb;color:#b45309}
 .sp-snap-count{font-family:var(--font-num);color:var(--color-text-muted);font-size:var(--fs-2xs);align-self:flex-end}
 .sp-snap-menu{position:relative;display:inline-flex}
-.sp-snap-menu-list{position:absolute;right:0;top:calc(100% + 4px);min-width:120px;background:var(--surface);border:1px solid var(--color-border);border-radius:var(--radius-sm);box-shadow:var(--shadow-md,0 8px 24px rgba(15,23,42,.15));padding:4px;z-index:30;display:none}
+.sp-snap-menu-list{position:absolute;right:0;top:calc(100% + 4px);min-width:132px;background:var(--surface);border:1px solid var(--color-border);border-radius:var(--radius-sm);box-shadow:var(--shadow-md,0 8px 24px rgba(15,23,42,.15));padding:4px;z-index:30;display:none}
 .sp-snap-menu.open .sp-snap-menu-list{display:block}
+.sp-snap-menu.drop-up .sp-snap-menu-list{top:auto;bottom:calc(100% + 4px)}
 .sp-snap-menu-list button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:6px 10px;border-radius:var(--radius-xs);font-size:var(--fs-xs);color:var(--color-text-body);cursor:pointer;font-family:inherit;white-space:nowrap}
 .sp-snap-menu-list button:hover{background:var(--color-primary-soft);color:var(--color-primary)}
 /* 历史快照弹窗：对比勾选工具条 */
@@ -252,9 +282,28 @@ spStyle.textContent=`
 .sp-snap-list-table td,.sp-snap-list-table th{white-space:normal;word-break:break-word;line-height:1.5;padding:8px 10px}
 .sp-snap-list-table td{vertical-align:middle}
 .sp-snap-list-table td:last-child{white-space:nowrap}
-.sp-snap-list-table td:nth-child(4),.sp-snap-list-table td:nth-child(5),.sp-snap-list-table td:nth-child(6){white-space:nowrap}
-.sp-snap-list-table td:nth-child(2){font-size:var(--fs-xs);line-height:1.6}
-.sp-snap-ver{display:inline-block;margin-left:6px;padding:0 5px;border-radius:3px;background:var(--color-bg-subtle);border:1px solid var(--color-border);font-size:10px;font-weight:600;color:var(--color-text-muted);line-height:15px}
+.sp-snap-list-table td:nth-child(6),.sp-snap-list-table td:nth-child(7),.sp-snap-list-table td:nth-child(8),.sp-snap-list-table td:nth-child(9),.sp-snap-list-table td:nth-child(10){white-space:nowrap}
+.sp-snap-list-wrap{overflow:visible}
+.sp-snap-list-table th{white-space:normal;word-break:break-word}
+.sp-snap-ops{white-space:nowrap}
+.sp-snap-opcell{overflow:visible}
+.sp-snap-audit{display:inline-block;padding:1px 8px;border-radius:10px;font-size:var(--fs-xs);font-weight:600;line-height:20px;white-space:nowrap;cursor:default}
+.sp-snap-audit.passed{background:#dcfce7;color:#15803d}
+.sp-snap-audit.failed{background:#fee2e2;color:#b91c1c}
+.sp-snap-audit.unknown{background:#f1f5f9;color:#64748b}
+.sp-snap-origin{display:inline-block;padding:1px 8px;border-radius:10px;font-size:var(--fs-xs);font-weight:600;line-height:20px;white-space:nowrap;cursor:default}
+.sp-snap-origin.manual{background:#e0f2fe;color:#0369a1}
+.sp-snap-origin.system{background:#ede9fe;color:#6d28d9}
+.sp-snap-origin.unknown{background:#f1f5f9;color:#64748b}
+.sp-chip-origin{border-color:transparent}
+.sp-chip-origin.manual{background:#e0f2fe;color:#0369a1}
+.sp-chip-origin.system{background:#ede9fe;color:#6d28d9}
+.sp-chip-origin.unknown{background:#f1f5f9;color:#64748b}
+.sp-snap-idcell{font-family:var(--font-num);font-weight:700;font-size:var(--fs-xs);line-height:1.6}
+.sp-snap-id-link{display:inline;margin:0;padding:0;border:0;background:none;font:inherit;color:var(--color-primary);cursor:pointer;text-align:left;word-break:break-all;line-height:1.55}
+.sp-snap-id-link:hover{text-decoration:underline;color:var(--color-primary)}
+.sp-snap-ver{display:inline-block;padding:0 5px;border-radius:3px;background:var(--color-bg-subtle);border:1px solid var(--color-border);font-size:10px;font-weight:600;color:var(--color-text-muted);line-height:15px}
+.sp-snap-stage.final{margin-left:0}
 .sp-snap-restore{color:#b45309!important;font-weight:600}
 .sp-snap-restore:hover{background:#fef3c7!important}
 /* 快照回溯确认：一句话确认 + 一行快照信息 */
@@ -286,7 +335,7 @@ spStyle.textContent=`
 .sp-snap-chg-tag{background:#fef3c7;color:#b45309}
 /* 快照内的诊疗方案文本：只读留档，无输入框 */
 .sp-snap-plan{padding:10px 12px;border:1px dashed var(--color-border);border-radius:var(--radius-sm);background:var(--color-bg-subtle);font-size:var(--fs-body);line-height:1.75;color:var(--color-text-body);white-space:normal;word-break:break-word}
-/* 快照页底部质控报告栏：来源路径 + 结论徽标 + 完整度摘要 + 问题清单，全部只读 */
+/* 快照页底部质控报告栏：来源路径 + 结论徽标 + 完整性评分 + 问题清单，全部只读 */
 .sp-qc-report{margin-top:16px;border-left:3px solid var(--color-primary)}
 .sp-qc-report .panel-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .sp-qc-rep-badge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 9px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap}
@@ -322,20 +371,8 @@ spStyle.textContent=`
 .sp-chg-trigger{margin-top:8px;padding:7px 12px;background:#fffbeb;border:1px solid #fde68a;border-radius:var(--radius-sm);font-size:var(--fs-xs);line-height:1.7;color:#b45309;word-break:break-word}
 .sp-chg-table{min-width:0!important;width:100%;table-layout:fixed}
 .sp-chg-table th,.sp-chg-table td{padding:8px 10px;white-space:normal;word-break:break-word;line-height:1.55}
-/* 身份整合条：MPL_ID 下三系统归并状态 */
-.sp-id-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 14px;margin-bottom:14px;background:var(--color-bg-subtle);border:1px dashed var(--color-border);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
-.sp-id-bar .k{color:var(--color-text-muted);font-weight:600}
-.sp-id-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}
 .sp-id-ok{background:#dcfce7;color:#15803d}
 .sp-id-warn{background:#fef3c7;color:#b45309}
-/* 诊疗流程条：首诊→确诊→首治→结局 */
-.sp-flow-strip{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:9px 12px;margin-bottom:10px;background:var(--color-bg-subtle);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
-.sp-flow-strip .t{font-weight:700;color:var(--color-text-muted);margin-right:4px}
-.sp-flow-node{display:inline-flex;flex-direction:column;gap:1px;padding:4px 10px;background:var(--surface);border:1.5px solid var(--color-border);border-radius:8px}
-.sp-flow-node b{font-size:12px;color:var(--color-text-title)}
-.sp-flow-node i{font-style:normal;font-family:var(--font-num);font-size:11px;color:var(--color-text-muted)}
-.sp-flow-gap{color:var(--color-primary);font-weight:700}
-.sp-flow-gap em{font-style:normal;font-size:11px}
 /* 时间轴回溯链 */
 .sp-tl-chain{display:flex;flex-direction:column;gap:3px;padding:9px 12px;margin-top:10px;background:var(--color-primary-soft);border-left:3px solid var(--color-primary);border-radius:var(--radius-sm);font-size:var(--fs-xs)}
 .sp-tl-chain b{color:var(--color-primary)}
@@ -372,12 +409,9 @@ spStyle.textContent=`
 .sp-kv-item.sp-inline{flex-direction:row;align-items:baseline;gap:8px}
 .sp-kv-item.sp-inline .k{flex:0 0 auto}
 .sp-kv-item.sp-inline .v{flex:1 1 auto}
-/* 画像详情就地编辑：字段原位换成输入控件，标签在上、输入在下，避免日期被列宽挤掉 */
-.sp-kv-item.sp-inline.sp-kv-edit{flex-direction:column;align-items:stretch;gap:4px}
-.sp-kv-edit .k{display:inline-flex;align-items:center;gap:5px}
-.sp-kv-edit .v{width:100%}
-.sp-qc-edit-input{width:100%;height:30px;padding:0 8px;border:1px solid var(--color-border-strong);border-radius:var(--radius-xs);background:var(--surface);color:var(--color-text-body);font-family:inherit;font-size:var(--fs-sm);box-sizing:border-box}
-.sp-qc-edit-input:focus{outline:0;border-color:var(--color-primary);box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+/* 质检抽屉「去修改」跳转回来后，高亮对应的画像字段（画像本身只读，补录回源系统） */
+.sp-kv-item.sp-field-focus{background:var(--color-primary-soft);box-shadow:inset 0 0 0 1px var(--color-primary);border-radius:var(--radius-xs);animation:spFocusPulse 1.4s ease-out 1}
+@keyframes spFocusPulse{0%{box-shadow:inset 0 0 0 1px var(--color-primary),0 0 0 0 rgba(37,99,235,.35)}100%{box-shadow:inset 0 0 0 1px var(--color-primary),0 0 0 8px rgba(37,99,235,0)}}
 .sp-timeline{position:relative;padding-left:24px;margin:12px 0}
 .sp-timeline::before{content:'';position:absolute;left:7px;top:4px;bottom:4px;width:2px;background:var(--color-border)}
 .sp-tl-item{position:relative;padding-bottom:14px}
@@ -391,8 +425,6 @@ spStyle.textContent=`
 .sp-rpt-c{font-size:var(--fs-body);color:var(--color-text-body);line-height:1.75}
 tr.sp-lab-abn>td{color:var(--color-danger-fg)}
 .sp-abn-mark{color:var(--color-danger-fg);font-weight:700}
-.sp-tl-item.sp-tl-exam::before{background:#f59e0b}
-.sp-tl-item.sp-tl-ref::before{background:#14b8a6}
 .sp-tl-legend{display:flex;gap:16px;font-size:var(--fs-xs);color:var(--color-text-muted);margin:2px 0 8px}
 .sp-tl-legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
 .sp-ref-flow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:12px 0 2px}
@@ -454,25 +486,18 @@ tr.sp-lab-abn>td{color:var(--color-danger-fg)}
 /* ---- 数据质检与补录（画像详情右侧抽屉） ---- */
 .sp-qc-btn{position:relative}
 .sp-qc-badge{display:inline-flex;align-items:center;justify-content:center;min-width:17px;height:17px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--color-danger-solid);color:#fff;font-size:var(--fs-2xs);font-weight:700;font-family:var(--font-num);vertical-align:1px}
-/* 处理过程弹窗：五步流程条 + 字段明细表，说明文字压在表下面 */
-.sp-tr-flow{display:flex;align-items:stretch;gap:6px;margin:2px 0 14px;flex-wrap:wrap}
-.sp-tr-step{flex:1 1 0;min-width:132px;padding:10px 12px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-bg-subtle)}
-.sp-tr-step b{display:block;font-size:12px;color:var(--color-text-muted);font-weight:600}
-.sp-tr-step em{display:block;margin-top:3px;font-style:normal;font-size:16px;font-weight:700;color:var(--color-text-title);font-family:var(--font-num)}
-.sp-tr-sub{display:block;margin-top:3px;font-size:11px;color:var(--color-text-muted);line-height:1.5}
-.sp-tr-no{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-right:5px;border-radius:50%;background:var(--color-primary);color:#fff;font-size:10px;font-weight:700;vertical-align:1px}
-.sp-tr-arrow{align-self:center;color:var(--color-text-muted);font-size:12px}
-.sp-tr-wrap{border:1px solid var(--color-border);border-radius:8px;overflow:auto;max-height:46vh}
-.sp-tr-table{width:100%;border-collapse:collapse;font-size:12.5px}
-.sp-tr-table th{position:sticky;top:0;background:var(--color-bg-subtle);text-align:left;font-weight:600;color:var(--color-text-muted);padding:8px 10px;border-bottom:1px solid var(--color-border);white-space:nowrap}
-.sp-tr-table td{padding:8px 10px;border-bottom:1px solid var(--color-border);vertical-align:top;line-height:1.55}
-.sp-tr-val{font-family:var(--font-num);font-weight:600;color:var(--color-text-title);word-break:break-word}
-.sp-tr-src,.sp-tr-last{word-break:break-word}
-.sp-tr-path{font-family:var(--font-mono);font-size:11px}
-.sp-tr-muted{color:var(--color-text-muted);font-size:11.5px}
-.sp-tr-conf{display:inline-block;margin-left:4px;padding:0 5px;border-radius:8px;background:var(--color-bg-subtle);color:var(--color-text-muted);font-size:11px}
-.sp-tr-conf.is-low{background:#fdf0ee;color:#b42335;border:1px solid #f3cdc7;cursor:help}
-.sp-tr-note{margin-top:12px;font-size:12px;line-height:1.7;color:var(--color-text-muted)}
+/* 处理过程（并入数据质检抽屉）：只列修正日志里的字段，表宽超出时横向滚动 */
+.sp-qc-proc{min-width:820px}
+.sp-qc-proc td.at{white-space:nowrap;font-family:var(--font-num);color:var(--color-text-muted)}
+.sp-qc-proc td.rsn{line-height:1.55}
+.sp-qc-proc .old{color:#b42335;text-decoration:line-through;text-decoration-color:#e08e99}
+.sp-qc-proc .new{color:#2e7d32;font-weight:600}
+.sp-qc-proc .same{color:var(--color-text-body)}
+.sp-qc-proc-res{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:600;white-space:nowrap}
+.sp-qc-proc-res.pass{background:#e8f7ee;color:#1a7f37}
+.sp-qc-proc-res.fail{background:#fdecec;color:#b42335}
+.sp-qc-proc-res.wait{background:#fff5e6;color:#b26a00}
+.sp-qc-proc-note{margin-top:10px;font-size:var(--fs-2xs);color:var(--color-text-muted);line-height:1.6}
 .sp-qc-alert{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;background:var(--color-caution-bg);border:1px solid var(--color-caution-border);border-left:4px solid var(--color-caution-solid);border-radius:var(--radius-sm);font-size:var(--fs-sm);color:var(--color-caution-fg)}
 .sp-qc-alert .m{flex:1 1 320px;min-width:0;line-height:1.55}
 .sp-qc-alert .m b{font-family:var(--font-num)}
@@ -547,6 +572,40 @@ tr.sp-lab-abn>td{color:var(--color-danger-fg)}
 .sp-qc-foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 18px;border-top:1px solid var(--color-border);background:var(--color-bg-subtle);font-size:var(--fs-2xs);color:var(--color-text-muted)}
 .sp-qc-foot .spacer{flex:1 1 auto}
 @media(max-width:760px){.sp-qc-drawer{width:100%}}
+/* ---- 数据质检与补录：极简只读弹窗（问题描述 + 处理建议 + 去处理 + 处理记录），样式对齐质控中心偏差事件弹窗 ---- */
+.sp-qc-drawer.sp-qc-v2{width:min(1200px,96vw);max-width:none;background:#fff;box-shadow:-16px 0 40px rgba(15,23,42,.2)}
+.sp-qc-v2 .qc2-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px;border-bottom:1px solid #e5e9f0;flex:0 0 auto}
+.sp-qc-v2 .qc2-head-l{min-width:0;flex:1 1 auto}
+.sp-qc-v2 .qc2-title{font-size:15px;font-weight:700;color:#1f2937;line-height:1.4}
+.sp-qc-v2 .qc2-sub{margin-top:3px;font-size:12px;color:#64748b;line-height:1.5}
+.sp-qc-v2 .sp-qc-close{width:28px;height:28px;flex:0 0 28px;border-radius:5px;background:#f2f4f7;color:#667085;font-size:16px;line-height:1}
+.sp-qc-v2 .sp-qc-close:hover{background:#e7ebf1;color:#1f2937}
+.sp-qc-v2 .qc2-body{flex:1 1 auto;overflow:auto;padding:20px 22px 28px;display:flex;flex-direction:column;gap:24px;background:#fff}
+.sp-qc-v2 .qc2-sec{margin:0}
+.sp-qc-v2 .qc2-hd{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px;font-weight:600;color:#1f2937}
+.sp-qc-v2 .qc2-hd:before{content:"";flex:0 0 3px;width:3px;height:13px;border-radius:2px;background:#2563eb}
+.sp-qc-v2 .qc2-n{font-size:12.5px;font-weight:400;color:#64748b}
+.sp-qc-v2 .qc2-desc{margin:0;padding:14px 16px;border-radius:8px;background:#f8fafc;font-size:13.5px;line-height:1.95;color:#334155;word-break:break-word}
+.sp-qc-v2 .qc2-advice{background:#eff6ff;border:1px solid #dbeafe;color:#1e3a5f}
+.sp-qc-v2 .qc2-act{display:flex;flex-direction:column}
+.sp-qc-v2 .qc2-tip{font-size:12.5px;line-height:1.6;color:#64748b}
+.sp-qc-v2 .qc2-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid #e5e9f0}
+.sp-qc-v2 .qc2-go{min-width:96px;height:36px;padding:0 20px;font-size:13.5px}
+.sp-qc-v2 .qc2-tw{overflow-x:auto;border:1px solid #e5e9f0;border-radius:8px;background:#fff}
+.sp-qc-v2 .qc2-table{width:100%;min-width:980px;border-collapse:collapse;table-layout:fixed;margin:0;font-size:13px;font-family:inherit}
+.sp-qc-v2 .qc2-table th{height:38px;padding:0 12px;background:#f8fafc;color:#5b6673;font-weight:600;font-size:12.5px;text-align:left;white-space:nowrap;border-bottom:1px solid #e5e9f0}
+.sp-qc-v2 .qc2-table td{padding:11px 12px;vertical-align:top;text-align:left;color:#334155;line-height:1.6;border-bottom:1px solid #eef2f7;white-space:normal;word-break:break-word;overflow-wrap:anywhere;background:transparent}
+.sp-qc-v2 .qc2-table tbody tr:last-child td{border-bottom:0}
+.sp-qc-v2 .qc2-eid{font-weight:600;color:#1e3a5f;white-space:nowrap}
+.sp-qc-v2 .qc2-dash{color:#94a3b8}
+.sp-qc-v2 .qc2-c-pid,.sp-qc-v2 .qc2-c-by{white-space:nowrap}
+.sp-qc-v2 .qc2-c-at{font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp-qc-v2 .qc2-old{color:#b42335;text-decoration:line-through;text-decoration-thickness:1px}
+.sp-qc-v2 .qc2-new{color:#2e7d32;font-weight:600;text-decoration:none}
+.sp-qc-v2 .qc2-same{color:#475569}
+.sp-qc-v2 .qc2-table .sp-qc-proc-res{white-space:nowrap}
+.sp-qc-v2 .qc2-empty{padding:14px 16px;border-radius:8px;background:#f8fafc;color:#64748b;font-size:12.5px;line-height:1.7}
+@media(max-width:760px){.sp-qc-v2 .qc2-body{padding:16px 14px 22px}.sp-qc-v2 .qc2-head{padding:12px 14px}}
 `;
 document.head.appendChild(spStyle);
 
@@ -647,7 +706,7 @@ var tumorEvents=[
  symptom:'无',pain:'无痛',nutrition:'未填',physical:'ECOG 1',complication:'无严重并发症',ae:'无',rehab:'康复良好',supportive:'无',
  lastFu:'2026-06-10',deathDate:'2026-06-10',followStatus:'死亡结案',vitalStatus:'死亡',deathCause:'肝功能衰竭',deathCauseType:'根本死因',deathTumorRel:'肿瘤相关',lostFollow:false,pastHistory:'乙型肝炎 30 年、肝硬化 10 年',smoke:'已戒烟 15 年',drink:'已戒酒 15 年',family:'弟弟患肝癌',diagBasis:'外院 MRI + 术后病理（外省手术）',diagDate:'2024-12-20',tConfirm:'2024-12-20',metastasis:'无远处转移',treatMode:['手术'],referral:true,curPhase:'术后随访中',phaseTimeline:'外省手术(2024-12-28)→回赣随访',tFirst:'2024-12-15',tTreat:'2024-12-28',admCount:6,admDays:38,marker:'AFP 268；HBsAg 阳性；术后病理 MVI M1',recurrence:false,recist:'PD',screenType:"肝癌高危人群筛查（超声 + AFP）",screenDate:"2024-11-28",screenResult:"右肝后叶占位 6.1cm",screenOrg:'西湖区桃源街道社区卫生服务中心',screenAdvice:"建议增强 MRI 明确诊断并评估手术",treatments:[{"mode":"手术","date":"2024-12-28","end":"2025-01-08","plan":"右肝后叶切除术（外省）","note":"术后病理肝细胞癌，MVI M0"}],markerDate:'2024-12-20',recistDate:'2026-05-20',ecogDate:'2026-06-10',metaProgress:'无',diseaseProgress:false},
 /* ---- 补录示例：覆盖直接字段缺失（日期/文本/分类/多值）、派生字段缺失（不可补）---- */
-/* TE014：筛查五项、医保、分级、TNM 均未记录；治疗仅手术 → 治疗方式为有限补录 */
+/* TE014：筛查四项、医保、分级、TNM 均未记录；治疗仅手术 → 治疗方式为有限补录 */
 {id:'TE014',reportCardNo:'JX-2026-001024',patient:'何志远',sex:'男',age:56,idNo:'360111197003181256',region:'南昌市青山湖区',city:'南昌市',insurance:'',firstHosp:'青山湖区塘山镇卫生院',firstDate:'2026-10-08',hospital:'南昌市第一医院',
  site:'肺',laterality:'右肺中叶',path:'腺癌',grade:'',tNm:'',stage:'III期',stageDate:'2026-10-15',multiPrimary:false,
  treatMode:['手术'],mdt:true,
@@ -888,13 +947,15 @@ tumorEvents.forEach(function(e){
   var orgs=SP_DEMO_TREATMENT_ORGS[e.id]||[];
   t.hospital=orgs[i]||e.hospital||e.firstHosp||'';
   t.recordId=e.id+'-TX-'+(i+1);t.source='治疗执行记录（示例）';
+  /* 示例数据补疗程/方案实例 ID：非手术汇总记录即一个疗程实例，供时间线按疗程分组；手术仍按执行事件分组。 */
+  if(t.mode&&t.mode!=='手术'&&!t.courseInstanceId)t.courseInstanceId=t.recordId;
  });
 });
 /* 分次执行记录展示 A→B→A；与疗程起止记录分别保留，按实际执行日排序。 */
 tumorEvents[0].treatmentVisits=[
- {recordId:'TE001-EXEC-2',date:'2026-04-01',hospital:'江西省肿瘤医院',mode:'化疗',plan:'辅助化疗第2次执行',source:'治疗执行记录（示例）'},
- {recordId:'TE001-EXEC-3',date:'2026-05-04',hospital:'南昌市第一医院',mode:'化疗',plan:'辅助化疗第3次执行',source:'治疗执行记录（示例）'},
- {recordId:'TE001-EXEC-4',date:'2026-06-20',hospital:'南昌市第一医院',mode:'化疗',plan:'辅助化疗第4次执行',source:'治疗执行记录（示例）'}
+ {recordId:'TE001-EXEC-2',courseInstanceId:'TE001-TX-2',date:'2026-04-01',hospital:'江西省肿瘤医院',mode:'化疗',plan:'辅助化疗第2次执行',source:'治疗执行记录（示例）'},
+ {recordId:'TE001-EXEC-3',courseInstanceId:'TE001-TX-2',date:'2026-05-04',hospital:'南昌市第一医院',mode:'化疗',plan:'辅助化疗第3次执行',source:'治疗执行记录（示例）'},
+ {recordId:'TE001-EXEC-4',courseInstanceId:'TE001-TX-2',date:'2026-06-20',hospital:'南昌市第一医院',mode:'化疗',plan:'辅助化疗第4次执行',source:'治疗执行记录（示例）'}
 ];
 /* 费用分析由 SPCost 提供，演示与真实接入状态明确区分。 */
 
@@ -914,10 +975,7 @@ function spBool(v){
   if(v===false||v===0||v==='0'||v==='否'||v==='无'||v==='false')return false;
   return null;
 }
-/* 总览页取数期间给 _spOverviewScope 赋值，截止日以它为准，不依赖当前所在页面；其余时间走原逻辑 */
-var _spOverviewScope=null;
 function spCutoff(){
-  if(_spOverviewScope)return spDate(_spOverviewScope.cutoff)||spToday();
   return spToday();
 }
 function spDiagnosisDate(e){return spDate(e.diagDate)||spDate(e.tConfirm)}
@@ -1065,6 +1123,13 @@ function spAge(e){
   }
   return null;
 }
+/* ECOG 体能评分：取当前瘤例最近一次评估（physical，如「ECOG 1」，评估日期 ecogDate）；未记录不推断 */
+function spEcog(e){
+  var v=spRecordValue(e,'physical',['ecogDate']);
+  if(!spKnown(v))return null;
+  var m=/^\s*ECOG\s*([0-5])\s*分?\s*$/i.exec(String(v));
+  return m?m[1]+' 分':null;
+}
 function spMedian(values){
   var a=values.filter(function(v){return typeof v==='number'&&Number.isFinite(v)}).sort(function(x,y){return x-y}),n=a.length;
   return n?(n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2):null;
@@ -1106,7 +1171,7 @@ function spIntervalStats(list,from,to){
   return {n:values.length,unknown:list.length-values.length,conflicts:rows.filter(function(r){return r.status==='日期冲突'}).length,
     median:spMedian(values),p75:spPercentile(values,.75),p90:spPercentile(values,.9)};
 }
-function spMaskIdNo(v){var s=String(v||'');return s.length>=10?s.slice(0,6)+'********'+s.slice(-4):s}
+function spMaskIdNo(v){var s=String(v||'').trim();if(!s)return '';return s.length>=10?s.slice(0,6)+'********'+s.slice(-4):s.replace(/./g,'*')}
 /* MPL_ID 患者主索引：为每位肿瘤患者生成的唯一主索引，由身份证号后 8 位推导（与登记报告卡口径一致，不额外采集）。
    跨系统身份整合的关联主键：HIS / EMR / 筛查系统均以此索引归并同一患者。spEmpi 为兼容旧调用保留的别名。 */
 function spMplId(e){return 'MPI-'+String(e.idNo||'').slice(-8)}
@@ -1249,9 +1314,11 @@ spDefineField('age','确诊时年龄','患者基础',spAge,'birthDate / idNo + d
 spDefineField('region','户籍地','患者基础',function(e){return e.region},'region','按画像户籍地统计；同一患者多条不同地址不合并为确定值','患者');
 spDefineField('hospital','就诊机构','患者基础',function(e){return spPatientHospitals(e)},'hospital / firstHosp + treatments.hospital + treatmentVisits.hospital','与画像列出的全部就诊机构一致；一人可计入多家机构，人数不可相加','患者','multiple');
 spDefineField('insurance','医保类型','患者基础',function(e){return e.insurance},'insurance','按患者去重；同一患者不同险种记录单列待核对','患者');
+/* ECOG 体能评分：0~5 分，与病案/病程里的体能状态评估同源；未记录单列，不由年龄或分期推断 */
+spDefineField('ecog','ECOG 评分','患者基础',spEcog,'physical + ecogDate','按当前瘤例最近一次体能状态评估记录（ECOG 0~5 分）；未记录不推断','瘤例');
 /* 筛查机构取筛查记录本身的实施机构；未记录时不回退到就诊机构，避免把「在哪治病」当成「在哪筛查」 */
 spDefineField('screenorg','筛查机构','患者基础',function(e){return spRecordValue(e,'screenOrg',['screenDate'])},'筛查管理数据-筛查记录的医疗机构','与画像筛查记录的实施机构一致；缺失单列未记录，不用就诊机构替代','瘤例');
-[['screentype','筛查项目','screenType'],['screendate','筛查时间','screenDate'],['screenresult','筛查结果','screenResult'],['screenadvice','筛查建议','screenAdvice']].forEach(function(f){
+[['screentype','筛查项目','screenType'],['screendate','筛查时间','screenDate'],['screenresult','筛查结果','screenResult']].forEach(function(f){
   spDefineField(f[0],f[1],'患者基础',function(e){return f[2]==='screenDate'?spProfileDate(e,f[2]):spRecordValue(e,f[2],['screenDate'])},f[2],'与画像筛查记录一致；统计截止日以后的记录不纳入','瘤例',f[2]==='screenDate'?'date':f[0]==='screentype'?'category':'text');
 });
 spDefineField('site','原发部位','肿瘤特征',function(e){return e.laterality},'laterality','采用画像的具体原发部位；不以癌种分组 site 替代');
@@ -1281,8 +1348,8 @@ spDefineField('deathtumorrel','肿瘤相关性','随访与结局',function(e){re
 /* 分区、详情字段和总览选项集中定义，避免两端各自维护不同字段。 */
 var SP_PROFILE_SECTIONS=[
   {key:'burden',label:'患者基础',groups:[
-    {keys:['sex','age','region','hospital','insurance']},
-    {title:'筛查信息',keys:['screenorg','screentype','screendate','screenresult','screenadvice']}
+    {keys:['sex','age','region','hospital','insurance','ecog']},
+    {title:'筛查信息',keys:['screenorg','screentype','screendate','screenresult']}
   ],charts:[
     {keys:['sex','insurance','screentype'],layout:'sp-compact-rounds'},
     {keys:['age','region']},
@@ -1291,9 +1358,9 @@ var SP_PROFILE_SECTIONS=[
     {title:'人口特征',keys:['sex','age','insurance']},
     {title:'地域与就诊',keys:['region','hospital']},
     {title:'筛查分布',keys:['screenorg','screentype']}
-  ],records:{title:'筛查记录',keys:['screenorg','screentype','screendate','screenresult','screenadvice']}},
+  ],records:{title:'筛查记录',keys:['screenorg','screentype','screendate','screenresult']}},
   {key:'tumor',label:'肿瘤特征',groups:[
-    {title:'瘤种、分级与分期',keys:['site','path','icd10','icdo3topo','icdo3morph','grade','tnm','stage','diagdate','diag_basis']}
+    {title:'瘤种、分级与分期',keys:['site','path','icd10','icdo3topo','icdo3morph','grade','tnm','diagdate','diag_basis']}
   ],charts:[
     {keys:['stage','grade','diag_basis'],layout:'sp-compact-rounds'},
     {keys:['site','path']}
@@ -1302,8 +1369,7 @@ var SP_PROFILE_SECTIONS=[
     {title:'肿瘤分布',keys:['site','path']}
   ],records:{title:'分期与编码明细',keys:['tnm','stage','diagdate','icd10','icdo3topo','icdo3morph']}},
   {key:'treat',label:'诊疗过程',groups:[
-    {title:'治疗与 MDT',keys:['tfirst','diag_to_treat','mdt']},
-    {title:'治疗方式',keys:['mode0','mode1','mode2','mode3','mode4','mode5'],columns:' sp-cols-3'}
+    {title:'治疗方式',keys:['mode0','mode1','mode2','mode3','mode4','mode5']}
   ],charts:[
     {keys:['mdt','referral'],layout:'sp-process-rounds'},
     {kind:'treatment'},
@@ -1326,33 +1392,6 @@ var SP_PROFILE_SECTIONS=[
 function spProfileSection(key){return SP_PROFILE_SECTIONS.find(function(s){return s.key===key})}
 function spProfileSectionBody(e,key){
   return spProfileSection(key).groups.map(function(group){return (group.title?spSub(group.title):'')+'<div class="sp-kv-grid'+(group.columns||'')+'">'+group.keys.map(function(k){return spProfileKv(e,k)}).join('')+'</div>'}).join('');
-}
-/* 编辑态：把画像字段原位换成输入控件。只回填当前有效值，没有值就留空，不默认选中，避免把用户没确认的值当成已填。 */
-function spProfileKvEdit(e,key){
-  var f=spProfileField(key),r=spProfileRead(e,key);
-  /* 观察时长、确诊至首治是纯派生值（由日期相减得出），不提供输入，避免写回无意义的覆盖值 */
-  if(SP_QC_SKIP_MISSING[key])return spProfileKv(e,key);
-  var type=spQcFieldType(key,f),val='';
-  if(r.state==='valid'&&r.value!==null&&!Array.isArray(r.value))val=String(r.value);
-  return '<div class="sp-kv-item sp-inline sp-kv-edit" data-profile-edit="'+key+'"><span class="k">'+esc(f.label)+'<span class="sp-qc-tag info">'+esc(type)+'</span></span>'+
-    '<span class="v">'+spQcEditControl(key,f,val)+'</span></div>';
-}
-function spQcEditControl(key,f,val){
-  if(/^mode\d$/.test(key)){
-    return '<select class="sp-qc-edit-input" data-sp-qc-edit="'+key+'"><option value="">请选择</option>'+
-      '<option value="有"'+(val==='有'?' selected':'')+'>有</option>'+
-      '<option value="明确无"'+(val==='明确无'?' selected':'')+'>明确无</option></select>';
-  }
-  if(f&&f.kind==='date')return '<input class="sp-qc-edit-input" type="date" data-sp-qc-edit="'+esc(key)+'" value="'+esc(val)+'">';
-  if(f&&f.kind==='number')return '<input class="sp-qc-edit-input" type="number" step="any" data-sp-qc-edit="'+esc(key)+'" value="'+esc(val)+'" placeholder="请输入">';
-  if(SP_QC_SELECTS[key]){
-    return '<select class="sp-qc-edit-input" data-sp-qc-edit="'+esc(key)+'"><option value="">请选择</option>'+
-      SP_QC_SELECTS[key].map(function(o){return '<option value="'+esc(o)+'"'+(o===val?' selected':'')+'>'+esc(o)+'</option>'}).join('')+'</select>';
-  }
-  return '<input class="sp-qc-edit-input" type="text" data-sp-qc-edit="'+esc(key)+'" value="'+esc(val)+'" placeholder="请输入">';
-}
-function spProfileSectionBodyEdit(e,key){
-  return spProfileSection(key).groups.map(function(group){return (group.title?spSub(group.title):'')+'<div class="sp-kv-grid'+(group.columns||'')+'">'+group.keys.map(function(k){return spProfileKvEdit(e,k)}).join('')+'</div>'}).join('');
 }
 function spProfileField(key){return SP_PROFILE_FIELDS.find(function(f){return f.key===key})}
 function spProfileRead(e,key){
@@ -1384,6 +1423,7 @@ function spProfileKv(e,key){var f=spProfileField(key),r=spProfileRead(e,key);var
    spProfileRead 优先读取覆盖值，画像四块 / 统计 / 导出随之一致更新。
    校验与补录动作全部写入操作日志，可在抽屉「操作日志」页签检索。 */
 var SP_QC_LOG_KEY='jx.sp.qc.log.v1',SP_QC_SUPP_KEY='jx.sp.qc.supp.v1';
+/* 极简弹窗「处理记录」里由本弹窗提交的质控处理留痕（与 QCC 修正日志的验证记录合并展示） */
 var SP_QC_SKIP_MISSING={'survival':1,'diag_to_treat':1};
 var SP_QC_LEVEL_ORDER={'严重':3,'警告':2,'提示':1};
 /* 只有画像四块里真实展示的字段才允许补录；检查检验、分子标志物、治疗明细等不在画像里的数据回源系统核对 */
@@ -1498,7 +1538,7 @@ function spQcDays(a,b){
 /* 每个画像字段的业务取数来源：抽屉只给出去哪里补，不在这里写入 */
 var SP_QC_SOURCE_LABEL={
   sex:'登记报告卡 / 病案首页',region:'登记报告卡',insurance:'参保信息 / 登记报告卡',
-  screenorg:'筛查管理系统「筛查记录」',screentype:'筛查管理系统「筛查记录」',screendate:'筛查管理系统「筛查记录」',screenresult:'筛查管理系统「筛查记录」',screenadvice:'筛查管理系统「筛查记录」',
+  screenorg:'筛查管理系统「筛查记录」',screentype:'筛查管理系统「筛查记录」',screendate:'筛查管理系统「筛查记录」',screenresult:'筛查管理系统「筛查记录」',
   site:'病理报告 / 影像报告',path:'病理报告',grade:'病理报告',tnm:'分期质控记录 / 病案首页',stage:'分期质控记录',
   diagdate:'病理报告（病理确诊日期）',diag_basis:'病理报告 / 病程记录',mdt:'MDT 记录',
   lastfu:'随访系统「末次随访记录」',vital:'随访系统 / 死亡登记',followstate:'随访系统',
@@ -1710,53 +1750,260 @@ function spQcRender(animate){
   var close=host.querySelector('.sp-qc-close');
   if(animate&&close&&close.focus)close.focus({preventScroll:true});
 }
-/* 抽屉里的「去修改」改为回到画像详情并直接进入四块编辑态 */
+/* 抽屉里的「去修改」只做跳转：关抽屉、回到画像详情、定位并高亮对应字段（画像只读，补录回业务系统） */
 window._spQcEditHere=function(id,key){
-  _spEditEventId=id;
   window._spQcClose();
   if(typeof navigateTo==='function')navigateTo('sp-patients');
   if(typeof window._spOpenDetail==='function')window._spOpenDetail(id);
-  if(key){
-    var focusKey=key==='__modes'?'mode0':key;
-    setTimeout(function(){
-      var el=document.querySelector('[data-sp-qc-edit="'+focusKey+'"]');
-      if(el){el.focus();if(el.scrollIntoView)el.scrollIntoView({block:'center',behavior:'smooth'})}
-    },60);
+  if(!key)return;
+  var focusKey=key;
+  if(key==='__modes'){
+    /* 治疗方式六类合并项：落到第一个未记录的治疗方式字段，都记了就看第一类 */
+    focusKey='mode0';
+    var ev=spQcEventById(id);
+    if(ev)for(var i=0;i<6;i++){if(spProfileRead(ev,'mode'+i).state==='missing'){focusKey='mode'+i;break}}
   }
+  var prev=document.querySelectorAll('.sp-field-focus');
+  Array.prototype.forEach.call(prev,function(x){x.classList.remove('sp-field-focus')});
+  var el=document.querySelector('[data-profile-field="'+focusKey+'"]');
+  if(!el)return;
+  el.classList.add('sp-field-focus');
+  if(el.scrollIntoView){try{el.scrollIntoView({block:'center',behavior:'smooth'})}catch(e){el.scrollIntoView()}}
 };
 function spQcMaskHtml(noanim){return '<div class="sp-qc-mask'+(noanim?' noanim':'')+'"></div>'}
+/* ---- 极简质控弹窗（只读）：问题描述 → 处理建议 → 去处理 → 处理记录 ----
+   本弹窗不直接改画像，也不写本地处理记录；点「去处理」跳到数据质控中心「偏差事件」，
+   定位并打开该画像关联的偏差事件，在事件弹窗里提交修正。处理记录只取 QCC.db.corrections
+   （提交修正后产生的修正日志，字段：事件编号 / 画像编号 / 偏差原因 / 修正前后值 / 验证结果 / 处理人 / 修正时间）。 */
+function spQcV2Meta(e){
+  return esc(spTumorName(e))+' · 报告卡 '+esc(spReportCardNo(e))+' · 统计截止 '+esc(spCutoff());
+}
+function spQcV2IssueOfMissing(r){
+  var desc=r.key==='__modes'?r.label+'：'+r.hint:r.label+'未记录。'+r.hint;
+  return {kind:'missing',key:r.key,label:r.label,type:r.type,derived:r.derived||'',desc:desc,advice:r.hint||'',item:r};
+}
+/* 当前最优先处理的问题：先看可直接补录的缺失字段，其次派生缺失项（只提示回源），最后是异常规则命中项。 */
+function spQcV2Issue(e){
+  var miss=spQcMissingFields(e);
+  var editable=miss.filter(function(r){return !r.derived})[0];
+  if(editable)return spQcV2IssueOfMissing(editable);
+  if(miss.length)return spQcV2IssueOfMissing(miss[0]);
+  var ab=spQcAbnormal(e)[0];
+  if(ab)return {kind:'abnormal',key:ab.ruleId,label:ab.name,derived:'',
+    desc:ab.name+'：'+ab.current+'。',advice:ab.suggest||'',item:ab};
+  var vh=(window.SP_QC_API&&typeof window.SP_QC_API.issueOf==='function')?((window.SP_QC_API.issueOf(e.id)||{}).verify||[])[0]:null;
+  if(vh)return {kind:'verify',key:vh.ruleId,label:vh.ruleName,derived:'',
+    desc:vh.ruleName+'：'+(vh.current||'表达式成立')+'。',advice:vh.message||'',item:vh};
+  return null;
+}
+/* ---- 处理记录：只取数据质控中心修正日志（同一画像） ---- */
+function spQcV2HandleRows(e){
+  var out=[],qcc=window.QCC,evs={};
+  if(qcc&&qcc.db&&Array.isArray(qcc.db.events))qcc.db.events.forEach(function(x){if(x&&x.id)evs[x.id]=x});
+  spQcProcessRows(e).forEach(function(c){
+    var ev=evs[c.eventId]||{},ref=ev.recordRef||{};
+    out.push({kind:'qcc',id:String(c.id||''),eventId:c.eventId||'',portraitId:ref.recordId||e.id,reason:c.reason||'',before:c.before,after:c.after,result:c.result||'待验证',by:c.by||'',at:c.at||''});
+  });
+  out.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''))});
+  return out;
+}
+function spQcV2Pair(before,after){
+  before=before==null?'':String(before);after=after==null?'':String(after);
+  if(before===after)return {old:'<span class="qc2-same">'+esc(before||'—')+'</span>',fresh:'<span class="qc2-same">'+esc(after||'—')+'</span>'};
+  return {old:before?'<del class="qc2-old">'+esc(before)+'</del>':'—',fresh:after?'<ins class="qc2-new">'+esc(after)+'</ins>':'—'};
+}
+function spQcV2LogHtml(e){
+  var rows=spQcV2HandleRows(e);
+  if(!rows.length)return '<div class="qc2-empty">暂无处理记录，去「偏差事件」提交修正后在此留痕。</div>';
+  var body=rows.map(function(r){
+    var p=spQcV2Pair(r.before,r.after),res=String(r.result||'待验证'),cls=res==='通过'?'pass':res==='不通过'?'fail':'wait';
+    return '<tr data-qc2-record="'+esc(r.id||'')+'">'+
+      '<td class="qc2-c-eid">'+(r.eventId?'<span class="qc2-eid">'+esc(r.eventId)+'</span>':'<span class="qc2-dash">—</span>')+'</td>'+
+      '<td class="qc2-c-pid">'+esc(r.portraitId||'—')+'</td>'+
+      '<td class="qc2-c-rsn">'+esc(r.reason||'—')+'</td>'+
+      '<td>'+p.old+'</td><td>'+p.fresh+'</td>'+
+      '<td><span class="sp-qc-proc-res '+cls+'">'+esc(res)+'</span></td>'+
+      '<td class="qc2-c-by">'+esc(r.by||'—')+'</td>'+
+      '<td class="qc2-c-at">'+esc(r.at||'—')+'</td></tr>';
+  }).join('');
+  return '<div class="qc2-tw"><table class="qc2-table">'+
+    '<colgroup><col style="width:126px"><col style="width:84px"><col><col style="width:148px"><col style="width:148px"><col style="width:86px"><col style="width:76px"><col style="width:146px"></colgroup>'+
+    '<thead><tr><th>事件编号</th><th>画像编号</th><th>偏差原因</th><th>修正前值</th><th>修正后值</th><th>验证结果</th><th>处理人</th><th>修正时间</th></tr></thead>'+
+    '<tbody>'+body+'</tbody></table></div>';
+}
 function spQcDrawerHtml(e,noanim){
-  var qa=spQcAudit(e);
-  var fieldCount=spQcPortraitKeys().filter(function(k){return !SP_QC_SKIP_MISSING[k]}).length;
-  return '<div class="sp-qc-drawer'+(noanim?' noanim':'')+'" role="dialog" aria-modal="true" aria-label="数据质检与补录">'+
-    '<div class="sp-qc-head"><div class="t"><h3>数据质检与补录<span class="sp-qc-tag info">'+esc(spTumorName(e))+'</span></h3>'+
-      '<p>'+esc(e.patient)+' · 报告卡 '+esc(spReportCardNo(e))+' · 统计截止 '+esc(spCutoff())+'</p></div>'+
+  var it=spQcV2Issue(e),rows=spQcV2HandleRows(e);
+  var desc=it?it.desc:'✓ 当前画像未发现需要补录的缺失字段、待处理的异常或未通过的采集核验规则。';
+  var advice=it?(it.advice||'到原始记录核对后，在「偏差事件」中提交修正并重新校验。'):'';
+  var adviceHtml=advice?'<section class="qc2-sec"><div class="qc2-hd">处理建议</div><p class="qc2-desc qc2-advice">'+esc(advice)+'</p></section>':'';
+  var go='<div class="qc2-act"><div class="qc2-tip">'+(it?'该问题统一在「偏差事件」中修正，本弹窗只做校验和查看。':'当前画像未发现问题，可生成预警报告留档。')+'</div>'+
+      '<div class="qc2-foot"><button type="button" class="btn btn-outline qc2-report" onclick="window._spQcGenReport()">生成预警报告</button>'+
+      (it?'<button type="button" class="btn btn-primary qc2-go" onclick="window._spQcGoHandle()">去处理</button>':'')+'</div></div>';
+  return '<div class="sp-qc-drawer sp-qc-v2'+(noanim?' noanim':'')+'" role="dialog" aria-modal="true" aria-label="数据质检与补录">'+
+    '<div class="qc2-head"><div class="qc2-head-l"><div class="qc2-title">数据质检与补录 · '+esc(e.patient)+'</div>'+
+      '<div class="qc2-sub">'+spQcV2Meta(e)+'</div></div>'+
       '<button type="button" class="sp-qc-close" onclick="window._spQcClose()" aria-label="关闭">×</button></div>'+
-    spQcSummaryHtml(e,qa)+
-    spQcTabsHtml(e,qa)+
-    '<div class="sp-qc-body">'+spQcBodyHtml(e,qa)+'</div>'+
-    '<div class="sp-qc-foot"><span>校验口径：'+fieldCount+' 项画像字段 + '+SP_QC_RULES.length+' 条跨字段规则</span><span class="spacer"></span><span>本抽屉只做校验与取数建议，不直接改写画像；请到对应业务系统补录后重新校验</span></div>'+
-    '</div>';
+    '<div class="qc2-body">'+
+      '<section class="qc2-sec"><div class="qc2-hd">问题描述</div><p class="qc2-desc">'+esc(desc)+'</p></section>'+
+      adviceHtml+
+      go+
+      '<section class="qc2-sec"><div class="qc2-hd">处理记录<span class="qc2-n">'+rows.length+' 条</span></div>'+spQcV2LogHtml(e)+'</section>'+
+    '</div></div>';
 }
-function spQcSummaryHtml(e,qa){
-  function item(k,v,cls){return '<div class="sp-qc-sum-item'+(cls?' '+cls:'')+'"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>'}
-  return '<div class="sp-qc-sum">'+
-    item('缺失值',qa.missing.length,'warn')+
-    item('异常值',qa.abnormal.length,'bad')+
-    item('严重异常',qa.severe,'bad')+
-    item('已核对',spQcIgnoredRules(e).length)+
-    '</div>';
-}
-function spQcTabsHtml(e,qa){
-  var ignored=spQcIgnoredRules(e).length;
-  function tab(key,label,n){
-    return '<button type="button" class="sp-qc-tab'+(_spQcDrawer.tab===key?' on':'')+'" onclick="window._spQcTab(\''+key+'\')">'+label+'<span class="n">'+n+'</span></button>';
+/* 找当前画像关联的偏差事件：先按「同记录 + 同问题」精确匹配（旧同步桥来源/规则扫描来源/画像字段），
+   找不到再退回同一患者名下的偏差事件，优先可提交修正的「处理中 / 已升级」单据。 */
+function spQcV2FindEvent(e,it){
+  var qcc=window.QCC;
+  if(!qcc||!qcc.db||!Array.isArray(qcc.db.events))return null;
+  var pid=String(e.id||''),card=String(spReportCardNo(e)||'');
+  var mine=qcc.db.events.filter(function(x){
+    var ref=(x&&x.recordRef)||{};
+    if(ref.recordId)return String(ref.recordId)===pid;
+    return !!(card&&ref.cardNo&&String(ref.cardNo)===card);
+  });
+  if(!mine.length)return null;
+  function actionable(x){return x&&(x.status==='处理中'||x.status==='已升级')}
+  if(it){
+    var key=String(it.key||''),kind=String(it.kind||'');
+    /* 精确度分三档：旧同步桥「同问题键 + 同问题类型」最准；其次是采集核验规则按 ruleCode 命中；再次是画像字段映射 */
+    var best=-1,exact=[];
+    mine.forEach(function(x){
+      var score=-1;
+      if(x.sourceLane&&x.sourceRule&&String(x.sourceRule)===key&&(!kind||String(x.sourceLane)===kind))score=3;
+      else if(x.ruleCode&&String(x.ruleCode)===key)score=2;
+      else if(x.portraitField&&(String(x.portraitField)===key||(key==='__modes'&&/^mode\d$/.test(String(x.portraitField)))))score=1;
+      if(score<0)return;
+      if(score>best){best=score;exact=[x]}else if(score===best)exact.push(x);
+    });
+    if(exact.length)return exact.filter(actionable)[0]||exact[0];
   }
-  return '<div class="sp-qc-tabs">'+tab('missing','缺失值',qa.missing.length)+tab('abnormal','异常值',qa.abnormal.length+ignored)+tab('log','操作日志',spQcLogAll().length)+'</div>';
+  return mine.filter(actionable)[0]||mine[0];
+}
+/* 只做跳转：关掉画像弹窗 → 数据质控中心「偏差事件」→ 定位并打开对应事件的处理弹窗 */
+window._spQcGoHandle=function(){
+  var e=spQcEventById(_spQcDrawer.eventId);
+  if(!e||!_spQcDrawer.open)return;
+  var qcc=window.QCC;
+  if(!qcc||!qcc.db||typeof qcc.evOpen!=='function'){
+    if(typeof toast==='function')toast('数据质控中心未加载，无法去处理');
+    return;
+  }
+  var target=spQcV2FindEvent(e,spQcV2Issue(e));
+  window._spQcClose();
+  if(target){qcc.evOpen(target.id);return}
+  if(typeof navigateTo==='function')navigateTo('qcc-events');
+  if(typeof qcc.toast==='function')qcc.toast('未找到与该画像关联的偏差事件');
+  else if(typeof toast==='function')toast('未找到与该画像关联的偏差事件');
+};
+/* ---- 生成预警报告：汇总当前画像的质控评分、问题明细与处理记录，导出可打印 HTML ---- */
+window._spQcGenReport=function(){
+  var e=spQcEventById(_spQcDrawer.eventId);
+  if(!e)return;
+  var qa=spQcAudit(e),score=spQcScoreOf(e),it=spQcV2Issue(e),rows=spQcV2HandleRows(e);
+  var escFn=function(v){return esc(v==null?'':String(v))};
+  function tr(cells){return '<tr>'+cells.map(function(c){return '<td>'+c+'</td>'}).join('')+'</tr>'}
+  /* 问题明细：缺失 + 异常 + 采集核验规则命中 */
+  var issues=[];
+  qa.missing.forEach(function(m){issues.push({type:'缺失',level:'缺失',name:m.label,desc:m.hint,source:m.sourceLabel||''})});
+  qa.abnormal.forEach(function(a){issues.push({type:'异常',level:a.level,name:a.name,desc:a.suggest||'',source:a.dim||''})});
+  try{
+    var itv=window.SP_QC_API&&window.SP_QC_API.issueOf?((window.SP_QC_API.issueOf(e.id)||{}).verify||[]):[];
+    itv.forEach(function(v){issues.push({type:'采集核验',level:v.level||'警告',name:v.ruleName||v.ruleId,desc:v.message||'',source:v.field||''})});
+  }catch(err){}
+  var rank={'严重':3,'警告':2,'提示':1,'缺失':0};
+  issues.sort(function(a,b){return (rank[b.level]||0)-(rank[a.level]||0)});
+  var issueRows=issues.length?issues.map(function(x){
+    var lvcls=x.level==='严重'?'bad':(x.level==='警告'?'warn':'info');
+    return tr([escFn(x.type),'<span class="lv '+lvcls+'">'+escFn(x.level)+'</span>',escFn(x.name),escFn(x.desc),escFn(x.source)]);
+  }).join(''):'<tr><td colspan="5" style="text-align:center;color:#64748b;padding:16px">未发现质控问题</td></tr>';
+  var logRows=rows.length?rows.map(function(r){
+    return tr([escFn(r.eventId),escFn(r.portraitId),escFn(r.reason),escFn(r.before)+' → '+escFn(r.after),escFn(r.result),escFn(r.by),escFn(r.at)]);
+  }).join(''):'<tr><td colspan="7" style="text-align:center;color:#64748b;padding:16px">暂无处理记录</td></tr>';
+  var advice=it?(it.advice||''):'';
+  var now=spQcNow(),reportNo='QCR-'+String(e.id||'').replace(/[^0-9A-Za-z]/g,'')+'-'+now.replace(/[-: ]/g,'').slice(0,12);
+  var html='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>质控预警报告 · '+escFn(e.patient)+'</title>'+
+    '<style>'+
+    'body{font-family:"Microsoft YaHei",Arial,sans-serif;color:#1e293b;margin:32px;line-height:1.6}'+
+    'h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:24px 0 10px;padding-left:8px;border-left:4px solid #2563eb}'+
+    '.sub{color:#64748b;font-size:12px;margin-bottom:18px}.meta{display:flex;gap:24px;flex-wrap:wrap;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:13px}'+
+    '.meta b{color:#0f172a}.score{font-size:26px;font-weight:700}.score.good{color:#15803d}.score.mid{color:#b45309}.score.bad{color:#b91c1c}'+
+    '.advice{background:#eff6ff;border:1px solid #dbeafe;color:#1e3a5f;border-radius:8px;padding:12px 16px;font-size:13px}'+
+    'table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left;vertical-align:top}th{background:#f1f5f9;font-weight:600}'+
+    '.lv{display:inline-block;padding:2px 8px;border-radius:10px;font-weight:600}.lv.bad{background:#fee2e2;color:#b91c1c}.lv.warn{background:#fef3c7;color:#b45309}.lv.info{background:#e0f2fe;color:#0369a1}'+
+    '.foot{margin-top:28px;color:#94a3b8;font-size:11px;border-top:1px solid #e2e8f0;padding-top:10px}'+
+    '@media print{body{margin:12mm}.noprint{display:none}}'+
+    '</style></head><body>'+
+    '<h1>质控预警报告</h1><div class="sub">报告编号 '+escFn(reportNo)+' · 生成时间 '+escFn(now)+'</div>'+
+    '<div class="meta"><span>患者 <b>'+escFn(e.patient)+'</b></span><span>报告卡 <b>'+escFn(spReportCardNo(e))+'</b></span>'+
+    '<span>MPL_ID <b>'+escFn(spMplId(e))+'</b></span><span>瘤种 <b>'+escFn(spTumorName(e))+'</b></span>'+
+    '<span>统计截止 <b>'+escFn(spCutoff())+'</b></span><span>质控评分 <b class="score '+(score.cls==='adopted'?'good':score.cls==='pending'?'mid':'bad')+'">'+score.score+'</b></span></div>'+
+    '<h2>一、质控概况</h2><div class="meta">'+
+    '<span>发现问题 <b>'+qa.total+'</b> 项</span><span>严重 <b>'+qa.severe+'</b></span>'+
+    '<span>缺失 <b>'+qa.missing.length+'</b></span><span>异常 <b>'+qa.abnormal.length+'</b></span>'+
+    '<span>已补录/核对 <b>'+qa.supp+'</b></span></div>'+
+    (advice?'<h2>二、处理建议</h2><div class="advice">'+escFn(advice)+'</div>':'')+
+    '<h2>'+(advice?'三':'二')+'、问题明细</h2><table><thead><tr><th>类别</th><th>级别</th><th>问题</th><th>说明 / 建议</th><th>所属</th></tr></thead><tbody>'+issueRows+'</tbody></table>'+
+    '<h2>'+(advice?'四':'三')+'、处理记录</h2><table><thead><tr><th>事件编号</th><th>画像编号</th><th>偏差原因</th><th>修正前 → 后</th><th>验证结果</th><th>处理人</th><th>时间</th></tr></thead><tbody>'+logRows+'</tbody></table>'+
+    '<div class="foot">本报告由专科画像数据质检模块自动生成，仅反映统计截止日时点的画像数据质量，处理结论以偏差事件中心记录为准。'+
+    '<span class="noprint"> · <a href="javascript:window.print()">打印 / 另存为 PDF</a></span></div></body></html>';
+  var stamp=now.replace(/[-: ]/g,'').slice(0,14);
+  spDownload('质控预警报告_'+e.patient+'_'+stamp+'.html',html);
+  if(typeof toast==='function')toast('已生成质控预警报告：质控评分 '+score.score+'，问题 '+qa.total+' 项','success');
+};
+/* ===== 处理过程：只取数据质控中心「修正日志」里与本画像关联的记录 =====
+   数据源是 QCC.db.corrections（按事件 recordRef.recordId 归到本瘤例），字段与修正日志一致：
+   事件编号 / 偏差原因 / 修正前值 / 修正后值 / 验证结果 / 处理人 / 修正时间。
+   QCC 模块未加载或无记录时返回空数组，由页面显示空态。 */
+function spQcProcessRows(e){
+  var qcc=window.QCC,out=[];
+  if(!e||!qcc||!qcc.db||!Array.isArray(qcc.db.corrections))return out;
+  var evs={},events=Array.isArray(qcc.db.events)?qcc.db.events:[];
+  events.forEach(function(x){if(x&&x.id)evs[x.id]=x});
+  var pid=String(e.id),card=String(spReportCardNo(e)||'');
+  out=qcc.db.corrections.filter(function(c){
+    var ev=c&&c.eventId?evs[c.eventId]:null,ref=(ev&&ev.recordRef)||{};
+    if(ref.recordId)return String(ref.recordId)===pid;
+    return !!(card&&ref.cardNo&&String(ref.cardNo)===card);
+  });
+  out.sort(function(a,b){return String(b&&b.at||'').localeCompare(String(a&&a.at||''))});
+  return out;
+}
+function spQcProcessResultTag(r){
+  var s=String(r||'待验证'),cls=s==='通过'?'pass':s==='不通过'?'fail':'wait';
+  return '<span class="sp-qc-proc-res '+cls+'">'+esc(s)+'</span>';
+}
+function spQcProcessHtml(e){
+  var rows=spQcProcessRows(e);
+  var note='<div class="sp-qc-proc-note">处理过程取自数据质控中心的修正记录，仅列与本画像关联的偏差事件；「去修改」只定位到画像字段，实际修正请回到对应业务系统完成。</div>';
+  if(!rows.length)return '<div class="sp-qc-empty">暂无处理记录。<br>本画像关联的偏差事件还没有提交过修正。</div>'+note;
+  var body=rows.map(function(c){
+    var before=c.before==null?'':String(c.before),after=c.after==null?'':String(c.after);
+    var oldCell,newCell;
+    if(before===after){
+      oldCell='<span class="same">'+esc(before||'—')+'</span>';
+      newCell='<span class="same">'+esc(after||'—')+'</span>';
+    }else{
+      oldCell=before?'<del class="old">'+esc(before)+'</del>':'—';
+      newCell=after?'<ins class="new" style="text-decoration:none">'+esc(after)+'</ins>':'—';
+    }
+    return '<tr data-correction="'+esc(c.id||'')+'">'+
+      '<td class="t">'+esc(c.eventId||'—')+'</td>'+
+      '<td class="rsn">'+esc(c.reason||'—')+'</td>'+
+      '<td>'+oldCell+'</td>'+
+      '<td>'+newCell+'</td>'+
+      '<td>'+spQcProcessResultTag(c.result)+'</td>'+
+      '<td>'+esc(c.by||'—')+'</td>'+
+      '<td class="at">'+esc(c.at||'—')+'</td>'+
+      '</tr>';
+  }).join('');
+  return '<div class="sp-table-wrap"><table class="sp-qc-log sp-qc-proc"><thead><tr>'+
+      '<th>事件编号</th><th>偏差原因</th><th>修正前值</th><th>修正后值</th><th>验证结果</th><th>处理人</th><th>修正时间</th>'+
+    '</tr></thead><tbody>'+body+'</tbody></table></div>'+note;
 }
 function spQcBodyHtml(e,qa){
   if(_spQcDrawer.tab==='abnormal')return spQcAbnormalHtml(e);
   if(_spQcDrawer.tab==='log')return spQcLogHtml(e);
+  if(_spQcDrawer.tab==='process')return spQcProcessHtml(e);
   return spQcMissingHtml(e);
 }
 function spQcMissingHtml(e){
@@ -1845,7 +2092,7 @@ function spQcLogHtml(e){
 }
 
 window._spQcTab=function(t){
-  if(['missing','abnormal','log'].indexOf(t)<0)return;
+  if(['missing','abnormal','log','process'].indexOf(t)<0)return;
   _spQcDrawer.tab=t;spQcRender(false);
 };
 window._spQcRevert=function(key){
@@ -1853,8 +2100,9 @@ window._spQcRevert=function(key){
   var f=spProfileField(key),supp=spQcSuppOf(e,key);
   if(!supp)return;
   if(!spQcSuppClear(e,key)){/* 存储不可用时仍清内存覆盖层 */}
-  spQcLogPush({action:'撤销补录',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:f?f.label:key,
+  var log=spQcLogPush({action:'撤销补录',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:f?f.label:key,
     before:supp.value,after:'（恢复原始记录）',note:'撤销人工补录'});
+  spAutoSnapshotForChange(e,log);
   _spQcDrawer.form=null;
   spQcRender(false);spRefresh();
   if(typeof toast==='function')toast('已撤销补录，字段恢复原始记录');
@@ -1863,8 +2111,9 @@ window._spQcIgnore=function(ruleId){
   var e=spQcEventById(_spQcDrawer.eventId);if(!e)return;
   var rule=SP_QC_RULES.filter(function(x){return x.id===ruleId})[0];
   spQcIgnoreSet(e,ruleId);
-  spQcLogPush({action:'核对确认',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:rule?rule.name:ruleId,
+  var log=spQcLogPush({action:'核对确认',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:rule?rule.name:ruleId,
     before:'待处理',after:'已核对',note:'人工确认异常项无需处理，不再提醒'});
+  spAutoSnapshotForChange(e,log);
   spQcRender(false);spRefresh();
   if(typeof toast==='function')toast('已标记核对，该项不再提醒');
 };
@@ -1872,8 +2121,9 @@ window._spQcUnignore=function(ruleId){
   var e=spQcEventById(_spQcDrawer.eventId);if(!e)return;
   var rule=SP_QC_RULES.filter(function(x){return x.id===ruleId})[0];
   spQcIgnoreClear(e,ruleId);
-  spQcLogPush({action:'撤销核对',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:rule?rule.name:ruleId,
+  var log=spQcLogPush({action:'撤销核对',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:rule?rule.name:ruleId,
     before:'已核对',after:'恢复提醒',note:'撤销人工核对标记'});
+  spAutoSnapshotForChange(e,log);
   spQcRender(false);spRefresh();
 };
 window._spQcLogSearch=function(){
@@ -1929,7 +2179,7 @@ var SP_PORTRAIT_FIELDS={
  region:{label:'户籍地（区县/地市）',dim:'患者基础',src:'报告卡'},
  hospital:{label:'实际就诊医院',dim:'患者基础',src:'门急诊/住院/治疗执行记录'},
  insurance:{label:'医保类型',dim:'患者基础',src:'医保结算数据'},
- screen:{label:'筛查记录（项目/机构/时间/结果/建议）',dim:'患者基础',src:'筛查管理数据'},
+ screen:{label:'筛查记录（项目/机构/时间/结果）',dim:'患者基础',src:'筛查管理数据'},
  site:{label:'原发部位/病理类型',dim:'肿瘤特征',src:'报告卡/病理报告'},
  tumor:{label:'患者主索引 + 原发肿瘤/瘤例标识',dim:'肿瘤特征',src:'报告卡主卡/瘤例标识'},
  code:{label:'ICD-10/ICD-O-3 编码与分级',dim:'肿瘤特征',src:'报告卡/病理报告'},
@@ -2003,7 +2253,7 @@ function spInstitutionChanges(e,cutoff){
  tumors.forEach(function(t){rows=rows.concat(spTreatmentRows(t))});
  return window.SPTransfers?window.SPTransfers.derive(rows,cutoff||spCutoff()):{records:[],changes:[],pending:[],state:null};
 }
-/* 单个瘤例的治疗执行记录行：确诊前、死亡后的记录不计；画像总览按瘤例判治疗去向时与机构变化共用同一套记录范围 */
+/* 单个瘤例的治疗执行记录行：确诊前、死亡后的记录不计；患者专科画像按瘤例判治疗去向时与机构变化共用同一套记录范围 */
 function spTreatmentRows(t){
  var rows=[];
  (t.treatments||[]).concat(t.treatmentVisits||[]).forEach(function(r){
@@ -2614,25 +2864,22 @@ function spSimpleTable(headers,rows){
 
 
 /* ===================== 六、01 患者专科画像 ===================== */
-var _wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};
+var _wbFilters={q:'',site:'',city:'',fu:'',mp:''};
 var _wbDetail=null;
 /* 快照只读详情：记住正在查看哪个历史快照（与 _wbDetail 互斥，优先展示快照） */
 var _spSnapDetailId=null;
-/* 画像详情就地编辑态：记住正在编辑哪个瘤例 */
-var _spEditEventId=null;
 
 function spWbFiltered(){
   var source=spUnique(tumorEvents,spTumorKey);
   return source.filter(function(e){
     var q=_wbFilters.q;
     if(q){
-      /* 关键字按报告卡编号 / 姓名 / 身份证号匹配；瘤种、地市、医院各有独立下拉，不再挤在关键字里重复一遍 */
+      /* 关键字按报告卡编号 / 姓名 / 身份证号匹配；瘤种、地市各有独立下拉，不再挤在关键字里重复一遍 */
       var hit=[spReportCardNo(e),e.patient,e.idNo,spMplId(e)].some(function(x){return String(x||'').toUpperCase().indexOf(q.toUpperCase())>=0});
       if(!hit)return false;
     }
     if(_wbFilters.site&&e.site!==_wbFilters.site)return false;
     if(_wbFilters.city&&e.city!==_wbFilters.city)return false;
-    if(_wbFilters.hospital&&spPatientHospitals(e).indexOf(spNormHospital(_wbFilters.hospital))<0)return false;
     if(_wbFilters.fu&&spFollowState(e)!==_wbFilters.fu)return false;
     var mp=spIsMultiPrimary(e);
     if(_wbFilters.mp==='是'&&!mp)return false;
@@ -2660,10 +2907,30 @@ function spMultiCell(e){
   var yes=spIsMultiPrimary(e);
   return '<span class="badge '+(yes?'badge-caution':'badge-neutral')+'">'+(yes?'是':'否')+'</span>';
 }
+/* 患者专科画像列表一行的基础字段口径（11 列，与 renderWorkbench 展示一一对应；path 已不在专科画像列表展示，保留给终末画像归档列表使用）。
+   终末画像归档列表按同一位患者的瘤例调用它，保证两张列表的编号、年龄、医院、ICD-10、
+   多原发、随访状态等取值同源；html 结尾的三项已是可直接插入的安全 HTML，其余为纯文本。 */
+window.spPortraitListRowFields=function(e){
+  if(!e)return null;
+  return {
+    cardNo:spReportCardNo(e),
+    patient:e.patient,
+    sex:e.sex,
+    diagnosisDate:spDiagnosisDate(e)||'—',
+    ageText:spNumber(spAge(e)),
+    city:e.city,
+    hospitalHtml:spHospSpan(e),
+    site:e.laterality||e.site||'—',
+    icd10:spIcd10(e),
+    path:e.path,
+    multiHtml:spMultiCell(e),
+    vitalHtml:spFuVitalCell(e)
+  };
+}
 function renderWorkbench(){
   /* 快照只读详情优先：从历史快照「查看」进入，展示生成当时的字段值 */
   if(_spSnapDetailId){
-    var snap=(window._spSnapshots||[]).filter(function(x){return x.id===_spSnapDetailId})[0];
+    var snap=spFindSnap(_spSnapDetailId);
     if(snap)return spSnapshotDetailPage(snap);
     _spSnapDetailId=null;
   }
@@ -2678,7 +2945,6 @@ function renderWorkbench(){
     '<div class="form-group wide"><label>关键字</label><input id="spWbQ" placeholder="画像编号 / 姓名 / 身份证号 / MPL_ID" value="'+esc(_wbFilters.q)+'"></div>'+
     '<div class="form-group"><label>瘤种</label><select id="spWbSite"><option value="">全部</option>'+sites.map(function(s){return '<option'+(s===_wbFilters.site?' selected':'')+'>'+esc(s)+'</option>'}).join('')+'</select></div>'+
     '<div class="form-group"><label>地市</label><select id="spWbCity"><option value="">全部</option>'+SP_CITIES.map(function(c){return '<option'+(c===_wbFilters.city?' selected':'')+'>'+c+'</option>'}).join('')+'</select></div>'+
-    '<div class="form-group"><label>医院</label><select id="spWbHospital"><option value="">全部</option>'+SP_HOSPITALS.map(function(h){return '<option'+(h===_wbFilters.hospital?' selected':'')+'>'+esc(h)+'</option>'}).join('')+'</select></div>'+
     '<div class="form-group"><label>随访状态</label><select id="spWbFu"><option value="">全部</option>'+['随访中','失访','死亡结案'].map(function(s){return '<option'+(s===_wbFilters.fu?' selected':'')+'>'+s+'</option>'}).join('')+'</select></div>'+
     '<div class="form-group"><label>是否多原发</label><select id="spWbMp"><option value="">全部</option>'+['是','否'].map(function(s){return '<option'+(s===_wbFilters.mp?' selected':'')+'>'+s+'</option>'}).join('')+'</select></div>'+
     '<div class="sp-filter-actions"><button class="btn btn-ghost btn-sm" onclick="window._spWbReset()">重置</button><button class="btn btn-primary btn-sm" onclick="window._spWbQuery()">查询</button></div>'+
@@ -2695,13 +2961,12 @@ function renderWorkbench(){
          ICD10 沿用 spIcd10 的既有口径（由部位码截主码，C34.9→C34），与详情页「ICD-10」一致 */
       '<td>'+esc(e.laterality||e.site||'—')+'</td>'+
       '<td class="code" title="'+esc('癌种 '+e.site+' · ICD-O-3 部位码 '+(spTopoCode(e)||'—'))+'">'+esc(spIcd10(e)||'—')+'</td>'+
-      '<td>'+esc(e.path)+'</td>'+
       '<td>'+spMultiCell(e)+'</td>'+
       '<td>'+spFuVitalCell(e)+'</td>'+    '</tr>';
   }).join('');
   var table='<div class="panel"><div class="panel-header"><span>患者列表<span class="spr-count">共 '+list.length+' 例 · 全部 '+tumorEvents.length+' 例</span></span></div>'+
-    '<div class="sp-table-wrap"><table class="data-table" style="min-width:1120px"><thead><tr><th class="code">画像编号</th><th class="txt">患者</th><th class="code">性别</th><th class="code">确诊日期</th><th class="num">确诊时年龄</th><th class="txt">户籍地市</th><th class="txt">就诊医院</th><th class="txt">原发部位</th><th class="code">ICD-10</th><th>病理</th><th class="code">是否多原发</th><th class="code">随访状态</th></tr></thead><tbody>'+
-    (rows||'<tr><td colspan="12" style="text-align:center;color:var(--color-text-muted);padding:30px 0">无符合条件的患者</td></tr>')+
+    '<div class="sp-table-wrap"><table class="data-table" style="min-width:1120px"><thead><tr><th class="code">画像编号</th><th class="txt">患者</th><th class="code">性别</th><th class="code">确诊日期</th><th class="num">确诊时年龄</th><th class="txt">户籍地市</th><th class="txt">就诊医院</th><th class="txt">原发部位</th><th class="code">ICD-10</th><th class="code">是否多原发</th><th class="code">随访状态</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="11" style="text-align:center;color:var(--color-text-muted);padding:30px 0">无符合条件的患者</td></tr>')+
     '</tbody></table></div></div>';
   return bar+table;
 }
@@ -2710,6 +2975,12 @@ function renderWorkbench(){
 function spProfileCompleteness(e){
   var checks=spCoreChecks(e),ok=checks.filter(function(c){return c.ok}).length;
   return {ok:ok,n:checks.length,rate:Math.round(ok/checks.length*100)};
+}
+/* 详情摘要条评分：已填字段数 ÷ 详情四块全部字段数；不适用、缺失、冲突均不算已填 */
+function spProfileFieldFillRate(e){
+  var keys=spQcPortraitKeys(),ok=0;
+  keys.forEach(function(k){if(spProfileRead(e,k).state==='valid')ok++});
+  return {ok:ok,n:keys.length,rate:Math.round(ok/keys.length*100)};
 }
 
 function spKv(label,value,raw){
@@ -2723,65 +2994,185 @@ function spKvI(label,value,raw){
 function spSub(title){
   return '<div class="sp-sub-head">'+esc(title)+'</div>';
 }
-function spTimeline(e){
-  /* 结构化事件节点：d=日期 c=描述 type=事件类型 src=来源系统 conf=可信度 */
-  var nodes=[];
-  nodes.push({d:e.firstDate,c:'首诊 · '+e.firstHosp,type:'首诊',src:'登记报告卡',conf:'高'});
-  if(e.stageDate)nodes.push({d:e.stageDate,c:'明确诊断 · '+spTumorName(e)+' '+e.stage,type:'诊断',src:'TNM分期质控',conf:'高'});
-  var segs=(e.phaseTimeline||'').split('→');
-  segs.forEach(function(s){
-    var m=s.match(/(.+?)\((\d{4}-\d{2}-\d{2})\)/);
-    if(m)nodes.push({d:m[2],c:m[1],type:'治疗',src:'治疗执行记录',conf:'中'});
+/* 画像时间线（FR-14 / A.8）：仅取当前瘤例结构化事实，七类节点统一为诊疗节点。
+   治疗执行记录缺疗程/方案实例 ID 时按单次事实展示并标注“未分组”，不按名称或日期猜测分组。 */
+var SP_TL_ORDER={'确诊':0,'手术':1,'放疗':2,'系统治疗':3,'其他抗肿瘤治疗':4,'治疗机构变化':5,'末次随访':6};
+function spTlText(v){return v==null?'':String(v).trim()}
+function spTlFirst(r,keys){for(var i=0;i<keys.length;i++){var v=spTlText(r[keys[i]]);if(v)return v}return ''}
+function spTlActualStatus(s){
+  s=spTlText(s); if(!s)return true;
+  if(/^(planned|cancelled|canceled|pending|not[_ -]?performed|not[_ -]?done|not[_ -]?treated|unexecuted|revoked|void|voided|invalid|draft|scheduled|appointment|no[_ -]?show)$/i.test(s))return false;
+  return !/计划|预约|未到诊|取消|作废|撤销|未执行|未实施|未开始|待执行|草稿/.test(s);
+}
+function spTlKind(r){
+  var m=spTlText(spTlFirst(r,['mode','treatmentMode','treatmentType','category','type'])).toLowerCase();
+  if(!m)return '';
+  if(/介入|消融|tace|栓塞|射频|冷冻|粒子|热疗|光动力|intervention|ablation/.test(m))return '其他抗肿瘤治疗';
+  if(/放疗|放射治疗|照射|radiotherapy|radiation/.test(m))return '放疗';
+  if(/手术|surgery|operation/.test(m))return '手术';
+  if(/化疗|靶向|免疫|内分泌|全身治疗|药物治疗|chemotherapy|targeted|immunotherapy|endocrine/.test(m))return '系统治疗';
+  if(/^(其他|其他治疗|其他抗肿瘤治疗)$/.test(m))return '其他抗肿瘤治疗';
+  return '';
+}
+/* 仅排除“单纯诊断性操作”；术式同时含切除/根治等治疗性操作（如保乳+前哨淋巴结活检）仍保留。 */
+function spTlSurgeryIsDiagnosticOnly(name){
+  var s=spTlText(name); if(!s)return false;
+  if(!/活检|穿刺|探查|评估|麻醉|定位|细胞学|涂片/.test(s))return false;
+  return !/切除|根治|清扫|保乳|重建|造瘘|移植|减瘤|减压|引流|姑息|消融|固定/.test(s);
+}
+function spTlWhen(raw){
+  var s=spTlText(raw),d=spDate(s.slice(0,10)); if(!d)return null;
+  var m=s.match(/[T ](\d{2}:\d{2})(?::(\d{2}))?/),tm='';
+  if(m&&Number(m[1].slice(0,2))<24&&Number(m[1].slice(3))<60)tm=m[1]+(m[2]?':'+m[2]:'');
+  return {date:d,time:tm};
+}
+function spTlHospitalKey(r){
+  var n=window.SPTransfers&&window.SPTransfers.normalizeHospital?window.SPTransfers.normalizeHospital(r.hospital):r.hospital;
+  return r.hospitalCode?'code:'+r.hospitalCode:'name:'+(n||r.hospital||'');
+}
+function spTlRecords(e){
+  var cutoff=spCutoff(),death=spDate(e.deathDate),out=[],idx=0;
+  function addList(list){
+    (Array.isArray(list)?list:[]).forEach(function(r){
+      if(!r||typeof r!=='object')return;
+      var tid=spTlFirst(r,['tumorId','caseId','tumorCaseId']);
+      if(tid&&e.id&&tid!==e.id)return;
+      if(!spTlActualStatus(r.status||r.executionStatus||r.execStatus))return;
+      var rawAt=spTlFirst(r,['executedAt','executedDate','actualAt','actualDate','treatmentDate','date','start','startDate']),when=spTlWhen(rawAt);
+      if(!when||when.date>cutoff||(death&&when.date>death))return;
+      var kind=spTlKind(r); if(!kind)return;
+      var planName=spTlFirst(r,['plan','planName','regimen','regimenName','projectName','procedureName','treatmentName','operationName','surgeryName','drugName','name']);
+      if(kind==='手术'&&spTlSurgeryIsDiagnosticOnly(planName))return;
+      var instId=spTlFirst(r,['courseInstanceId','courseId','instanceId','treatmentInstanceId','regimenInstanceId','planInstanceId','projectInstanceId','procedureInstanceId','radiotherapyCourseId','seriesId']);
+      var execId=spTlFirst(r,['executionId','executionEventId','eventId','surgeryExecutionId','recordId','id']);
+      out.push({kind:kind,raw:r,idx:idx++,when:when,rawAt:rawAt,planName:planName,instId:instId,execId:execId,
+        hospital:spTlFirst(r,['hospital','hospitalName','orgName','org','institution','institutionName']),
+        hospitalCode:spTlFirst(r,['hospitalCode','orgId','orgCode','institutionCode','hospitalId']),
+        source:spTlFirst(r,['source','sourceSystem'])||'治疗执行记录',
+        modeRaw:spTlFirst(r,['mode','treatmentMode','treatmentType','category','type'])});
+    });
+  }
+  addList(e.treatments); addList(e.treatmentVisits);
+  return out;
+}
+function spTlRowOrder(a,b){
+  if(a.when.date!==b.when.date)return a.when.date<b.when.date?-1:1;
+  if(a.when.time!==b.when.time)return a.when.time<b.when.time?-1:1;
+  return a.idx-b.idx;
+}
+function spTlLastFollowup(e,cutoff){
+  var best=null;
+  [e.followups,e.followUps,e.followupRecords,e.fuRecords].forEach(function(arr){
+    if(!Array.isArray(arr))return;
+    arr.forEach(function(r,i){
+      if(!r||typeof r!=='object'||r.valid===false||r.isValid===false||r.deleted===true)return;
+      var st=spTlFirst(r,['status','followStatus','fuStatus','state']);
+      if(st&&/计划|预约|未到诊|取消|作废|草稿/.test(st))return;
+      var w=spTlWhen(spTlFirst(r,['date','followupDate','followUpDate','fuDate','visitDate','actualDate','executedAt']));
+      if(!w||w.date>cutoff)return;
+      var cand={d:w.date,status:st||spTlFirst(r,['result','outcome']),time:w.time||'',idx:i};
+      if(!best||cand.d>best.d||(cand.d===best.d&&(cand.time||'')>=(best.time||'')))best=cand;
+    });
   });
-  (SP_EXAMS[e.id]||[]).forEach(function(x){if(x.hot)nodes.push({d:x.d,c:(x.k==='检查'?'检查 · ':'检验 · ')+x.n+'：'+x.r,type:x.k,src:x.k==='检查'?'影像系统':'检验系统',conf:'高',t:1})});
-  spInstitutionChanges(e).changes.forEach(function(x){nodes.push({d:x.d,c:'治疗机构变化 · '+x.from+' → '+x.to+'（'+x.current.tumorName+'）',type:'机构变化',src:'治疗执行记录',conf:'中',t:2})});
-  if(spVital(e)==='死亡'&&e.deathDate)nodes.push({d:e.deathDate,c:'死亡 · '+(e.deathCause||'死因未记录')+(e.deathTumorRel?'（'+e.deathTumorRel+'）':''),type:'死亡',src:'随访与死亡登记',conf:'高',t:3});
-  nodes.push({d:e.lastFu,c:'最近随访 · '+e.followStatus,type:'随访',src:'随访管理数据',conf:'中'});
-  var seen={},uniq=[];
-  nodes.forEach(function(nd){var k=nd.d+'|'+nd.c; if(!seen[k]){seen[k]=1;uniq.push(nd)}});
-  uniq.sort(function(a,b){return a.d<b.d?-1:1});
-  var pid=spPatientKey(e);
+  if(best)return best;
+  var d=spDate(e.lastFu); if(!d||d>cutoff)return null;
+  var status=spTlText(e.followStatus||e.followupStatus||e.fuStatus);
+  if(status&&/计划|预约|未到诊|取消|作废|草稿/.test(status))return null;
+  return {d:d,status:status,time:''};
+}
+function spTimelineNodes(e){
+  var rows=spTlRecords(e),nodes=[],cutoff=spCutoff();
+  function add(n){if(n&&n.d&&n.c)nodes.push(n)}
+  var diagDate=spDate(spDiagnosisDate(e));
+  if(diagDate&&diagDate<=cutoff){
+    var tumor=spTumorName(e),stage=spStage(e),diag='确诊';
+    if(tumor)diag+=' · '+tumor;
+    if(stage&&stage!=='不详'&&stage!=='不适用')diag+=' '+stage;
+    add({d:diagDate,c:diag,type:'确诊',time:''});
+  }
+  var groups={},groupKeys=[],instPlan={};
+  rows.forEach(function(r,i){
+    /* 系统治疗按方案/疗程实例＋机构分组，不把治疗方式拆进分组键：同一实例下化疗、免疫等可合并为一个节点。 */
+    var family=r.kind==='系统治疗'?'系统治疗':r.kind;
+    if(r.instId&&r.planName){var pk=family+'|'+r.instId;if(!instPlan[pk])instPlan[pk]=r.planName}
+    var key,ungrouped=false;
+    if(r.kind==='手术'){key=r.execId?'exec:'+r.execId:'row:'+i;ungrouped=!r.execId}
+    else if(r.instId)key='inst:'+r.instId+'|'+spTlHospitalKey(r);
+    else {key='exec:'+(r.execId||('row:'+i));ungrouped=true}
+    key=family+'|'+key;
+    if(!groups[key]){groups[key]={kind:r.kind,rows:[],ungrouped:ungrouped,instId:r.instId};groupKeys.push(key)}
+    groups[key].rows.push(r);
+  });
+  groupKeys.forEach(function(key){
+    var g=groups[key],list=g.rows.slice().sort(spTlRowOrder),first=list[0],name=first.planName;
+    var family=g.kind==='系统治疗'?'系统治疗':g.kind;
+    if(g.kind!=='手术'&&g.instId&&instPlan[family+'|'+g.instId])name=instPlan[family+'|'+g.instId];
+    if(!name)for(var i=0;i<list.length;i++){if(list[i].planName){name=list[i].planName;break}}
+    var hosp=first.hospital; if(!hosp)for(var j=0;j<list.length;j++){if(list[j].hospital){hosp=list[j].hospital;break}}
+    var text=g.kind; if(name)text+=' · '+name; if(hosp)text+='（'+hosp+'）'; if(g.ungrouped)text+=' · 未分组';
+    add({d:first.when.date,c:text,type:g.kind,time:first.when.time||'',ungrouped:g.ungrouped});
+  });
+  var derived=window.SPTransfers?window.SPTransfers.derive(rows.map(function(r){
+    return {id:r.execId||r.instId||('tl-'+r.idx),source:r.source,date:r.rawAt,hospital:r.hospital,hospitalCode:r.hospitalCode,mode:r.modeRaw,plan:r.planName,status:r.raw.status};
+  }),cutoff):null;
+  ((derived&&derived.changes)||[]).forEach(function(x){
+    var tm='',m=String(x.current&&x.current.stamp||'').match(/T(\d{2}:\d{2}(?::\d{2})?)/); if(m)tm=m[1];
+    add({d:x.d,c:'治疗机构变化 · '+x.from+' → '+x.to,type:'治疗机构变化',time:tm});
+  });
+  var fu=spTlLastFollowup(e,cutoff);
+  if(fu)add({d:fu.d,c:'末次随访'+(fu.status?' · '+fu.status:''),type:'末次随访',time:fu.time||''});
+  nodes.forEach(function(n,i){n._i=i});
+  nodes.sort(function(a,b){
+    if(a.d!==b.d)return a.d<b.d?-1:1;
+    var at=a.time||'',bt=b.time||'';
+    if(at&&bt&&at!==bt)return at<bt?-1:1;
+    if(!at&&bt)return 1;
+    if(at&&!bt)return -1;
+    var ao=SP_TL_ORDER[a.type],bo=SP_TL_ORDER[b.type];
+    if(ao!==bo)return (ao==null?99:ao)-(bo==null?99:bo);
+    return a._i-b._i;
+  });
+  nodes.forEach(function(n){delete n._i});
+  return nodes;
+}
+function spTlItemHtml(nd,i){
+  return '<div class="sp-tl-item" data-i="'+i+'" data-date="'+esc(nd.d)+'" data-type="'+esc(nd.type||'')+'"><div class="sp-tl-date">'+esc(nd.d)+'</div><div class="sp-tl-content">'+esc(nd.c)+'</div></div>';
+}
+function spTimeline(e){
+  var uniq=spTimelineNodes(e),pid=spPatientKey(e);
   window._spTlNodes=window._spTlNodes||{}; window._spTlNodes[pid]=uniq;
-  var tlTypes=['全部','首诊','诊断','治疗','检查','检验','机构变化','死亡','随访'];
-  var tlSrcs=['全部','登记报告卡','TNM分期质控','治疗执行记录','影像系统','检验系统','随访管理数据','随访与死亡登记'];
   var toolbar='<div class="sp-tl-toolbar">'+
     '<label>时间范围</label><input type="date" id="spTlFrom_'+pid+'" class="sp-tl-date" onchange="window._spTlFilter(\''+pid+'\')">'+
     '<span>至</span><input type="date" id="spTlTo_'+pid+'" class="sp-tl-date" onchange="window._spTlFilter(\''+pid+'\')">'+
-    '<label>事件类型</label><select id="spTlType_'+pid+'" class="sp-tl-date" style="width:96px" onchange="window._spTlFilter(\''+pid+'\')">'+tlTypes.map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
-    '<label>来源</label><select id="spTlSrc_'+pid+'" class="sp-tl-date" style="width:130px" onchange="window._spTlFilter(\''+pid+'\')">'+tlSrcs.map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
     '<button class="btn btn-ghost btn-xs" onclick="window._spTlTrace(\''+pid+'\')">从结局逆向回溯</button>'+
     '<button class="btn btn-ghost btn-xs" onclick="window._spTlExport(\''+pid+'\')">导出CSV</button>'+
     '<button class="btn btn-ghost btn-xs" onclick="window._spTlExportPdf(\''+pid+'\')">导出PDF</button>'+
-    '</div>'+spFlowStrip(e,uniq);
-  return toolbar+'<div class="sp-tl-legend"><span><i style="background:var(--color-primary)"></i>诊疗节点</span><span><i style="background:#f59e0b"></i>检查检验（影像/检验）</span><span><i style="background:#14b8a6"></i>治疗机构变化</span><span><i style="background:#8d78cb"></i>死亡</span></div><div class="sp-timeline sp-tl-list" id="spTlList_'+pid+'">'+uniq.map(function(nd,i){
-    var cls=nd.t===1?' sp-tl-exam':nd.t===2?' sp-tl-ref':nd.t===3?' sp-tl-death':'';
-    var conf=nd.conf==='低'?'<span class="sp-conf sp-conf-low" title="可信度低：推算或推导事件，使用前请核对原始记录">低</span>':'';
-    return '<div class="sp-tl-item'+cls+'" data-i="'+i+'" data-date="'+esc(nd.d)+'" data-type="'+esc(nd.type||'')+'" data-src="'+esc(nd.src||'')+'"><div class="sp-tl-date">'+esc(nd.d)+'</div><div class="sp-tl-content">'+esc(nd.c)+conf+'<small class="sp-tl-src">'+esc(nd.src||'')+'</small></div></div>';
-  }).join('')+'</div>';
+    '</div>';
+  var legend='<div class="sp-tl-legend"><span><i style="background:var(--color-primary)"></i>诊疗节点</span></div>';
+  if(!uniq.length)return toolbar+legend+'<div class="sp-tl-empty sp-chart-empty" style="height:auto;padding:18px">暂无有效诊疗节点</div>';
+  /* 增量分页：首批 100 条，逐批追加，全部节点可达且不重复、不遗漏。 */
+  var shown=Math.min(uniq.length,100);
+  var more=uniq.length>shown?'<div class="sp-tl-more" id="spTlMore_'+pid+'"><button class="btn btn-ghost btn-xs" onclick="window._spTlMore(\''+pid+'\')">加载更多（已显示 '+shown+' / 共 '+uniq.length+' 条）</button></div>':'';
+  return toolbar+legend+'<div class="sp-timeline sp-tl-list" id="spTlList_'+pid+'">'+uniq.slice(0,shown).map(spTlItemHtml).join('')+'</div>'+more;
 }
-/* 诊疗流程分析：首诊 → 确诊 → 首治 → 末次随访/死亡，各段间隔天数即时计算 */
-function spFlowStrip(e,uniq){
-  var diag=spDiagnosisDate(e),first=spFirstTreat(e),dead=spVital(e)==='死亡';
-  var endD=dead?spDate(e.deathDate):spDate(e.lastFu),endT=dead?'死亡':'末次随访';
-  function seg(a,b){return (a&&b)?'<em>'+Math.round((Date.parse(b)-Date.parse(a))/86400000)+'天</em>':'<em>—</em>'}
-  var d1=spDate(e.firstDate);
-  var steps=[
-    {t:'首诊',d:d1,c:'#4b82dc'},{t:'确诊',d:diag,c:'#35a69d'},{t:'首次治疗',d:first,c:'#d59b40'},{t:endT,d:endD,c:dead?'#8d78cb':'#a9b5c6'}
-  ];
-  var gaps=[seg(d1,diag),seg(diag,first),seg(first,endD)];
-  var flow='<div class="sp-flow-strip"><span class="t">诊疗流程</span>'+steps.map(function(s,i){
-    return '<span class="sp-flow-node" style="border-color:'+s.c+'"><b>'+esc(s.t)+'</b><i>'+esc(s.d||'未记录')+'</i></span>'+(i<3?'<span class="sp-flow-gap">'+gaps[i]+'</span>':'');
-  }).join('')+'</div>';
-  return flow;
-}
-/* 时间轴交互：时间范围 + 事件类型 + 来源三维筛选、从结局逆向回溯（回溯链）、导出 CSV/PDF */
+window._spTlMore=function(pid){
+  var nodes=(window._spTlNodes||{})[pid]||[],list=document.getElementById('spTlList_'+pid); if(!list)return;
+  var current=list.querySelectorAll('.sp-tl-item').length,next=Math.min(nodes.length,current+100),html='';
+  for(var i=current;i<next;i++)html+=spTlItemHtml(nodes[i],i);
+  list.insertAdjacentHTML('beforeend',html);
+  var more=document.getElementById('spTlMore_'+pid);
+  if(next>=nodes.length){if(more)more.remove()}
+  else if(more){var btn=more.querySelector('button');if(btn)btn.textContent='加载更多（已显示 '+next+' / 共 '+nodes.length+' 条）'}
+  window._spTlFilter(pid);
+};
+/* 时间轴交互：时间范围筛选、从结局逆向回溯（回溯链）、导出 CSV/PDF */
 window._spTlFilter=function(pid){
   var g=function(id){var el=document.getElementById(id+'_'+pid);return el?el.value:''};
-  var f=g('spTlFrom'),t=g('spTlTo'),ty=g('spTlType'),sc=g('spTlSrc');
+  var f=g('spTlFrom'),t=g('spTlTo');
   var list=document.getElementById('spTlList_'+pid); if(!list)return;
   Array.prototype.forEach.call(list.querySelectorAll('.sp-tl-item'),function(el){
     var d=el.getAttribute('data-date');
-    var ok=(!f||d>=f)&&(!t||d<=t)&&((!ty||ty==='全部')||el.getAttribute('data-type')===ty)&&((!sc||sc==='全部')||el.getAttribute('data-src')===sc);
+    var ok=(!f||d>=f)&&(!t||d<=t);
     el.style.display=ok?'':'none';
   });
 };
@@ -2789,19 +3180,14 @@ window._spTlTrace=function(pid){
   var nodes=(window._spTlNodes||{})[pid]||[];
   var list=document.getElementById('spTlList_'+pid); if(!list)return;
   var items=list.querySelectorAll('.sp-tl-item');
-  var endIdx=nodes.length-1,startIdx=0;
-  for(var i=nodes.length-1;i>=0;i--){if(/死亡|随访/.test(nodes[i].type||'')){endIdx=i;break}}
-  for(var j=0;j<nodes.length;j++){if(/首诊|诊断/.test(nodes[j].type||'')){startIdx=j;break}}
-  Array.prototype.forEach.call(items,function(el,idx){
+  /* 新时间线只有诊疗节点：以最后节点为结局，逆序回溯到最早节点。 */
+  Array.prototype.forEach.call(items,function(el){
     el.classList.remove('sp-tl-trace');
-    if(idx>=startIdx&&idx<=endIdx)el.classList.add('sp-tl-trace');
+    var idx=Number(el.getAttribute('data-i'));
+    if(Number.isFinite(idx)&&idx>=0&&idx<nodes.length)el.classList.add('sp-tl-trace');
   });
-  /* 回溯链：从结局节点逆序列出关键事件，明确"从死亡回溯到诊断"的追溯路径 */
-  var chain=[],names={首诊:1,诊断:1,治疗:1,死亡:1,机构变化:1};
-  for(var k=nodes.length-1;k>=0;k--){
-    if(names[nodes[k].type])chain.push(nodes[k].d+' '+nodes[k].c);
-    if(nodes[k].type==='首诊')break;
-  }
+  var chain=[];
+  for(var k=nodes.length-1;k>=0;k--)chain.push(nodes[k].d+' '+nodes[k].c);
   var old=list.parentNode.querySelector('.sp-tl-chain'); if(old)old.remove();
   if(chain.length>1){
     var bar=document.createElement('div'); bar.className='sp-tl-chain';
@@ -2813,27 +3199,25 @@ window._spTlExportPdf=function(pid){
   var nodes=(window._spTlNodes||{})[pid]||[]; if(!nodes.length)return;
   var w=window.open('','_blank');
   if(!w){toast('浏览器拦截了新窗口，请允许弹窗后重试','error');return}
-  var rows=nodes.map(function(nd){return '<tr><td>'+esc(nd.d)+'</td><td>'+esc(nd.type||'')+'</td><td>'+esc(nd.c)+'</td><td>'+esc(nd.src||'')+'</td><td>'+esc(nd.conf||'')+'</td></tr>'}).join('');
-  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>患者事件时间轴</title><style>body{font-family:"Microsoft YaHei",sans-serif;padding:24px}h2{margin:0 0 4px}p{color:#64748b;font-size:12px;margin:0 0 14px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 10px;font-size:12px;text-align:left}th{background:#f1f5f9}</style></head><body>'+
-    '<h2>患者事件时间轴</h2><p>患者标识 '+esc(pid)+' · 导出时间 '+new Date().toISOString().slice(0,19).replace('T',' ')+' · 共 '+nodes.length+' 个事件 · 江西省肿瘤登记直报信息管理系统</p>'+
-    '<table><thead><tr><th>时间</th><th>事件类型</th><th>事件描述</th><th>来源系统</th><th>可信度</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+  var rows=nodes.map(function(nd){return '<tr><td>'+esc(nd.d)+'</td><td>'+esc(nd.type||'')+'</td><td>'+esc(nd.c)+'</td></tr>'}).join('');
+  w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>患者诊疗时间线</title><style>body{font-family:"Microsoft YaHei",sans-serif;padding:24px}h2{margin:0 0 4px}p{color:#64748b;font-size:12px;margin:0 0 14px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 10px;font-size:12px;text-align:left}th{background:#f1f5f9}</style></head><body>'+
+    '<h2>患者诊疗时间线</h2><p>患者标识 '+esc(pid)+' · 导出时间 '+new Date().toISOString().slice(0,19).replace('T',' ')+' · 共 '+nodes.length+' 个诊疗节点 · 江西省肿瘤登记直报信息管理系统</p>'+
+    '<table><thead><tr><th>时间</th><th>节点类型</th><th>节点描述</th></tr></thead><tbody>'+rows+'</tbody></table>'+
     '</body></html>');
   w.document.close();
   w.focus(); w.print();
 };
 window._spTlExport=function(pid){
   var nodes=(window._spTlNodes||{})[pid]||[]; if(!nodes.length)return;
-  var header='时间\t事件描述\t事件类型\t来源系统\t可信度\n';
-  var body=nodes.map(function(nd){return [nd.d,nd.c,nd.type||'',nd.src||'',nd.conf||''].join('\t')}).join('\n');
+  var header='时间\t节点类型\t节点描述\n';
+  var body=nodes.map(function(nd){return [nd.d,nd.type||'',nd.c].join('\t')}).join('\n');
   var blob=new Blob(['\ufeff'+header+body],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);
   a.download='时间轴_'+pid+'_'+new Date().toISOString().slice(0,10)+'.csv';
   document.body.appendChild(a);a.click();a.remove();
 };
-/* 检查检验记录：可信度判定（记录来源决定档位）+ 质量评分（完整性/结构化/规范性/可追溯） */
-/* 低：记录名带「外省/转档」标记（外院转档，本系统未参与采集审核）；
-   中：缺审核或技师签名等关键追溯要素；
-   高：签名齐全且影像经省影像云上传或检验结果为结构化逐项明细。 */
+/* 检查检验记录：可信度判定（记录来源决定档位）+ 质量评分（只看必填字段是否齐全） */
+/* 可信度：低=记录名带「外省/转档」；中=缺审核或技师签名，或签名齐但无结构化明细/省影像云依据；高=签名齐且有结构化明细或省影像云依据。可信度独立判断，不参与质量评分。 */
 function spExamConf(x){
   if(/外省|转档/.test(x.n||''))return '低';
   if(!x.review||!x.tech)return '中';
@@ -2849,18 +3233,42 @@ function spExamConfTip(c,x){
   if(x&&x.items)ev.push('检验结果为结构化逐项明细');
   return '可信度高：'+(ev.join('，')||'报告要素齐全')+'，来源可追溯';
 }
-/* 质量评分：完整性 40 / 结构化 25 / 规范性 20 / 可追溯 15，四维加权，A≥90 B≥75 C 其余 */
-function spExamScoreParts(x){
-  return [
-    ['完整性',((x.j&&x.y)||(x.items&&x.y))?40:(x.y?28:(x.j?24:0)),40,'检查所见与结论（检验逐项明细视同所见回传）是否齐全'],
-    ['结构化',x.items?25:(x.k==='检查'?18:8),25,'检验逐项明细 / 检查部位与方法是否结构化回传'],
-    ['规范性',((x.abn===true||x.abn===false)?12:0)+((x.rid||x.sno)?8:0),20,'异常标志与报告单编号是否规范填写'],
-    ['可追溯',(x.review?9:0)+(x.tech?6:0),15,'审核医师与技师签名，来源可追溯']
-  ];
+/* 质量评分：只看必填字段有没有填，每项等权。
+   得分 = 已填必填字段数 ÷ 应填必填字段总数 × 100，四舍五入取整；
+   A 档=100 分（字段齐全），B 档=80~99 分（有缺项），C 档=<80 分（缺项较多）。
+   所有报告共用的必填字段，加上按报告类型追加的必填字段。可信度另算，不影响本分。 */
+var SP_EXAM_COMMON_FIELDS=[
+  ['d','报告日期'],['k','报告类型'],['n','项目名称'],['org','报告机构'],
+  ['r','结果摘要'],['y','结果结论'],['rid','报告单号'],['abn','异常标志'],
+  ['review','审核医师'],['tech','技师签名']
+];
+var SP_EXAM_TYPE_FIELDS={
+  '检查':[['j','检查所见'],['body','检查部位'],['method','检查方法']],
+  '检验':[['sno','样本号'],['items','检验逐项明细']]
+};
+function spExamFieldFilled(x,key){
+  var v=x[key];
+  if(key==='abn')return typeof v==='boolean';
+  if(Array.isArray(v))return v.length>0;
+  if(typeof v==='string')return v.trim()!=='';
+  return v!==null&&v!==undefined;
 }
-function spExamScore(x){var p=spExamScoreParts(x);return Math.min(100,p.reduce(function(a,r){return a+r[1]},0))}
-function spExamGrade(s){return s>=90?'A':s>=75?'B':'C'}
+function spExamFieldCheck(x){
+  x=x||{};
+  var fields=SP_EXAM_COMMON_FIELDS.concat(SP_EXAM_TYPE_FIELDS[x.k]||[]).map(function(f){
+    return {key:f[0],label:f[1],ok:spExamFieldFilled(x,f[0])};
+  });
+  var filled=fields.filter(function(f){return f.ok}).length;
+  var total=fields.length;
+  return {score:total?Math.round(filled/total*100):0,filled:filled,total:total,fields:fields,missing:fields.filter(function(f){return !f.ok}).map(function(f){return f.label})};
+}
+function spExamScore(x){return spExamFieldCheck(x).score}
+function spExamGrade(s){return s===100?'A':s>=80?'B':'C'}
 function spExamGradeCls(g){return g==='A'?'high':g==='B'?'mid':'low'}
+function spExamScoreTip(x){
+  var c=spExamFieldCheck(x);
+  return '质量评分 '+c.score+' 分（'+spExamGrade(c.score)+' 档：必填字段已填 '+c.filled+' / '+c.total+' 项'+(c.missing.length?'，缺：'+c.missing.join('、'):'，字段齐全')+'）';
+}
 function spExamSum(list){
   var avg=Math.round(list.reduce(function(a,x){return a+spExamScore(x)},0)/(list.length||1));
   var cnt={高:0,中:0,低:0};
@@ -2870,24 +3278,22 @@ function spExamSum(list){
 function spExamBar(pid,n){
   return '<div class="sp-filter-bar sp-exam-bar">'+
     '<div class="form-group"><label>类型</label><select id="spExam_K_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"><option value="">全部</option><option>检查</option><option>检验</option></select></div>'+
-    '<div class="form-group"><label>可信度</label><select id="spExam_C_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"><option value="">全部</option><option>高</option><option>中</option><option>低</option></select></div>'+
-    '<div class="form-group"><label>质量评分</label><select id="spExam_Q_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"><option value="">全部</option><option value="A">A（≥90）</option><option value="B">B（75~89）</option><option value="C">C（<75）</option></select></div>'+
+    '<div class="form-group"><label>质量评分</label><select id="spExam_Q_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"><option value="">全部</option><option value="A">A（齐全）</option><option value="B">B（有缺项）</option><option value="C">C（缺项较多）</option></select></div>'+
     '<div class="form-group"><label>开始日期</label><input type="date" id="spExam_From_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"></div>'+
     '<div class="form-group"><label>结束日期</label><input type="date" id="spExam_To_'+pid+'" onchange="window._spExamFilter(\''+pid+'\')"></div>'+
-    '<div class="form-group wide"><label>关键字</label><input id="spExam_Q2_'+pid+'" placeholder="项目 / 结果 / 机构" oninput="window._spExamFilter(\''+pid+'\')"></div>'+
+    '<div class="form-group wide"><label>关键字</label><input id="spExam_Q2_'+pid+'" placeholder="项目 / 来源 / 结果" oninput="window._spExamFilter(\''+pid+'\')"></div>'+
     '<div class="sp-filter-actions"><button class="btn btn-ghost btn-sm" onclick="window._spExamReset(\''+pid+'\')">重置</button>'+
       '<span class="sp-exam-count" id="spExamCount_'+pid+'">'+n+' / '+n+' 条</span></div>'+
   '</div>';
 }
 window._spExamFilter=function(pid){
   var g=function(id){var el=document.getElementById(id+'_'+pid);return el?el.value:''};
-  var k=g('spExam_K'),c=g('spExam_C'),q=g('spExam_Q'),f=g('spExam_From'),t=g('spExam_To'),kw=g('spExam_Q2').trim();
+  var k=g('spExam_K'),q=g('spExam_Q'),f=g('spExam_From'),t=g('spExam_To'),kw=g('spExam_Q2').trim();
   var list=SP_EXAMS[pid]||[];
   var shown=0;
   Array.prototype.forEach.call(document.querySelectorAll('#spExamBody_'+pid+' tr'),function(tr){
     var x=list[Number(tr.getAttribute('data-i'))]; if(!x)return;
     var ok=(!k||x.k===k)&&(!f||x.d>=f)&&(!t||x.d<=t)&&(!q||spExamGrade(spExamScore(x))===q)&&(!kw||(x.n+' '+x.r+' '+(x.org||'')).indexOf(kw)>=0);
-    if(ok&&c)ok=spExamConf(x)===c;
     tr.style.display=ok?'':'none';
     if(ok)shown++;
   });
@@ -2895,7 +3301,7 @@ window._spExamFilter=function(pid){
   if(cnt)cnt.textContent=shown+' / '+list.length+' 条';
 };
 window._spExamReset=function(pid){
-  ['spExam_K','spExam_C','spExam_Q','spExam_From','spExam_To','spExam_Q2'].forEach(function(id){
+  ['spExam_K','spExam_Q','spExam_From','spExam_To','spExam_Q2'].forEach(function(id){
     var el=document.getElementById(id+'_'+pid); if(el)el.value='';
   });
   window._spExamFilter(pid);
@@ -2908,14 +3314,15 @@ function spExamTable(pid){
     return '<tr data-i="'+i+'" data-d="'+esc(x.d)+'" data-conf="'+esc(conf)+'" data-score="'+score+'">'+
       '<td>'+esc(x.d)+'</td>'+
       '<td>'+badge(x.k,x.k==='检查'?'badge-info':'badge-accent')+'</td>'+
-      '<td>'+esc(x.n)+'<div style="font-size:var(--fs-2xs);color:var(--color-text-muted)">'+esc(x.org)+'</div></td>'+
+      '<td>'+esc(x.n)+'</td>'+
+      '<td>'+esc(x.org)+'</td>'+
       '<td class="txt"'+(x.abn?' style="color:var(--color-danger-fg)"':'')+'>'+esc(x.r)+'</td>'+
       '<td style="text-align:center"><span class="sp-conf '+spExamConfCls(conf)+'" title="'+esc(spExamConfTip(conf,x))+'">'+esc(conf)+'</span></td>'+
-      '<td style="text-align:center"><span class="sp-qscore '+spExamGradeCls(grade)+'" title="质量评分 '+score+' 分（'+grade+' 档：完整性/结构化/规范性/可追溯）"><span class="sp-qscore-bar"><i style="width:'+score+'%"></i></span><b>'+score+'</b></span></td>'+
+      '<td style="text-align:center"><span class="sp-qscore '+spExamGradeCls(grade)+'" title="'+esc(spExamScoreTip(x))+'"><span class="sp-qscore-bar"><i style="width:'+score+'%"></i></span><b>'+score+'</b></span></td>'+
       '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spExamView(\''+pid+'\','+i+')">查看结果</button></td></tr>';
   }).join('');
   return spExamBar(pid,list.length)+spExamSum(list)+
-    '<div class="sp-table-wrap"><table class="data-table" style="min-width:760px"><thead><tr><th style="width:96px">时间</th><th style="width:60px">类型</th><th style="width:210px">项目</th><th class="txt">结果（结论）</th><th style="width:72px">可信度</th><th style="width:92px">质量评分</th><th style="width:88px">操作</th></tr></thead><tbody id="spExamBody_'+pid+'">'+rows+'</tbody></table></div>';
+    '<div class="sp-table-wrap"><table class="data-table" style="min-width:760px"><thead><tr><th style="width:96px">时间</th><th style="width:60px">类型</th><th style="width:200px">项目</th><th style="width:200px">来源</th><th class="txt">结果（结论）</th><th style="width:72px">可信度</th><th style="width:92px">质量评分</th><th style="width:88px">操作</th></tr></thead><tbody id="spExamBody_'+pid+'">'+rows+'</tbody></table></div>';
 }
 function spRefTable(pid){
  var e=tumorEvents.find(function(t){return t.id===pid}),derived=spInstitutionChanges(e),list=derived.changes;
@@ -3110,21 +3517,17 @@ function spReportSummary(x) {
 }
 
 function spQualitySec(x) {
-  var parts = spExamScoreParts(x);
-  var total = spExamScore(x), grade = spExamGrade(total), conf = spExamConf(x);
-  var rows = parts.map(function (r) {
-    var pct = Math.round(r[1] / r[2] * 100);
-    return '<tr><td>' + esc(r[0]) + '</td>' +
-      '<td><span class="sp-qscore ' + spExamGradeCls(grade) + '"><span class="sp-qscore-bar"><i style="width:' + pct + '%"></i></span></span></td>' +
-      '<td class="code">' + r[1] + ' / ' + r[2] + '</td>' +
-      '<td class="txt" style="font-size:var(--fs-xs);color:var(--color-text-muted)">' + esc(r[3]) + '</td></tr>';
+  var c = spExamFieldCheck(x), total = c.score, grade = spExamGrade(total), conf = spExamConf(x);
+  var rows = c.fields.map(function (f) {
+    return '<tr><td>' + esc(f.label) + '</td><td' + (f.ok ? '' : ' style="color:var(--color-danger-fg)"') + '>' + (f.ok ? '已填' : '缺失') + '</td></tr>';
   }).join('');
   return '<div class="sp-rpt-sec"><div class="sp-rpt-t">数据质量与可信度</div><div class="sp-rpt-c">' +
     '<div style="display:flex;align-items:center;gap:16px;margin-bottom:10px">' +
     '<span class="sp-qscore ' + spExamGradeCls(grade) + '" style="font-size:var(--fs-body)"><b style="font-size:20px">' + total + '</b> 分 · ' + grade + ' 档</span>' +
-    '<span class="sp-conf ' + spExamConfCls(conf) + '" style="font-size:12px;line-height:18px">' + esc(conf) + '</span>' +
+    '<span class="sp-conf ' + spExamConfCls(conf) + '" style="font-size:12px;line-height:18px">可信度：' + esc(conf) + '</span>' +
     '</div>' +
-    '<div class="sp-table-wrap"><table class="data-table" style="min-width:420px"><thead><tr><th style="width:72px">维度</th><th style="width:120px">得分</th><th style="width:88px">分值</th><th class="txt">说明</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<p class="sp-cfg-hint">质量评分只按必填字段是否已填计算：已填 ' + c.filled + ' / ' + c.total + ' 项' + (c.missing.length ? '，缺：' + esc(c.missing.join('、')) : '，字段齐全') + '。可信度独立判定，不参与评分。</p>' +
+    '<div class="sp-table-wrap"><table class="data-table" style="min-width:360px"><thead><tr><th style="width:180px">必填字段</th><th class="txt">填写情况</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     '<p class="sp-cfg-hint">可信度判定依据：' + esc(spExamConfTip(conf, x)) + '</p>' +
     '</div></div>';
 }
@@ -3145,8 +3548,17 @@ function _spExamView(pid, i) {
 
   var body = (x.k === '检查' ? spReportExam(e, x) : spReportLab(e, x));
   body += '<div class="sp-rpt-sec"><div class="sp-rpt-t">结论小结</div><div class="sp-rpt-c">' + spReportSummary(x) + '</div></div>';
-  /* 数据质量与可信度：四维评分明细 + 可信度判定依据，与列表行同一口径 */
-  body += spQualitySec(x);
+
+  /* 安全调阅水印：患者姓名 · 调阅人 · 日期，斜向平铺，覆盖影像区与报告区，截图可溯源 */
+  var wmUserEl = document.getElementById('currentUserName');
+  var wmUser = (wmUserEl && String(wmUserEl.textContent || '').replace(/（[^）]*）|\([^)]*\)/g, '').trim()) || '当前用户';
+  var wmNow = new Date();
+  var wmDate = wmNow.getFullYear() + '-' + String(wmNow.getMonth() + 1).padStart(2, '0') + '-' + String(wmNow.getDate()).padStart(2, '0');
+  var wmText = (e ? e.patient : pid) + ' · ' + wmUser + ' · ' + wmDate;
+  var wmSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="280" height="170">' +
+    '<text x="20" y="72" fill="rgba(100,116,139,0.20)" font-size="13" font-family="sans-serif" transform="rotate(-22 140 85)">' + esc(wmText) + '</text></svg>';
+  var wmUri = encodeURIComponent(wmSvg).replace(/'/g, '%27');
+  var wmLayer = '<div class="spvw-wm" aria-hidden="true" style="background-image:url(\'' + wmUri + '\')"></div>';
 
   spModalWide(
     '检查检验结果 · ' + x.n,
@@ -3154,7 +3566,7 @@ function _spExamView(pid, i) {
     (hasImg ? spImagingPane(x, img, e) : '') +
     '<section class="spvw-pane spvw-pane-rpt">' +
     '<div class="spvw-rpt-body"><div class="spvw-info">' + info + '</div>' + body + '</div>' +
-    '</section></div>',
+    '</section>' + wmLayer + '</div>',
     '<button class="btn btn-ghost btn-sm" data-sp-close>关闭</button>'
   );
 }
@@ -3175,6 +3587,9 @@ function spImagingPane(x, img, e) {
 
   /* 影像云索引（接口文档 8.x 影像云索引规则）：按检查记录可定位 DICOM 原始序列 */
   var idx = spCloudIndex(e, x);
+  /* 影像存储路径：按患者主索引归集到省影像云归档目录（对应检查记录.image_link） */
+  var dir = String((e && e.idNo) || '').replace(/[^0-9Xx]/g, '') || 'anon';
+  var imgPath = 'cloud://jiangxi-pacs/' + dir + '/' + x.d + '/' + String(x.n || 'exam').replace(/[\/\\s]+/g, '-') + '.dcm';
 
   if (!img) {
     return '<section class="spvw-pane spvw-pane-img">' + head +
@@ -3207,6 +3622,8 @@ function spImagingPane(x, img, e) {
     '</div>' +
     '<div class="spvw-tools">' + zoomTools + '</div>' +
     '<div class="spvw-index"><span>影像云索引</span><code>' + esc(idx) + '</code></div>' +
+    '<div class="spvw-index"><span>格式</span><code>DICOM</code></div>' +
+    '<div class="spvw-index"><span>路径</span><code>' + esc(imgPath) + '</code></div>' +
     '</div></section>';
 }
 
@@ -3287,7 +3704,8 @@ function spModalWide(title, bodyHtml, foot) {
 .spvw-body{flex:1 1 auto;min-height:0;overflow:hidden;padding:0}
 .spvw-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border);flex:0 0 auto;background:var(--surface)}
 
-.spvw{display:grid;grid-template-columns:minmax(380px,460px) 1fr;height:100%;min-height:0}
+.spvw{display:grid;grid-template-columns:minmax(380px,460px) 1fr;height:100%;min-height:0;position:relative}
+.spvw-wm{position:absolute;inset:0;z-index:40;pointer-events:none;background-repeat:repeat;background-position:0 0}
 .spvw.spvw-narrow{grid-template-columns:1fr}
 .spvw-pane{min-width:0;min-height:0;display:flex;flex-direction:column}
 .spvw-pane-img{border-right:1px solid var(--color-border);background:var(--color-gray-25)}
@@ -3392,128 +3810,17 @@ function spTumorSwitch(e){
     }).join('')+
     '</div>';
 }
-/* ===================== 处理过程透明化 =====================
-   需求点「画像处理过程的透明化」的落地形态：一条瘤例从原始单据走到当前画像值的整条链路
-   都要能点开看，而不是只给一个结果字段。这里做三件事——
-     1) 四步流程条：接入（哪些系统的哪些单据）→ 标准化（直接读取 / 编码映射 / 派生计算）→
-        质控校验（缺失、异常规则、事中核验各命中几条）→ 人工修订（补录 / 核对 / 撤销几条）→ 当前版本；
-     2) 字段明细表：每个字段的当前值、取数来源、生成方式、可信度、最近一次改动；
-     3) 一键跳到该瘤例的「数据质检 ▸ 操作日志」，逐条看谁在什么时候把什么从什么改成了什么。
-   数据全部取自已有的字段定义（source / confidence）、校验结果、补录记录、操作日志与快照版本，不另造一套。 */
-var SP_TR_ALGO={
-  icd10:'编码映射',icdo3topo:'编码映射',icdo3morph:'编码映射',
-  age:'派生计算',diag_to_treat:'派生计算',survival:'派生计算',referral:'时序判断',
-  hospital:'多源汇总',path:'文本合并',tfirst:'多源取最早',lastfu:'校验后取值'
-};
-function spTraceSource(key,f){
-  var biz=SP_QC_SOURCE_LABEL[key]||'';
-  if(biz)return biz;
-  return f&&f.source?String(f.source):'—';
+/* 质控评分：按数据质检结果扣分（严重20 / 警告10 / 提示5 / 缺失5），下限0；与「评分」（字段完整度）区分 */
+function spQcScoreOf(e){
+  var qa=spQcAudit(e);
+  var severe=qa.abnormal.filter(function(a){return a.level==='严重'}).length;
+  var warn=qa.abnormal.filter(function(a){return a.level==='警告'}).length;
+  var tip=qa.abnormal.filter(function(a){return a.level==='提示'}).length;
+  var score=Math.max(0,100-severe*20-warn*10-tip*5-qa.missing.length*5);
+  var cls=score>=90?'adopted':(score>=70?'pending':'failed');
+  return {score:score,cls:cls,total:qa.total,severe:qa.severe,missing:qa.missing.length};
 }
-/* 把「出生日期 / 身份证」「treatments / treatmentVisits」这类字段级路径归到人能认的系统名，
-   流程条第一步报的是系统数，不是字段路径条数。 */
-function spTraceSystemOf(src){
-  var s=String(src||'');
-  if(/登记报告卡|病案首页/.test(s))return '登记与病案';
-  if(/病理/.test(s))return '病理报告';
-  if(/影像/.test(s))return '影像报告';
-  if(/筛查/.test(s))return '筛查系统';
-  if(/随访/.test(s))return '随访系统';
-  if(/死亡/.test(s))return '死亡登记';
-  if(/MDT/.test(s))return 'MDT 记录';
-  if(/参保|医保/.test(s))return '医保参保';
-  if(/治疗执行|treatments|tTreatment|treat/.test(s))return '治疗执行记录';
-  if(/分期质控|TNM|tNm|stage/.test(s))return '分期质控';
-  if(/出生日期|身份证|birthDate|idNo/.test(s))return '人口学信息';
-  if(/就诊|hospital|hospital/.test(s))return '就诊记录';
-  return '其他来源';
-}
-function spTraceOf(e){
-  var keys=spQcPortraitKeys(),qa=spQcAudit(e);
-  var logs=spQcLogAll().filter(function(it){return it.eventId===e.id});
-  var supps=spQcSuppList(e);
-  var fields=keys.map(function(key){
-    var f=spProfileField(key);if(!f)return null;
-    var r=spProfileRead(e,key);
-    var last=null;
-    for(var i=0;i<logs.length;i++){if(logs[i].field===f.label){last=logs[i];break;}}
-    return {key:key,label:f.label,dim:f.dim,text:r.text,state:r.state,
-      source:spTraceSource(key,f),path:f.source||'',algo:SP_TR_ALGO[key]||'直接读取',rule:f.rule||'',
-      conf:f.confidence||'中',last:last};
-  }).filter(Boolean);
-
-  var sources={};
-  fields.forEach(function(x){sources[spTraceSystemOf(x.source)]=1});
-  var derived=fields.filter(function(x){return x.algo!=='直接读取'}).length;
-
-  var pid=spPatientKey(e);
-  var snaps=(window._spSnapshots||[]).filter(function(s){return s.pid===pid});
-  var ver=snaps.length?String(Math.max.apply(null,snaps.map(function(s){return s.ver}))):'—';
-
-  return {
-    fields:fields, sources:Object.keys(sources), sourceCount:Object.keys(sources).length,
-    direct:fields.length-derived, derived:derived,
-    missing:qa.missing.length, abnormal:qa.abnormal.length, verify:(qa.verify||[]).length,
-    total:qa.total, logs:logs.length, supps:supps.length, ver:ver,
-    compiled:(e.compiledAt||e.updatedAt||'')
-  };
-}
-function spTraceHtml(e){
-  var t=spTraceOf(e);
-  var step=function(no,label,val,sub){
-    return '<div class="sp-tr-step"><span class="sp-tr-no">'+no+'</span><b>'+esc(label)+'</b>'+
-      '<em>'+esc(val)+'</em>'+(sub?'<span class="sp-tr-sub">'+esc(sub)+'</span>':'')+'</div>';
-  };
-  var steps='<div class="sp-tr-flow">'+
-    step(1,'数据接入',t.sourceCount+' 个来源',t.sources.slice(0,3).join(' · '))+'<span class="sp-tr-arrow">→</span>'+
-    step(2,'标准化取值',t.fields.length+' 个字段','直接读取 '+t.direct+' · 映射/推算 '+t.derived)+'<span class="sp-tr-arrow">→</span>'+
-    step(3,'质控校验','命中 '+t.total+' 项','缺失 '+t.missing+' · 异常 '+t.abnormal+' · 核验 '+t.verify)+'<span class="sp-tr-arrow">→</span>'+
-    step(4,'人工修订','补录 '+t.supps+' 次','操作日志 '+t.logs+' 条')+'<span class="sp-tr-arrow">→</span>'+
-    step(5,'当前版本','V'+t.ver,t.ver==='—'?'尚未生成画像快照':(t.compiled?('更新于 '+t.compiled):'按最新数据实时计算'))+
-    '</div>';
-
-  var rows=t.fields.map(function(x){
-    var conf=x.conf==='低'?'<span class="sp-tr-conf is-low" title="推算/推导得到的值，使用前请核对原始记录">低</span>'
-      :'<span class="sp-tr-conf">'+esc(x.conf)+'</span>';
-    var last=x.last
-      ? esc(x.last.action)+' · '+esc(String(x.last.at).slice(0,16))+' · '+esc(x.last.by||'—')
-      : '<span class="sp-tr-muted">无人工改动</span>';
-    return '<tr>'+
-      '<td><b>'+esc(x.label)+'</b><div class="sp-tr-muted">'+esc(x.dim)+'</div></td>'+
-      '<td class="sp-tr-val">'+esc(x.state==='valid'?x.text:(x.state==='missing'?'未记录':x.text))+'</td>'+
-      '<td class="sp-tr-src">'+esc(x.source)+'<div class="sp-tr-muted sp-tr-path">'+esc(x.path||'—')+'</div></td>'+
-      '<td class="qcc-nowrap" title="'+esc('取值口径：'+(x.rule||'—'))+'">'+esc(x.algo)+' '+conf+'</td>'+
-      '<td class="sp-tr-last">'+last+'</td>'+
-      '</tr>';
-  }).join('');
-
-  var table='<div class="sp-tr-wrap"><table class="table sp-tr-table"><thead><tr>'+
-    '<th style="width:150px">字段</th><th style="width:150px">当前值</th>'+
-    '<th>取数来源</th><th style="width:150px">生成方式</th><th style="width:170px">最近改动</th>'+
-    '</tr></thead><tbody>'+rows+'</tbody></table></div>';
-
-  var note='<div class="sp-tr-note">每个字段都能回到原始单据核对；编码映射、派生计算出来的值单独标了生成方式与可信度，'+
-    '低可信度的值不建议直接对外使用。所有人工补录、核对与撤销都写进操作日志，可按字段查。</div>';
-  return steps+table+note;
-}
-window._spTraceOpen=function(id){
-  var e=spQcEventById(id);if(!e)return;
-  var mask=spModal('画像处理过程 · '+e.patient+'（'+spReportCardNo(e)+'）',
-    spTraceHtml(e),
-    '<button type="button" class="btn btn-ghost btn-sm" data-sp-close>关闭</button>'+
-    '<button type="button" class="btn btn-outline btn-sm" onclick="window._spTraceLogs(\''+esc(e.id)+'\')">看操作日志</button>',
-    1080);
-  mask.setAttribute('data-sp-trace','1');
-};
-window._spTraceLogs=function(id){
-  var mask=document.querySelector('[data-sp-trace]');
-  if(mask)mask.remove();
-  window._spQcOpen(id);
-  _spQcDrawer.tab='log';
-  spQcRender();
-};
-
-/* 摘要条信息 chips：版本（画像快照链）/ 完整度评分 / 数据更新时间 / 审核状态 */
+/* 摘要条信息 chips：版本（画像快照链）/ 完整性评分 / 质控评分 / 数据更新时间 / 审核状态 */
 function spAuditState(e){
   var comp=spProfileCompleteness(e);
   if(comp.rate>=100)return {label:'已审核',cls:'adopted'};
@@ -3524,12 +3831,14 @@ function spPatientChips(e){
   var pid=spPatientKey(e);
   var snaps=(window._spSnapshots||[]).filter(function(s){return s.pid===pid});
   var ver=snaps.length?String(Math.max.apply(null,snaps.map(function(s){return s.ver}))):'—';
-  var comp=spProfileCompleteness(e);
+  var fill=spProfileFieldFillRate(e);
   var upd=spUpdatedDate(e)||spDate(e.lastFu)||'';
   var audit=spAuditState(e);
+  var qcs=spQcScoreOf(e);
   return '<div class="sp-patient-chips">'+
     '<span class="sp-chip sp-chip-link" title="画像快照版本，点击查看历史快照" onclick="window._spSnapList(\''+esc(pid)+'\')"><span class="sp-chip-k">版本</span><span class="sp-chip-num">V'+esc(ver)+'</span></span>'+
-    '<span class="sp-chip" title="画像字段完整度评分（'+comp.ok+'/'+comp.n+' 项核心字段）"><span class="sp-chip-k">评分</span><span class="sp-chip-num">'+comp.rate+'%</span></span>'+
+    '<span class="sp-chip" title="完整度：已填字段数 ÷ 详情总字段数（已填 '+fill.ok+' / '+fill.n+' 个字段）"><span class="sp-chip-k">完整度</span><span class="sp-chip-num">'+fill.rate+'%</span></span>'+
+    '<span class="sp-chip sp-chip-audit '+qcs.cls+'" title="质控评分：100 分起，严重问题 -20 / 警告 -10 / 提示 -5 / 缺失 -5（下限 0）；发现 '+qcs.total+' 项（严重 '+qcs.severe+' / 缺失 '+qcs.missing+'），点「数据质检」查看明细"><span class="sp-chip-k">质控评分</span><span class="sp-chip-num">'+qcs.score+'</span></span>'+
     '<span class="sp-chip" title="数据更新时间"><span class="sp-chip-k">更新</span><span class="sp-chip-num">'+esc(upd||'—')+'</span></span>'+
     '<span class="sp-chip sp-chip-audit '+audit.cls+'" title="审核状态：按核心字段完整度判定（100% 已审核 / ≥60% 待复核 / 其余待完善）"><span class="sp-chip-k">审核</span>'+esc(audit.label)+'</span>'+
     '</div>';
@@ -3538,36 +3847,22 @@ function spDetailPage(e){
   var tumors=spPatientTumors(e);
   var qa=spQcAudit(e);
   var qcBtn='<button class="btn btn-outline btn-sm sp-qc-btn" title="校验当前画像的缺失值与异常值" onclick="window._spQcOpen(\''+esc(e.id)+'\')">🔎 数据质检'+(qa.total?'<span class="sp-qc-badge">'+qa.total+'</span>':'')+'</button>';
-  var traceBtn='<button class="btn btn-ghost btn-sm" title="这条画像从原始单据到当前值是怎么来的" onclick="window._spTraceOpen(\''+esc(e.id)+'\')">处理过程</button>';
-  var editing=_spEditEventId===e.id;
-  var editBtn=editing
-    ?'<button type="button" class="btn btn-ghost btn-sm" onclick="window._spEditCancel()">取消编辑</button><button type="button" class="btn btn-primary btn-sm" onclick="window._spEditSave()">保存修改</button>'
-    :'<button type="button" class="btn btn-outline btn-sm" title="在画像四块中直接修改字段" onclick="window._spEditStart(\''+esc(e.id)+'\')">✎ 编辑画像</button>';
   var head='<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spBackList()">← 返回患者列表</button></div>'+
     '<div class="sp-patient-strip">'+
     '<div class="sp-patient-avatar">'+esc(e.patient.charAt(0))+'</div>'+
-    '<div class="sp-patient-id"><div class="sp-patient-name">'+esc(e.patient)+'<span class="sp-patient-meta">'+esc(spMaskIdNo(e.idNo))+' · MPL_ID '+esc(spMplId(e))+'</span></div>'+
+    '<div class="sp-patient-id"><div class="sp-patient-name">'+esc(e.patient)+'<span class="sp-patient-meta">'+esc(spMaskIdNo(e.idNo))+' · 画像编号 '+esc(spMplId(e))+'</span></div>'+
     spPatientChips(e)+'</div>'+
     spTumorSwitch(e)+
-    editBtn+
     qcBtn+
-    traceBtn+
     '<button class="btn btn-primary btn-sm" onclick="window._spSnapGen(\''+esc(e.id)+'\')">📷 生成画像快照</button>'+
     '<button class="btn btn-outline btn-sm" onclick="window._spSnapList(\''+esc(spPatientKey(e))+'\')">历史快照</button>'+
     '</div>';
-  var idBar=spIdentityBar(e);
   var b1=spProfileSectionBody(e,'burden');
   var b2=spProfileSectionBody(e,'tumor');
   var others=spOtherModes(e);
   var b3=spProfileSectionBody(e,'treat')+
     (others.length?'<div class="sp-note-inline">六类以外记录：'+esc(others.join('、'))+'（按实际记录展示）</div>':'');
   var b5=spProfileSectionBody(e,'outcome');
-  if(editing){
-    b1=spProfileSectionBodyEdit(e,'burden');
-    b2=spProfileSectionBodyEdit(e,'tumor');
-    b3=spProfileSectionBodyEdit(e,'treat');
-    b5=spProfileSectionBodyEdit(e,'outcome');
-  }
   var fuBtn='<button type="button" class="btn btn-outline btn-xs sp-block-action" title="查看该患者的随访记录列表" onclick="window._spViewFollowup(\''+esc(e.id)+'\')">查看随访</button>';
   var blocks='<div class="sp-profile-blocks">'+
     spBlock(1,'患者基础',b1)+
@@ -3579,11 +3874,10 @@ function spDetailPage(e){
   var exP=spPanel('检查检验记录',spExamTable(e.id));
   var rfP=spPanel('治疗机构变化（'+rfList.length+'条）',spRefTable(e.id));
   var tl=spPanel('画像时间线',spTimeline(e));
-  var docP=spDocPanel(e);
   var survP=spSurvivalPanel(e);
   var planP=spPlanPanel(e);
   var cost=window.SPCost?window.SPCost.render(e,{patientKey:spPatientKey(e),patientTumorIds:spPatientTumors(e).map(function(t){return t.id}),today:spCutoff()}):'';
-  return '<div class="sp-detail-shell">'+head+idBar+blocks+cost+exP+rfP+tl+docP+survP+planP+'</div>';
+  return '<div class="sp-detail-shell">'+head+blocks+cost+exP+rfP+tl+survP+planP+'</div>';
 }
 
 /* ===================== 查看随访（画像详情「随访与结局」的跳转入口） =====================
@@ -3741,125 +4035,6 @@ window._spPlanUndo=function(pid){
   if(typeof toast==='function')toast('已撤销未保存的修改，内容回到上次保存的版本');
 };
 
-/* ===================== 身份整合（HIS / EMR / 筛查系统 → MPL_ID） =====================
-   每个患者展示三系统身份归并情况：匹配方式（身份证精确 / 姓名+出生日期+性别三元组）、
-   归并状态；含一条冲突样例演示身份冲突处理（同音字，按规则暂以登记报告卡为准）。 */
-window._spIdentities=window._spIdentities||{};
-function spIdentityBar(e){
-  var pk=spPatientKey(e),mpl=spMplId(e);
-  if(!window._spIdentities[pk]){
-    var dir=String(pk).replace(/[^0-9Xx]/g,'')||'anon';
-    window._spIdentities[pk]=[
-      {sys:'HIS（医院信息系统）',pid:'HIS-JX'+dir.slice(-8),name:e.patient,idNo:spMaskIdNo(e.idNo),match:'身份证号精确匹配',state:'已归并',note:'门诊/住院身份与主索引一致'},
-      {sys:'EMR（电子病历）',pid:'EMR-'+dir.slice(-8),name:e.patient,idNo:spMaskIdNo(e.idNo),match:'身份证号精确匹配',state:'已归并',note:'病案首页身份与主索引一致'},
-      {sys:'筛查系统',pid:'SCR-'+dir.slice(-8),name:e.patient+(e.id==='TE001'?'（登记「陈建囯」，囯/国同音字）':''),idNo:spMaskIdNo(e.idNo),match:'姓名+出生日期+性别（三元组模糊匹配）',state:e.id==='TE001'?'冲突待核':'已归并',note:e.id==='TE001'?'筛查系统姓名与登记报告卡同音字不一致：按冲突规则保留双方记录、以登记报告卡为准，待人工核对':'筛查登记身份与主索引一致'}
-    ];
-  }
-  var list=window._spIdentities[pk];
-  var chips=list.map(function(r){
-    var cls=r.state==='已归并'?'sp-id-ok':'sp-id-warn';
-    var mark=r.state==='已归并'?'✓':'⚠';
-    return '<span class="sp-id-chip '+cls+'" title="'+esc(r.sys+' · '+r.pid+' · '+r.name+' · '+r.match+' · '+r.note)+'">'+mark+' '+esc(r.sys.split('（')[0])+'：'+esc(r.state)+'</span>';
-  }).join('');
-  return '<div class="sp-id-bar"><span class="k">身份整合（MPL_ID '+esc(mpl)+'）</span>'+chips+
-    '<button class="btn btn-ghost btn-xs" style="margin-left:auto" onclick="window._spIdentityView(\''+esc(pk)+'\')">匹配详情与冲突处理</button></div>';
-}
-window._spIdentityView=function(pk){
-  var list=(window._spIdentities||{})[pk]||[];
-  var html='<div style="margin-bottom:10px;font-size:13px">主索引 <strong>MPL_ID '+esc(pk.indexOf('MPI-')===0?pk:'（见摘要条）')+'</strong> 下归并 '+list.length+' 个系统身份：</div>'+
-    '<div class="sp-table-wrap"><table class="data-table"><thead><tr><th>来源系统</th><th>系统内患者号</th><th>姓名</th><th>证件号</th><th>匹配方式</th><th>状态</th><th>说明</th></tr></thead><tbody>'+
-    list.map(function(r){return '<tr><td>'+esc(r.sys)+'</td><td>'+esc(r.pid)+'</td><td>'+esc(r.name)+'</td><td>'+esc(r.idNo)+'</td><td>'+esc(r.match)+'</td><td>'+(r.state==='已归并'?badge('已归并','badge-success'):badge('冲突待核','badge-caution'))+'</td><td class="txt" style="white-space:normal">'+esc(r.note)+'</td></tr>'}).join('')+
-    '</tbody></table></div>'+
-    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">冲突处理规则：同一 MPL_ID 下不同系统姓名/证件号冲突时保留双方记录不静默覆盖；有身份证号以身份证精确匹配优先，无证件号走姓名+出生日期+性别三元组；冲突记录以登记报告卡口径为准，待人工核对后归并。</div>';
-  var mask=document.createElement('div');
-  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:880px;width:100%;max-height:85vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">跨系统身份整合详情</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
-  document.body.appendChild(mask);
-};
-
-/* ===================== 临床文档中心（就地补强，不加新页面） =====================
-   非结构化文档关联（影像 DICOM / 报告 PDF / 切片 SVS / 扫描件 JPEG）、存储路径、
-   访问权限切换、关键词+格式检索、安全调阅（审计日志留痕）。文档按患者主索引归集。 */
-window._spDocs=window._spDocs||{};
-window._spDocAudit=window._spDocAudit||[];
-function spDocsOf(e){
-  var pk=spPatientKey(e),dir=String(pk).replace(/[^0-9Xx]/g,'')||'anon';
-  if(!window._spDocs[pk]){
-    var list=[];
-    (SP_EXAMS[e.id]||[]).slice(0,3).forEach(function(x,i){
-      var isExam=x.k==='检查';
-      list.push({id:'DOC-'+dir.slice(-4)+'-'+(i+1),name:isExam?'影像检查原始序列（'+x.n+'）':x.k+'报告单（'+x.n+'）',
-        type:isExam?'DICOM':'PDF',date:x.d,size:isExam?'128 MB':'420 KB',perm:'仅医生',
-        path:'cloud://jiangxi-archive/'+dir+'/'+(x.d||'undated')+'-'+(i+1)+(isExam?'.dcm':'.pdf'),
-        event:x.d+' '+x.n});
-    });
-    list.push({id:'DOC-'+dir.slice(-4)+'-P1',name:'病理切片扫描件（'+(e.site||e.path||'原发灶')+'）',type:'SVS',date:e.stageDate||spDiagnosisDate(e)||'',size:'1.2 GB',perm:'医生+病理科',
-      path:'cloud://jiangxi-pathology/'+dir+'/'+(e.stageDate||spDiagnosisDate(e)||'undated')+'-slide.svs',event:(e.stageDate||spDiagnosisDate(e)||'')+' 病理确诊'});
-    list.push({id:'DOC-'+dir.slice(-4)+'-D1',name:'出院小结扫描件',type:'JPEG',date:(e.treatments&&e.treatments[0]&&e.treatments[0].end)||e.tTreat||'',size:'2.1 MB',perm:'仅医生',
-      path:'cloud://jiangxi-emr/'+dir+'/discharge-summary.jpg',event:((e.treatments&&e.treatments[0]&&e.treatments[0].end)||e.tTreat||'')+' 住院出院'});
-    window._spDocs[pk]=list;
-  }
-  return window._spDocs[pk];
-}
-var SP_DOC_FORMAT_BADGE={DICOM:'badge-info',PDF:'badge-accent',SVS:'badge-caution',JPEG:'badge-neutral'};
-function spDocPanel(e){
-  var pk=spPatientKey(e),list=spDocsOf(e);
-  var rows=list.map(function(d){
-    return '<tr data-doc="'+esc(d.id)+'" data-type="'+esc(d.type)+'" data-date="'+esc(d.date||'')+'" data-name="'+esc(d.name)+'">'+
-      '<td class="txt">'+esc(d.name)+'</td>'+
-      '<td>'+badge(d.type,SP_DOC_FORMAT_BADGE[d.type]||'badge-neutral')+'</td>'+
-      '<td class="txt"><span class="sp-doc-path">'+esc(d.path)+'</span></td>'+
-      '<td class="txt">'+esc(d.event||'—')+'</td>'+
-      '<td>'+esc(d.size||'—')+'</td>'+
-      '<td><select class="sp-tl-date" style="width:110px" onchange="window._spDocPerm(\''+esc(pk)+'\',\''+esc(d.id)+'\',this.value)">'+['仅医生','医生+病理科','医护','科研脱敏'].map(function(p){return '<option'+(p===d.perm?' selected':'')+'>'+p+'</option>'}).join('')+'</select></td>'+
-      '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spDocView(\''+esc(pk)+'\',\''+esc(d.id)+'\')">调阅</button></td></tr>';
-  }).join('');
-  var toolbar='<div class="sp-doc-toolbar">'+
-    '<input id="spDocQ_'+esc(pk)+'" class="sp-tl-date" style="width:180px" placeholder="按文档名检索" oninput="window._spDocFilter(\''+esc(pk)+'\')">'+
-    '<select id="spDocT_'+esc(pk)+'" class="sp-tl-date" style="width:110px" onchange="window._spDocFilter(\''+esc(pk)+'\')"><option value="">全部格式</option>'+['DICOM','PDF','SVS','JPEG'].map(function(t){return '<option>'+t+'</option>'}).join('')+'</select>'+
-    '<label>时间</label><input type="date" id="spDocFrom_'+esc(pk)+'" class="sp-tl-date" onchange="window._spDocFilter(\''+esc(pk)+'\')">'+
-    '<span>至</span><input type="date" id="spDocTo_'+esc(pk)+'" class="sp-tl-date" onchange="window._spDocFilter(\''+esc(pk)+'\')">'+
-    '<button class="btn btn-ghost btn-xs" onclick="window._spDocAuditView(\''+esc(pk)+'\')">调阅审计日志</button>'+
-    '<span style="color:var(--color-text-muted)">共 '+list.length+' 份文档 · 调阅自动留痕</span></div>';
-  return spPanel('临床文档中心',toolbar+'<div class="sp-table-wrap"><table class="data-table" style="min-width:880px"><thead><tr><th class="txt" style="width:26%">文档名称</th><th style="width:80px">格式</th><th class="txt" style="width:26%">存储路径</th><th class="txt">关联事件</th><th style="width:70px">大小</th><th style="width:120px">访问权限</th><th style="width:60px">操作</th></tr></thead><tbody>'+rows+'</tbody></table></div>');
-}
-window._spDocFilter=function(pk){
-  var g=function(id){var el=document.getElementById(id+'_'+pk);return el?el.value:''};
-  var qs=(g('spDocQ')||'').toUpperCase(),ts=g('spDocT'),fs=g('spDocFrom'),fe=g('spDocTo');
-  document.querySelectorAll('tr[data-doc]').forEach(function(tr){
-    var d=tr.getAttribute('data-date')||'';
-    var ok=(!qs||tr.getAttribute('data-name').toUpperCase().indexOf(qs)>=0)&&(!ts||tr.getAttribute('data-type')===ts)&&(!fs||d>=fs)&&(!fe||d<=fe);
-    tr.style.display=ok?'':'none';
-  });
-};
-window._spDocPerm=function(pk,docId,perm){
-  var list=window._spDocs[pk]||[],d=list.filter(function(x){return x.id===docId})[0];
-  if(!d)return;
-  window._spDocAudit.push({time:new Date().toISOString().slice(0,19).replace('T',' '),patient:pk,doc:docId+' '+d.name,action:'权限变更 → '+perm,actor:'当前用户'});
-  toast('文档 '+docId+' 权限已切换为「'+perm+'」，变更已留痕','success');
-};
-window._spDocView=function(pk,docId){
-  var list=window._spDocs[pk]||[],d=list.filter(function(x){return x.id===docId})[0];
-  if(!d)return;
-  window._spDocAudit.push({time:new Date().toISOString().slice(0,19).replace('T',' '),patient:pk,doc:docId+' '+d.name,action:'安全调阅',actor:'当前用户'});
-  var preview=d.type==='DICOM'?'（演示环境）DICOM 序列请接入影像云调阅原始图像':'（演示环境）文档预览接入云存储后展示原文件';
-  var html='<div style="margin-bottom:10px"><strong>'+esc(d.name)+'</strong> <span class="sp-doc-path">'+esc(d.path)+'</span><br>格式 '+esc(d.type)+' · '+esc(d.size)+' · 权限 '+esc(d.perm)+' · 关联事件 '+esc(d.event||'—')+'</div>'+
-    '<div style="padding:30px;text-align:center;background:var(--color-bg-subtle,#f1f5f9);border-radius:8px;color:var(--color-text-muted)">'+esc(preview)+'</div>'+
-    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">本次调阅已写入审计日志（患者 '+esc(pk)+' · '+docId+'）。</div>';
-  var mask=document.createElement('div');
-  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:680px;width:100%;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">文档调阅</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
-  document.body.appendChild(mask);
-};
-window._spDocAuditView=function(pk){
-  var logs=window._spDocAudit.filter(function(l){return l.patient===pk});
-  var html=logs.length?'<div class="sp-table-wrap"><table class="data-table"><thead><tr><th>时间</th><th>文档</th><th>动作</th><th>操作人</th></tr></thead><tbody>'+logs.slice().reverse().map(function(l){return '<tr><td>'+esc(l.time)+'</td><td>'+esc(l.doc)+'</td><td>'+esc(l.action)+'</td><td>'+esc(l.actor)+'</td></tr>'}).join('')+'</tbody></table></div>':'<div class="sp-chart-empty">暂无调阅与权限变更记录。点击「调阅」或切换权限后自动留痕。</div>';
-  var mask=document.createElement('div');
-  mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2000;display:flex;align-items:center;justify-content:center;padding:24px';
-  mask.innerHTML='<div style="background:#fff;border-radius:10px;max-width:720px;width:100%;max-height:80vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><strong style="font-size:16px">调阅审计日志（患者 '+esc(pk)+'）</strong><button class="btn btn-ghost btn-sm" onclick="this.closest(\'[style*=fixed]\').remove()">关闭</button></div>'+html+'</div>';
-  document.body.appendChild(mask);
-};
-
 /* ===================== 生存结局数据与疗效评价 =====================
    两段：疗效评估分析（按生存结局数据推算观察时长）→ 流行病学研究数据提取。 */
 var SP_EPI_HEADER=['MPL_ID','姓名','性别','确诊年龄(岁)','户籍地','瘤种','原发部位','ICD-10','分期','确诊日期','首次治疗日期','末次随访','生存状态','随访状态','死亡日期','死因','死因分类','肿瘤相关性','生存月数','最近疗效评价'];
@@ -3925,6 +4100,14 @@ window._spEpiExport=function(){
    在详情页摘要条触发生成：提取关键指标、评估完整度、记录用途、自增版本；
    历史快照列表 / 版本对比 / 导出在详情页「历史快照」弹窗内查看，不另开页面。 */
 window._spSnapshots=window._spSnapshots||[];
+/* 终末画像归档「查看」用的临时快照（不写入历史快照列表，不改版本序列） */
+window._spTempSnaps=window._spTempSnaps||{};
+function spFindSnap(id){
+  if(!id)return null;
+  var list=window._spSnapshots||[];
+  for(var i=0;i<list.length;i++)if(list[i].id===id)return list[i];
+  return (window._spTempSnaps||{})[id]||null;
+}
 var SP_SNAP_NAME_LIMIT=60,SP_SNAP_NOTE_LIMIT=200;
 /* 把详情页各面板的 HTML 转成只读快照：去掉按钮/输入/下拉等可写控件，
    下拉框保留当前选中值文本（如文档访问权限），保证留档信息不丢 */
@@ -3942,7 +4125,7 @@ function spSnapSanitize(html){
   Array.prototype.forEach.call(box.querySelectorAll('button,input,textarea'),function(el){
     if(el.parentNode)el.parentNode.removeChild(el);
   });
-  Array.prototype.forEach.call(box.querySelectorAll('.sp-tl-toolbar,.sp-doc-toolbar,.sp-exam-bar,.sp-filter-bar'),function(el){
+  Array.prototype.forEach.call(box.querySelectorAll('.sp-tl-toolbar,.sp-exam-bar,.sp-filter-bar'),function(el){
     if(el.parentNode)el.parentNode.removeChild(el);
   });
   Array.prototype.forEach.call(box.querySelectorAll('table'),function(table){
@@ -3963,8 +4146,8 @@ function spSnapSanitize(html){
   });
   return box.innerHTML;
 }
-/* 快照捕获：详情页展示的全部患者相关数据——四个画像块（每个瘤例一套）、身份整合、
-   医疗费用、检查检验、治疗机构变化、画像时间线、临床文档、生存结局与疗效评价、
+/* 快照捕获：详情页展示的全部患者相关数据——四个画像块（每个瘤例一套）、
+   医疗费用、检查检验、治疗机构变化、画像时间线、生存结局与疗效评价、
    随访记录、个性化诊疗方案；均为生成当时的只读副本 */
 function spCaptureDetail(e){
   var tumors=spPatientTumors(e),active=0;
@@ -3986,18 +4169,60 @@ function spCaptureDetail(e){
   var pid=spPatientKey(e);
   return {
     activeTumor:active,tumors:views,
-    identity:spSnapSanitize(spIdentityBar(e)),
     cost:spSnapSanitize(window.SPCost?window.SPCost.render(e,{patientKey:pid,patientTumorIds:tumors.map(function(t){return t.id}),today:spCutoff()}):''),
     exams:spSnapSanitize(spPanel('检查检验记录',spExamTable(e.id))),
     ref:spSnapSanitize(spPanel('治疗机构变化（'+spInstitutionChanges(e).changes.length+'条）',spRefTable(e.id))),
     timeline:spSnapSanitize(spPanel('画像时间线',spTimeline(e))),
-    docs:spSnapSanitize(spDocPanel(e)),
     survival:spSnapSanitize(spSurvivalPanel(e)),
     plan:spPlanValue(pid)
   };
 }
-function spSnapshot(e,purpose,name,note,isFinal){
+/* 审核状态在生成快照时按当时的数据质检结果一次性判定并留档：
+   缺失项与未核对的异常项均为 0 才通过；补录、忽略异常等后续操作不反写旧快照。 */
+function spSnapshotAuditOf(e){
+  var qa=spQcAudit(e);
+  return {status:qa.total===0?'通过':'不通过',missing:qa.missing.length,abnormal:qa.abnormal.length};
+}
+function spSnapAuditOf(snap){
+  return snap&&(snap.auditStatus==='通过'||snap.auditStatus==='不通过')?snap.auditStatus:'未判定';
+}
+function spSnapAuditBadge(snap){
+  var st=spSnapAuditOf(snap),cls=st==='通过'?'passed':st==='不通过'?'failed':'unknown';
+  var title;
+  if(st==='未判定')title='历史快照未留存生成时的质检结果，无法补判';
+  else if(st==='通过')title='生成快照时系统判定通过：数据质检无缺失项、无未核对异常项';
+  else{
+    title='生成快照时系统判定不通过';
+    if(typeof snap.auditMissing==='number'&&typeof snap.auditAbnormal==='number')title+='（质检缺失 '+snap.auditMissing+' 项，异常 '+snap.auditAbnormal+' 项）';
+  }
+  if(st!=='未判定')title+='；结果已固化，不随当前质检变化';
+  return '<span class="sp-snap-audit '+cls+'" title="'+esc(title)+'">'+esc(st)+'</span>';
+}
+/* 创建方式：人工创建 = 点击生成按钮；系统生成 = 产生画像修改记录时自动留档。
+   每个创建入口显式写入 origin；历史快照按已有的 trigger/sourceEventId 识别自动留档，其余正常快照视为人工创建。 */
+function spSnapOriginOf(snap){
+  if(!snap)return '未记录';
+  if(snap.origin==='人工创建'||snap.origin==='系统生成')return snap.origin;
+  if(snap.trigger||snap.sourceEventId)return '系统生成';
+  if(snap.eventId&&snap.ver!=null)return '人工创建';
+  return '未记录';
+}
+function spSnapOriginTip(origin){
+  if(origin==='人工创建')return '由操作人点击「生成画像快照」按钮创建';
+  if(origin==='系统生成')return '画像产生修改记录时由系统自动创建';
+  return '未留存创建方式';
+}
+function spSnapOriginBadge(snap){
+  var origin=spSnapOriginOf(snap),cls=origin==='人工创建'?'manual':origin==='系统生成'?'system':'unknown';
+  return '<span class="sp-snap-origin '+cls+'" title="'+esc(spSnapOriginTip(origin))+'">'+esc(origin)+'</span>';
+}
+function spBuildSnap(e,purpose,name,note,isFinal,origin){
   var tumors=spPatientTumors(e);
+  var qc=null;
+  try{qc=spSnapshotAuditOf(e)}
+  catch(err){
+    if(typeof console!=='undefined')console.warn('[specialty-portrait] 快照生成时质检判定失败，按不通过留档：'+(err&&err.message));
+  }
   var keyMetrics=tumors.map(function(t){
     return {tumor:spTumorName(t),stage:spProfileRead(t,'stage').text,treatMode:(t.treatMode||[]).join('、'),vital:spVital(t),survival:spSurvival(t).text,diagDate:spProfileRead(t,'diagdate').text};
   });
@@ -4005,18 +4230,24 @@ function spSnapshot(e,purpose,name,note,isFinal){
   var prev=window._spSnapshots.filter(function(s){return s.pid===pid});
   var ver=prev.length+1;
   var final=!!isFinal;
-  var snap={id:'SNAP-'+pid+'-V'+ver,pid:pid,mplId:spMplId(e),patient:e.patient,ver:ver,
+  return {id:'SNAP-'+pid+'-V'+ver,pid:pid,mplId:spMplId(e),patient:e.patient,ver:ver,
     eventId:e.id,tumor:spTumorName(e),maskedId:spMaskIdNo(e.idNo),
     name:(name||'').trim()||(e.patient+(final?' 最终画像快照 V':' 画像快照 V')+ver),note:(note||'').trim(),
     at:new Date().toISOString().slice(0,19).replace('T',' '),purpose:purpose||'临床决策',cutoff:spCutoff(),
     stage:final?'终末最终':'事中',isFinal:final,
+    origin:origin==='系统生成'?'系统生成':'人工创建',
+    auditStatus:qc?qc.status:'不通过',
+    auditMissing:qc?qc.missing:null,auditAbnormal:qc?qc.abnormal:null,
     keyMetrics:keyMetrics,completeness:comp.rate,completenessDetail:comp.ok+'/'+comp.n,tumorCount:tumors.length,
     detail:spCaptureDetail(e),
     fields:SP_PROFILE_FIELDS.map(function(f){return {key:f.key,label:f.label,value:spProfileRead(e,f.key).text,confidence:f.confidence,source:f.source}})};
+}
+function spSnapshot(e,purpose,name,note,isFinal,origin){
+  var snap=spBuildSnap(e,purpose,name,note,isFinal,origin);
   window._spSnapshots.push(snap);
   /* 勾选「生成最终快照」：同步登记到 数据质控中心 ▸ 终末画像归档（待归档），
      失败只告警，不阻断画像侧生成 */
-  if(final){
+  if(snap.isFinal){
     try{
       var rec=spSyncFinalToArchive(snap,e);
       if(rec)snap.archiveId=rec.id;
@@ -4035,7 +4266,7 @@ function spSyncFinalToArchive(snap,e){
   if(!Q||!Q.db||!Array.isArray(Q.db.archives)||typeof Q.save!=='function')return null;
   var idNo=String((e&&e.idNo)||'').trim(),tumorId=String((e&&e.id)||'');
   var by=(typeof Q.currentUserLabel==='function')?Q.currentUserLabel():'系统';
-  var note='画像侧最终快照 '+snap.id+' · V'+snap.ver+' · 完整度 '+snap.completeness+'%';
+  var note='画像侧最终快照 '+snap.id+' · V'+snap.ver+' · 完整性评分 '+snap.completeness;
   var hit=(Q.db.archives.filter(function(a){
     if(!a||a.status==='已归档')return false;
     return (tumorId&&a.tumorId===tumorId)||(idNo&&a.patientIdNo===idNo);
@@ -4086,13 +4317,33 @@ window._spAutoSnapForRecord=function(recordId,meta){
   var ver=prev.length+1;
   var name=e.patient+' 偏差修正前快照 V'+ver;
   var note='来源事件 '+(meta.sourceEventId||'—')+(meta.reason?'；偏差原因：'+meta.reason:'');
-  var snap=spSnapshot(e,'数据质控',name,note);
+  var snap=spSnapshot(e,'数据质控',name,note,false,'系统生成');
   snap.sourceEventId=meta.sourceEventId||'';
   snap.trigger='偏差事件修正';
   snap.before=meta.before||'';
   snap.after=meta.after||'';
   return snap;
 };
+/* 画像实际发生修改并写入操作日志后，系统自动留档当前版本。
+   一次操作可产生多条字段级修改日志（如批量编辑、回溯），由调用方在整次操作完成后只调用一次。 */
+function spAutoSnapshotForChange(e,entry){
+  if(!e||!entry)return null;
+  try{
+    var pid=spPatientKey(e),ver=window._spSnapshots.filter(function(s){return s.pid===pid}).length+1;
+    var action=entry.action||'画像修改';
+    var fieldName=entry.field||'',meta=fieldName?spProfileField(fieldName):null;
+    if(meta&&meta.label)fieldName=meta.label;
+    var delta=(fieldName?' · '+fieldName:'')+((entry.before!==''||entry.after!=='')?'（'+entry.before+' → '+entry.after+'）':'');
+    var snap=spSnapshot(e,'数据质控',e.patient+' 画像修改快照 V'+ver,'修改记录：'+action+delta,false,'系统生成');
+    snap.trigger='画像修改';
+    snap.changeAction=action;
+    snap.sourceLogAt=entry.at||'';
+    return snap;
+  }catch(err){
+    if(typeof console!=='undefined')console.warn('[specialty-portrait] 画像修改后自动留档失败：'+(err&&err.message));
+    return null;
+  }
+}
 /* 生成画像快照：弹窗表单填写名称/用途/备注，替代原先的 prompt 一行输入 */
 window._spSnapGen=function(eid){
   var e=tumorEvents.find(function(t){return t.id===eid});if(!e)return;
@@ -4102,7 +4353,7 @@ window._spSnapGen=function(eid){
   var finalName=e.patient+' 最终画像快照 V'+ver+'（'+spToday()+'）';
   var purposeOpts=['临床决策','科研','疗效评价','流行病学分析','数据质控','其他'];
   var summary='<div class="sp-snap-summary"><b>'+esc(e.patient)+'</b><span class="sp-snap-chip">V'+ver+'</span>'+
-    '<span class="sp-snap-chip">完整度 '+comp.rate+'%</span><span class="sp-snap-chip">'+spPatientTumors(e).length+' 个瘤例</span><span>MPL_ID '+esc(spMplId(e))+'</span></div>';
+    '<span class="sp-snap-chip">完整性评分 '+comp.rate+'</span><span>MPL_ID '+esc(spMplId(e))+'</span></div>';
   var form='<div class="sp-snap-form">'+summary+
     '<div class="sp-snap-row" id="spSnapNameRow"><label>快照名称<span class="req">*</span></label>'+
       '<input type="text" id="spSnapName" maxlength="'+SP_SNAP_NAME_LIMIT+'" value="'+esc(defaultName)+'" placeholder="如：陈建国 治疗前基线快照">'+
@@ -4116,8 +4367,6 @@ window._spSnapGen=function(eid){
     '<div class="sp-snap-row sp-snap-final" id="spSnapFinalRow">'+
       '<label for="spSnapFinal"><input type="checkbox" id="spSnapFinal"> 生成最终快照</label>'+
       '<div class="sp-snap-hint" id="spSnapFinalHint">勾选后本条快照记为<b>终末最终</b>阶段（未勾选为事中），同步进入「终末画像归档」待归档列表，并在历史快照、详情与导出中标注；仍沿用患者版本序列，不覆盖既有快照。</div></div>'+
-    '<div class="sp-snap-presets"><span class="sp-snap-hint">常用用途：</span>'+
-      purposeOpts.slice(0,4).map(function(p){return '<button type="button" data-snap-purpose="'+esc(p)+'">'+esc(p)+'</button>'}).join('')+'</div>'+
     '</div>';
   var mask=document.createElement('div');
   mask.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:2100;display:flex;align-items:center;justify-content:center;padding:24px';
@@ -4131,7 +4380,6 @@ window._spSnapGen=function(eid){
   mask.addEventListener('click',function(ev){if(ev.target===mask)mask.remove()});
   var note=mask.querySelector('#spSnapNote'),noteCount=mask.querySelector('#spSnapNoteCount');
   note.addEventListener('input',function(){noteCount.textContent=note.value.length+' / '+SP_SNAP_NOTE_LIMIT});
-  mask.querySelectorAll('[data-snap-purpose]').forEach(function(b){b.addEventListener('click',function(){mask.querySelector('#spSnapPurpose').value=b.getAttribute('data-snap-purpose')})});
   /* 勾选「生成最终快照」：标记阶段 + 名称未被手动改写时同步默认名 */
   var finalBox=mask.querySelector('#spSnapFinal'),finalRow=mask.querySelector('#spSnapFinalRow'),nameEl0=mask.querySelector('#spSnapName');
   finalBox.addEventListener('change',function(){
@@ -4146,9 +4394,9 @@ window._spSnapGen=function(eid){
     if(!name){nameEl.parentNode.classList.add('invalid');nameEl.focus();return}
     nameEl.parentNode.classList.remove('invalid');
     var isFinal=!!finalBox.checked;
-    var snap=spSnapshot(e,mask.querySelector('#spSnapPurpose').value,name,note.value,isFinal);
+    var snap=spSnapshot(e,mask.querySelector('#spSnapPurpose').value,name,note.value,isFinal,'人工创建');
     mask.remove();
-    toast('已生成'+(isFinal?'最终':'')+'画像快照 '+snap.name+'（'+snap.id+'，'+snap.stage+'，完整度 '+snap.completeness+'%，'+snap.tumorCount+' 个瘤例'+(snap.archiveId?'，已同步至终末画像归档 '+snap.archiveId:'')+'）','success');
+    toast('已生成'+(isFinal?'最终':'')+'画像快照 '+snap.name+'（'+snap.id+'，完整性评分 '+snap.completeness+(snap.archiveId?'，已同步至终末画像归档 '+snap.archiveId:'')+'）','success');
   });
 };
 /* 患者历史快照列表：宽幅弹窗；勾选任意两版对比，不再只能比最近两版；导出可选 CSV / PDF */
@@ -4161,48 +4409,71 @@ window._spSnapPick=function(pid,el){
   if(btn)btn.disabled=arr.length!==2;
   if(hint)hint.textContent=arr.length===2?'已选 2 版，点「对比所选」查看字段差异':(arr.length===1?'已选 1 版，再勾选一版即可对比':'勾选两版快照进行字段级对比');
 };
-window._spSnapExportMenu=function(id){var m=document.getElementById('spSnapMenu_'+id);if(m)m.classList.toggle('open')};
+function spSnapCloseMenus(){if(typeof document==='undefined')return;document.querySelectorAll('.sp-snap-menu.open').forEach(function(x){x.classList.remove('open');var b=x.querySelector('.sp-snap-ops');if(b)b.setAttribute('aria-expanded','false')});}
+window._spSnapExportMenu=function(id,btn){
+  var m=document.getElementById('spSnapMenu_'+id);if(!m)return;
+  var wasOpen=m.classList.contains('open');
+  spSnapCloseMenus();
+  if(wasOpen)return;
+  var btnEl=btn||m.querySelector('.sp-snap-ops'),listEl=m.querySelector('.sp-snap-menu-list');
+  if(listEl&&listEl.offsetHeight&&btnEl&&typeof btnEl.getBoundingClientRect==='function'){
+    var r=btnEl.getBoundingClientRect();
+    m.classList.toggle('drop-up',r.bottom+listEl.offsetHeight+12>window.innerHeight);
+  }
+  m.classList.add('open');
+  if(btnEl)btnEl.setAttribute('aria-expanded','true');
+};
+if(typeof document!=='undefined'&&!window._spSnapMenuBound){
+  window._spSnapMenuBound=true;
+  document.addEventListener('click',function(ev){var t=ev.target;if(t&&typeof t.closest==='function'&&t.closest('.sp-snap-menu'))return;spSnapCloseMenus();});
+  document.addEventListener('keydown',function(ev){if(ev.key==='Escape')spSnapCloseMenus();});
+}
 window._spSnapList=function(pid){
   var list=(window._spSnapshots||[]).filter(function(s){return s.pid===pid}).sort(function(a,b){return a.ver-b.ver});
   if(!list.length){spModal('历史快照','<div class="sp-chart-empty">该患者尚未生成画像快照。点「📷 生成画像快照」生成第一份。</div>','<button class="btn btn-ghost" data-sp-close>关闭</button>');return;}
   window._spSnapPicked[pid]=[];
-  function expMenu(s){
-    return '<span class="sp-snap-menu" id="spSnapMenu_'+esc(s.id)+'">'+
-      '<button class="btn btn-ghost btn-xs" onclick="window._spSnapExportMenu(\''+esc(s.id)+'\')">导出 ▾</button>'+
-      '<span class="sp-snap-menu-list"><button onclick="window._spSnapExport(\''+esc(s.id)+'\')">CSV 表格</button>'+
-      '<button onclick="window._spSnapExportPdf(\''+esc(s.id)+'\')">PDF 文档</button></span></span>';
+  var ordered=list.slice().reverse();
+  function actMenu(s,isLast){
+    return '<span class="sp-snap-menu'+(isLast?' drop-up':'')+'" id="spSnapMenu_'+esc(s.id)+'">'+
+      '<button type="button" class="btn btn-outline btn-xs sp-snap-ops" aria-haspopup="menu" aria-expanded="false" onclick="window._spSnapExportMenu(\''+esc(s.id)+'\',this)">操作 ▾</button>'+
+      '<span class="sp-snap-menu-list" role="menu">'+
+      '<button type="button" role="menuitem" onclick="window._spSnapView(\''+esc(s.id)+'\')">查看详情</button>'+
+      '<button type="button" role="menuitem" class="sp-snap-restore" title="把该快照的画像字段值恢复到当前画像（写回人工补录层并记操作日志）" onclick="window._spSnapRestore(\''+esc(s.id)+'\')">↺ 回溯</button>'+
+      '<button type="button" role="menuitem" onclick="window._spSnapExport(\''+esc(s.id)+'\')">导出 CSV 表格</button>'+
+      '<button type="button" role="menuitem" onclick="window._spSnapExportPdf(\''+esc(s.id)+'\')">导出 PDF 文档</button></span></span>';
   }
-  var rows=list.slice().reverse().map(function(s){
-    return '<tr><td style="text-align:center"><input type="checkbox" class="sp-snap-pick" data-snap="'+esc(s.id)+'" aria-label="选择 '+esc(s.name||s.id)+' 参与对比" onchange="window._spSnapPick(\''+esc(pid)+'\',this)"></td>'+
-      '<td style="font-family:var(--font-num);font-weight:700">'+esc(s.id)+'<span class="sp-snap-ver">V'+s.ver+'</span>'+spSnapStageTag(s)+'</td>'+
-      '<td class="txt">'+esc(s.name||'—')+'<small style="display:block;color:var(--color-text-muted)">'+esc(s.note||'')+'</small></td>'+
-      '<td style="white-space:nowrap">'+esc(s.at)+'</td><td>'+esc(s.purpose)+'</td>'+
-      '<td>'+s.completeness+'%<small style="display:block;color:var(--color-text-muted)">'+esc(s.completenessDetail)+'</small></td>'+
-      '<td style="font-family:var(--font-num)">'+s.tumorCount+'</td>'+
-      '<td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="window._spSnapView(\''+esc(s.id)+'\')">查看</button> '+
-        '<button class="btn btn-ghost btn-xs sp-snap-restore" title="把该快照的画像字段值恢复到当前画像（写回人工补录层并记操作日志）" onclick="window._spSnapRestore(\''+esc(s.id)+'\')">↺ 回溯</button> '+
-        expMenu(s)+'</td></tr>';
+  var rows=ordered.map(function(s,idx){
+    return '<tr data-snap-id="'+esc(s.id)+'"><td style="text-align:center"><input type="checkbox" class="sp-snap-pick" data-snap="'+esc(s.id)+'" aria-label="选择 '+esc(s.name||s.id)+' 参与对比" onchange="window._spSnapPick(\''+esc(pid)+'\',this)"></td>'+
+      '<td class="sp-snap-idcell"><button type="button" class="sp-snap-id-link" title="点击快照编号查看详情" onclick="window._spSnapView(\''+esc(s.id)+'\')">'+esc(s.id)+'</button></td>'+
+      '<td><span class="sp-snap-ver">V'+esc(String(s.ver))+'</span></td>'+
+      '<td class="txt">'+esc(s.name||'—')+'</td>'+
+      '<td class="txt sp-snap-notecell">'+esc(s.note||'—')+'</td>'+
+      '<td>'+spSnapAuditBadge(s)+'</td>'+
+      '<td>'+esc(s.at)+'</td><td>'+spSnapOriginBadge(s)+'</td><td>'+esc(s.purpose||'—')+'</td>'+
+      '<td style="font-family:var(--font-num);font-weight:600">'+esc(String(s.completeness))+'</td>'+
+      '<td class="sp-snap-opcell">'+actMenu(s,idx===ordered.length-1)+'</td></tr>';
   }).join('');
   var cmpbar='<div class="sp-snap-cmpbar"><span class="sp-snap-cmp-hint" id="spSnapCmpHint_'+esc(pid)+'">勾选两版快照进行字段级对比</span>'+
     '<button class="btn btn-outline btn-sm" id="spSnapCmpBtn_'+esc(pid)+'" onclick="window._spSnapComparePicked(\''+esc(pid)+'\')" disabled>对比所选</button></div>';
-  var body=cmpbar+'<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table sp-snap-list-table"><thead><tr>'+
-    '<th style="width:34px" title="勾选两版用于对比">选</th><th style="width:186px">快照编号 / 版本 / 阶段</th><th>名称 / 备注</th>'+
-    '<th style="width:140px">生成时间</th><th style="width:92px">用途</th><th style="width:84px">完整度</th><th style="width:44px">瘤例</th><th style="width:190px">操作</th>'+
+  var body=cmpbar+'<div class="sp-table-wrap sp-snap-list-wrap"><table class="data-table sp-snap-list-table"><thead><tr>'+
+    '<th style="width:34px" title="勾选两版用于对比">选</th><th style="width:196px">快照编号</th><th style="width:48px">版本</th><th>名称</th><th>备注</th>'+
+    '<th style="width:76px" title="生成快照时由系统按当时的数据质检结果判定，之后不再变更">审核状态</th>'+
+    '<th style="width:140px">生成时间</th><th style="width:88px" title="人工创建：点击生成按钮留档；系统生成：画像产生修改记录时自动留档">创建方式</th><th style="width:76px">用途</th><th style="width:84px">完整性评分</th><th style="width:84px">操作</th>'+
     '</tr></thead><tbody>'+rows+'</tbody></table></div>'+
-    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">快照为生成当时的画像字段值快照，后续数据变化不影响历史快照；「↺ 回溯」把该版字段值恢复到当前画像并记操作日志；导出可选 CSV 表格或 PDF 文档。</div>';
+    '<div style="margin-top:10px;font-size:12px;color:var(--color-text-muted)">快照为生成当时的画像字段值快照，后续数据变化不影响历史快照；点击快照编号或「操作 ▾ → 查看详情」查看该版留档；「人工创建」为点击生成按钮留档，「系统生成」为画像修改产生修改记录时自动留档；「↺ 回溯」把该版字段值恢复到当前画像并记操作日志；导出可选 CSV 表格或 PDF 文档。</div>';
   window._spSnapListMask=spModal('历史快照（'+list.length+' 份）',body,'<button class="btn btn-ghost" data-sp-close>关闭</button>',1280);
 };
 window._spSnapExport=function(snapId){
-  var s=window._spSnapshots.filter(function(x){return x.id===snapId})[0];if(!s)return;
+  var s=spFindSnap(snapId);if(!s)return;
   /* CSV 表格格式（Excel/WPS 可直接打开）：概要区 + 关键指标区 + 36 字段明细区 */
   function csv(v){v=String(v==null?'':v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
   var lines=[];
   lines.push(['画像快照',s.id]);
   lines.push(['快照名称',s.name||s.id]);
   lines.push(['患者',s.patient,'MPL_ID',s.mplId]);
-  lines.push(['生成时间',s.at,'用途',s.purpose,'阶段',spSnapStageOf(s),'统计截止日',s.cutoff]);
+  lines.push(['生成时间',s.at,'用途',s.purpose,'阶段',spSnapStageOf(s),'审核状态',spSnapAuditOf(s),'创建方式',spSnapOriginOf(s),'统计截止日',s.cutoff]);
   if(s.note)lines.push(['备注',s.note]);
-  lines.push(['完整度',s.completeness+'%','字段完整',s.completenessDetail,'瘤例数',s.tumorCount]);
+  lines.push(['完整性评分',s.completeness]);
   lines.push([]);
   lines.push(['关键指标']);
   lines.push(['瘤例','分期','治疗方案','生存状态','观察时长','确诊日期']);
@@ -4210,7 +4481,7 @@ window._spSnapExport=function(snapId){
   lines.push([]);
   lines.push(['字段明细']);
   lines.push(['字段','值','可信度','来源']);
-  s.fields.forEach(function(f){lines.push([f.label,f.value,f.confidence,f.source].map(csv).join(','))});
+  s.fields.forEach(function(f){if(!SP_RETIRED_FIELDS[f.key])lines.push([f.label,f.value,f.confidence,f.source].map(csv).join(','))});
   var blob=new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=s.id+'.csv';
   document.body.appendChild(a);a.click();a.remove();
@@ -4242,23 +4513,27 @@ function spSnapStageOf(snap){
   return snap&&snap.isFinal?'终末最终':'事中';
 }
 function spSnapStageTag(snap){
-  var stage=spSnapStageOf(snap),final=stage==='终末最终';
-  return '<span class="sp-snap-stage'+(final?' final':'')+'" title="快照阶段：事中 = 过程留档；终末最终 = 终末固化快照">'+esc(stage)+'</span>';
+  /* 仅「终末最终」显示阶段标签；事中为普通留档，界面不打标 */
+  if(spSnapStageOf(snap)!=='终末最终')return '';
+  return '<span class="sp-snap-stage final" title="快照阶段：终末最终 = 终末固化快照">终末最终</span>';
 }
 /* 快照摘要条 chips：只读，与患者画像摘要条同构，版本固定为快照版本 */
 function spSnapChips(snap){
-  var audit=snap.completeness>=100?{label:'已审核',cls:'adopted'}:(snap.completeness>=60?{label:'待复核',cls:'pending'}:{label:'待完善',cls:'draft'});
+  var auditStatus=spSnapAuditOf(snap);
+  var audit={label:auditStatus,cls:auditStatus==='通过'?'passed':auditStatus==='不通过'?'failed':'unknown'};
+  var origin=spSnapOriginOf(snap),originCls=origin==='人工创建'?'manual':origin==='系统生成'?'system':'unknown',originTip=spSnapOriginTip(origin);
   return '<div class="sp-patient-chips">'+
     '<span class="sp-chip" title="快照版本"><span class="sp-chip-k">版本</span><span class="sp-chip-num">V'+esc(String(snap.ver))+'</span></span>'+
-    '<span class="sp-chip" title="快照阶段：事中 = 过程留档；终末最终 = 终末固化快照"><span class="sp-chip-k">阶段</span>'+spSnapStageTag(snap)+'</span>'+
-    '<span class="sp-chip" title="生成快照时的画像字段完整度评分"><span class="sp-chip-k">评分</span><span class="sp-chip-num">'+snap.completeness+'%</span></span>'+
+    (spSnapStageOf(snap)==='终末最终'?'<span class="sp-chip" title="快照阶段：终末最终 = 终末固化快照"><span class="sp-chip-k">阶段</span>'+spSnapStageTag(snap)+'</span>':'')+
+    '<span class="sp-chip" title="生成快照时的画像字段完整度"><span class="sp-chip-k">完整度</span><span class="sp-chip-num">'+snap.completeness+'</span></span>'+
     '<span class="sp-chip" title="快照生成时间"><span class="sp-chip-k">生成</span><span class="sp-chip-num">'+esc(String(snap.at||'').slice(0,10)||'—')+'</span></span>'+
-    '<span class="sp-chip sp-chip-audit '+audit.cls+'"><span class="sp-chip-k">审核</span>'+esc(audit.label)+'</span>'+
+    '<span class="sp-chip sp-chip-origin '+originCls+'" title="'+esc(originTip)+'"><span class="sp-chip-k">创建</span>'+esc(origin)+'</span>'+
+    '<span class="sp-chip sp-chip-audit '+audit.cls+'" title="生成快照时由系统按当时的数据质检结果判定；结果为通过或未通过，之后不再变更"><span class="sp-chip-k">审核</span>'+esc(audit.label)+'</span>'+
     '</div>';
 }
 /* 快照内的瘤例切换：只切换展示哪一套留档字段，不改数据 */
 window._spSnapTumor=function(snapId,i){
-  var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];
+  var s=spFindSnap(snapId);
   if(!s||!s.detail)return;
   s.detail.activeTumor=Number(i)||0;
   var box=document.getElementById('pageContainer');
@@ -4282,7 +4557,7 @@ function spSnapTumorSwitch(snap){
 }
 /* 旧版快照只有 fields（单一瘤例的 36 个字段），没有 detail：按四块兜底渲染 */
 function spSnapshotLegacyBody(snap){
-  var b1=spSnapSectionBody(snap,'burden');
+  var b1=spSnapSectionBody(snap,'burden'); /* 分组已不含筛查建议，旧快照里的该字段不再渲染 */
   var b2=spSnapSectionBody(snap,'tumor');
   var b3=spSnapSectionBody(snap,'treat');
   var b5=spSnapSectionBody(snap,'outcome');
@@ -4291,7 +4566,7 @@ function spSnapshotLegacyBody(snap){
 /* ===================== 快照页底部：质控报告栏 =====================
    放在只读详情最下面一块，回答「这份快照的数据干不干净、能不能直接拿去用」：
    顶部先标出它在系统里的位置（⌂ 首页▸专科画像▸患者专科画像▸历史快照 · 快照名），
-   下面用快照留档的字段统计完整度、缺失值与低可信字段，并列出问题清单。
+   下面用快照留档的字段统计完整性评分、缺失值与低可信字段，并列出问题清单。
    报告只读、只吃快照里的 fields，不回读当前画像，所以数据变化不会让旧报告的结论变形。 */
 function spSnapQcDim(key){
   var f=spProfileField(key);
@@ -4300,6 +4575,7 @@ function spSnapQcDim(key){
 function spSnapQcCollect(snap){
   var total=0,missing=[],low=[],na=0;
   (snap.fields||[]).forEach(function(f){
+    if(SP_RETIRED_FIELDS[f.key])return; /* 已下线字段不计入快照质控口径 */
     /* 观察时长、确诊至首治是日期相减的派生项，缺失不记问题 */
     if(SP_QC_SKIP_MISSING[f.key])return;
     total++;
@@ -4326,13 +4602,12 @@ function spSnapQcReport(snap){
     return '<div class="item"><div class="k">'+esc(k)+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+(sub?'<i> '+esc(sub)+'</i>':'')+'</div></div>';
   }
   var sum='<div class="sp-qc-rep-sum">'+
-    item('核心字段完整度',snap.completeness+'%',snap.completeness<100?'warn':'',snap.completenessDetail||'')+
+    item('完整性评分',snap.completeness,snap.completeness<100?'warn':'')+
     item('画像字段',String(q.total),'','项')+
     item('已填写',String(q.ok))+
     item('未记录',String(bad),bad?'warn':'')+
     item('低可信',String(warn),warn?'warn':'')+
     item('明确不适用',String(q.na))+
-    item('纳入瘤例',String(snap.tumorCount||0),'','个')+
     '</div>';
   var order=['患者基础','肿瘤特征','诊疗过程','随访与结局','其他'];
   var rows=q.missing.map(function(f){return {f:f,type:'未记录',cls:'info',val:'—',hint:'快照生成时该字段无值；如用于科研统计或对外报送，回当前画像补录后重新生成快照'}})
@@ -4356,9 +4631,9 @@ function spSnapQcReport(snap){
   q.missing.forEach(function(f){var dm=spSnapQcDim(f.key);if(missDims.indexOf(dm)<0)missDims.push(dm)});
   var scope=missDims.length?'（集中在'+missDims.join('、')+'分区的非核心项）':'';
   var concl=snap.completeness<100
-    ? '质控结论：<b>待补录</b>。核心字段 '+esc(snap.completenessDetail||'')+' 未齐，完整度 '+snap.completeness+'%，该快照只适合做过程留档；回当前画像补齐核心字段后重新生成快照。'
+    ? '质控结论：<b>待补录</b>。核心字段未齐，完整性评分 '+snap.completeness+'，该快照只适合做过程留档；回当前画像补齐核心字段后重新生成快照。'
     : (bad
-    ? '质控结论：<b>可用，有 '+bad+' 项待补</b>。核心字段 '+esc(snap.completenessDetail||'')+' 齐全，'+q.total+' 项画像字段中 '+bad+' 项快照生成时未记录'+scope+'；作为留档基线没有问题，用于科研统计或对外报送前建议先补这几项。'
+    ? '质控结论：<b>可用，有 '+bad+' 项待补</b>。核心字段齐全，'+q.total+' 项画像字段中 '+bad+' 项快照生成时未记录'+scope+'；作为留档基线没有问题，用于科研统计或对外报送前建议先补这几项。'
     : (warn?'质控结论：<b>待核对</b>。核心字段齐全，另有 '+warn+' 项为推算 / NLP 来源的低可信值，涉及科研或对外报送时请逐项核对原始记录。'
     : '质控结论：<b>合格</b>。核心字段与画像要素齐全，无缺失值与低可信项，可作为临床决策、科研与导出留档的基线版本。'));
   var foot='报告依据：快照 <b>'+esc(snap.id)+'</b>（V'+esc(String(snap.ver))+' · '+esc(snap.at)+' 生成）· 统计截止 '+esc(snap.cutoff||'—')+
@@ -4409,7 +4684,7 @@ function spSnapChangeSummary(snap){
     '<div class="sp-chg-line"><span class="ver">对比基准 '+(prev?'<b>V'+esc(String(prev.ver))+'</b> <em>'+esc(prev.id)+' · '+esc(prev.at)+'</em>':'<b>无</b>（'+(isFirst?'该患者首版快照':'没有更早的历史版本')+'）')+'</span>'+
     '<span class="sp-chg-arrow">→</span>'+
     '<span class="ver">本版 <b>V'+esc(String(snap.ver))+'</b> <em>'+esc(snap.id)+' · '+esc(snap.at)+'</em></span></div>'+
-    (prev?'<div class="sp-chg-line">完整度 '+prev.completeness+'% → <b style="color:var(--color-text-title)">'+snap.completeness+'%</b> · 瘤例 '+(prev.tumorCount||0)+' → <b style="color:var(--color-text-title)">'+(snap.tumorCount||0)+'</b></div>':'')+
+    (prev?'<div class="sp-chg-line">完整性评分 '+prev.completeness+' → <b style="color:var(--color-text-title)">'+snap.completeness+'</b></div>':'')+
     '</div>';
   function item(k,v,cls,sub){
     return '<div class="item"><div class="k">'+esc(k)+'</div><div class="v'+(cls?' '+cls:'')+'">'+v+(sub?'<i> '+esc(sub)+'</i>':'')+'</div></div>';
@@ -4447,7 +4722,8 @@ function spSnapChangeSummary(snap){
 function spSnapshotDetailPage(snap){
   var name=snap.name||snap.id;
   var d=snap.detail;
-  var back='<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spSnapBackList()">← 返回历史快照</button></div>';
+  var fromArc=!!((window._spSnapReturn||{}).fromArchive);
+  var back='<div class="sp-detail-back"><button class="btn btn-ghost btn-sm" onclick="window._spSnapBackList()">'+(fromArc?'← 返回终末画像归档':'← 返回历史快照')+'</button></div>';
   var head='<div class="sp-patient-strip">'+
     '<div class="sp-patient-avatar">'+esc(String(snap.patient||'?').charAt(0))+'</div>'+
     '<div class="sp-patient-id"><div class="sp-patient-name">'+esc(snap.patient)+
@@ -4461,15 +4737,16 @@ function spSnapshotDetailPage(snap){
     '</div>';
   var banner='<div class="sp-snap-banner"><span>快照生成于 <b>'+esc(snap.at)+'</b></span>'+
     '<span>统计截止日 <b>'+esc(snap.cutoff||'—')+'</b></span>'+
-    '<span>字段完整 <b>'+esc(snap.completenessDetail||'—')+'</b></span>'+
-    '<span>患者共 <b>'+esc(String(snap.tumorCount||0))+'</b> 个瘤例</span>'+
     (snap.note?'<span>备注：'+esc(snap.note)+'</span>':'')+
     '<span style="margin-left:auto">快照为生成当时的全部画像数据副本，后续数据变化不影响本页；如需修改请回到当前画像。</span></div>';
   var blocks='',tail='';
   if(d&&d.tumors&&d.tumors.length){
     var t=d.tumors[d.activeTumor]||d.tumors[0];
+    /* 旧快照可能留存已下线字段的 HTML 片段：展示时剔除「筛查建议」这一项 */
+    var retiredKv=/<div class="sp-kv-item[^"]*" data-profile-field="screenadvice">.*?<\/div>/g;
+    var burden=(t.blocks.burden||'').replace(retiredKv,'');
     blocks='<div class="sp-profile-blocks">'+
-      spBlock(1,'患者基础',t.blocks.burden)+
+      spBlock(1,'患者基础',burden)+
       spBlock(2,'肿瘤特征',t.blocks.tumor)+
       spBlock(3,'诊疗过程',t.blocks.treat)+
       spBlock(4,'随访与结局',t.blocks.outcome)+
@@ -4479,7 +4756,7 @@ function spSnapshotDetailPage(snap){
     }).join(''):'<tr><td colspan="5" class="sp-table-empty">该瘤例无随访记录</td></tr>';
     var fuPanel=spPanel('随访记录 · '+t.label+' '+t.name,
       '<div class="sp-table-wrap"><table class="data-table sp-snap-km-table"><thead><tr><th>随访日期</th><th>随访状态</th><th>随访记录摘要</th><th>报告卡编号</th><th>来源</th></tr></thead><tbody>'+fuRows+'</tbody></table></div>');
-    tail=(d.identity||'')+d.cost+d.exams+d.ref+d.timeline+d.docs+d.survival+fuPanel+
+    tail=d.cost+d.exams+d.ref+d.timeline+d.survival+fuPanel+
       spPanel('个性化诊疗方案',d.plan?'<div class="sp-snap-plan">'+esc(d.plan).replace(/\n/g,'<br>')+'</div>':'<div class="sp-chart-empty" style="height:auto;padding:14px">快照生成时未填写诊疗方案</div>');
   }else{
     blocks=spSnapshotLegacyBody(snap);
@@ -4504,7 +4781,7 @@ window._spSnapRestore=function(snapId){
   if(!s){toast('快照不存在或已被清理','error');return}
   var ev=tumorEvents.filter(function(t){return t.id===s.eventId})[0];
   if(!ev){toast('该快照对应的瘤例已不在当前队列，无法回溯','error');return}
-  var fields=(s.fields||[]).filter(function(f){return f.key&&!SP_QC_SKIP_MISSING[f.key]});
+  var fields=(s.fields||[]).filter(function(f){return f.key&&!SP_QC_SKIP_MISSING[f.key]&&!SP_RETIRED_FIELDS[f.key]});
   var changed=[],skipped=[];
   fields.forEach(function(f){
     var target=String(f.value==null?'':f.value).trim();
@@ -4531,10 +4808,10 @@ window._spSnapRestore=function(snapId){
     '<button class="btn btn-primary btn-sm" id="spSnapRestoreOk">确定</button>',520);
   var ok=mask.querySelector('#spSnapRestoreOk');
   if(ok)ok.addEventListener('click',function(){
-    var done=0;
+    var done=0,autoLog=null;
     changed.forEach(function(c){
       spQcSuppSet(ev,c.key,c.to);
-      spQcLogPush({action:'快照回溯',patient:ev.patient,eventId:ev.id,tumor:spReportCardNo(ev),field:c.label,
+      autoLog=spQcLogPush({action:'快照回溯',patient:ev.patient,eventId:ev.id,tumor:spReportCardNo(ev),field:c.label,
         before:c.from,after:c.to,note:'回溯至快照 '+s.id+'（'+(s.name||'')+'，生成于 '+s.at+'）'});
       done++;
     });
@@ -4545,6 +4822,7 @@ window._spSnapRestore=function(snapId){
       if(st){var all=spPlanAll();all[s.pid]={text:s.detail.plan,at:spQcNow()};
         try{st.setItem(SP_PLAN_KEY,JSON.stringify(all));planRestored=true}catch(e){}}
     }
+    if(autoLog)spAutoSnapshotForChange(ev,autoLog);
     mask.remove();
     if(window._spSnapListMask&&window._spSnapListMask.remove)window._spSnapListMask.remove();
     window._spSnapListMask=null;
@@ -4558,14 +4836,14 @@ window._spSnapRestore=function(snapId){
 window._spSnapView=function(snapId){
   var s=(window._spSnapshots||[]).filter(function(x){return x.id===snapId})[0];
   if(!s){toast('快照不存在或已被清理','error');return}
-  _spSnapDetailId=snapId;_spEditEventId=null;
-  /* 记住入口：患者画像「历史快照」弹窗返回时回到弹窗，画像配置「版本与归档」返回时回到该页 */
-  window._spSnapReturn={sub:_spSub,pid:s.pid,fromList:!!(window._spSnapListMask&&window._spSnapListMask.parentNode)};
+  _spSnapDetailId=snapId;
+  /* 记住入口：患者画像「历史快照」弹窗返回时回到弹窗 */
+  window._spSnapReturn={pid:s.pid,fromList:!!(window._spSnapListMask&&window._spSnapListMask.parentNode)};
   /* 历史快照弹窗以 spModal 叠在页面上，进入只读详情前先收起，避免两层遮罩 */
   if(window._spSnapListMask&&window._spSnapListMask.remove)window._spSnapListMask.remove();
   window._spSnapListMask=null;
-  if(typeof window.setActiveMenu==='function')window.setActiveMenu(_spSub==='config'?'sp-config':'sp-patients');
-  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb(_spSub==='config'?'sp-config':'sp-patients','历史快照 · '+(s.name||s.id));
+  if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-patients');
+  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-patients','历史快照 · '+(s.name||s.id));
   _spSub='workbench';
   var box=document.getElementById('pageContainer');
   if(box)box.innerHTML=render();
@@ -4577,38 +4855,89 @@ window._spSnapView=function(snapId){
 window._spSnapExit=function(){_spSnapDetailId=null;window._spSnapReturn=null;};
 window._spSnapBackList=function(){
   var ret=window._spSnapReturn||{};
-  var s=(window._spSnapshots||[]).filter(function(x){return x.id===_spSnapDetailId})[0];
+  var s=spFindSnap(_spSnapDetailId);
   var pid=s?s.pid:ret.pid||null;
   _spSnapDetailId=null;window._spSnapReturn=null;
-  /* 从画像配置进入：回到「版本与归档」，不把用户甩到患者画像列表 */
-  if(ret.sub==='config'){
-    if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-config');
-    if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-config');
-    var box2=document.getElementById('pageContainer');
-    if(box2)box2.innerHTML=render('config');
-    if(typeof window._spCfgTabSwitch==='function')window._spCfgTabSwitch('ver');
-    return;
-  }
+  /* 从终末画像归档「查看」进入的：返回归档列表，回到质控中心菜单 */
+  if(ret.fromArchive&&typeof window.navigateTo==='function'){window.navigateTo('qcc-archives');return}
   if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-patients');
   var box=document.getElementById('pageContainer');
   if(box)box.innerHTML=render('workbench');
   if(pid&&ret.fromList)window._spSnapList(pid);
 };
+/* 归档记录对应的画像快照：优先归档关联的画像侧快照，其次该患者已有快照；
+   都没有时按归档时点从当前画像生成一份只读临时快照（不写入历史快照列表、不改版本序列）。 */
+function spArchiveSnap(a){
+  if(!a)return null;
+  var snaps=window._spSnapshots||[],snap=null,i;
+  if(a.portraitSnapId){for(i=0;i<snaps.length;i++)if(snaps[i].id===a.portraitSnapId){snap=snaps[i];break}}
+  var e=null;
+  if(a.tumorId)e=tumorEvents.filter(function(t){return t.id===a.tumorId})[0]||null;
+  if(!e&&a.patientIdNo)e=tumorEvents.filter(function(t){return String(t.idNo||'')===String(a.patientIdNo)})[0]||null;
+  if(!e&&a.patient)e=tumorEvents.filter(function(t){return t.patient===a.patient})[0]||null;
+  if(!snap&&e){
+    var pid=spPatientKey(e);
+    var own=snaps.filter(function(s){return s.pid===pid&&s.eventId===e.id});
+    if(!own.length)own=snaps.filter(function(s){return s.pid===pid});
+    own.sort(function(x,y){return ((y.isFinal?1:0)-(x.isFinal?1:0))||(Number(y.ver)-Number(x.ver))});
+    snap=own[0]||null;
+  }
+  if(!snap&&e){
+    snap=spBuildSnap(e,'数据质控',a.patient+' 最终画像快照','终末画像归档 '+a.id,true,'人工创建');
+    if(a.snapshotAt)snap.at=a.snapshotAt;
+    snap.archiveId=a.id;
+    (window._spTempSnaps=window._spTempSnaps||{})[snap.id]=snap;
+  }
+  return snap;
+}
+/* 供「终末画像归档」列表按历史快照表头取数（只读，不打开详情） */
+window._spArchiveSnapInfo=function(arcId){
+  var Q=window.QCC;
+  var a=(Q&&typeof Q.findArchive==='function')?Q.findArchive(arcId):null;
+  var snap=spArchiveSnap(a);
+  if(!snap)return null;
+  return {id:snap.id,ver:snap.ver,name:snap.name||'—',note:snap.note||'',
+    patient:snap.patient||'',maskedId:snap.maskedId||spMaskIdNo(a&&a.patientIdNo)||'',
+    auditHtml:spSnapAuditBadge(snap),auditStatus:spSnapAuditOf(snap),at:snap.at||'—',originHtml:spSnapOriginBadge(snap),
+    purpose:snap.purpose||'—',completeness:snap.completeness};
+};
+/* 终末画像归档「查看」：打开与历史快照查看完全一致的只读快照详情页。
+   返回 false 时调用方回落到原归档质控详情页。 */
+window._spSnapViewArchive=function(arcId){
+  var Q=window.QCC;
+  var a=(Q&&typeof Q.findArchive==='function')?Q.findArchive(arcId):null;
+  if(!a)return false;
+  var snap=spArchiveSnap(a);
+  if(!snap)return false;
+  _spSnapDetailId=snap.id;
+  window._spSnapReturn={pid:snap.pid,fromArchive:a.id};
+  if(window._spSnapListMask&&window._spSnapListMask.remove)window._spSnapListMask.remove();
+  window._spSnapListMask=null;
+  if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-patients');
+  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-patients','历史快照 · '+(snap.name||snap.id));
+  _spSub='workbench';
+  var box=document.getElementById('pageContainer');
+  if(box)box.innerHTML=render();
+  var sc=document.getElementById('spMainContent');
+  if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'});
+  window.scrollTo(0,0);
+  return true;
+};
 /* 快照导出 PDF：新窗口打印视图，复用浏览器「另存为 PDF」 */
 window._spSnapExportPdf=function(snapId){
-  var s=window._spSnapshots.filter(function(x){return x.id===snapId})[0];if(!s)return;
+  var s=spFindSnap(snapId);if(!s)return;
   var w=window.open('','_blank');if(!w){toast('浏览器拦截了新窗口，请允许弹窗后重试','error');return}
   function rowsHtml(rows){return rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join('')+'</tr>'}).join('')}
   w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>'+esc(s.name||s.id)+'</title><style>'+
     'body{font-family:"Microsoft YaHei",sans-serif;padding:24px;color:#1e293b}h1{font-size:20px;margin:0 0 6px}p{color:#64748b;font-size:12px;margin:0 0 16px}'+
     'h2{font-size:14px;margin:18px 0 8px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #cbd5e1;padding:6px 9px;font-size:12px;text-align:left}th{background:#f1f5f9}</style></head><body>'+
     '<h1>'+esc(s.name||s.id)+'</h1>'+
-    '<p>'+esc(s.patient)+' · MPL_ID '+esc(s.mplId)+' · '+esc(s.id)+' · V'+s.ver+' · 阶段 '+esc(spSnapStageOf(s))+' · 生成 '+esc(s.at)+' · 用途 '+esc(s.purpose)+' · 截止日 '+esc(s.cutoff)+' · 完整度 '+s.completeness+'%</p>'+
+    '<p>'+esc(s.patient)+' · MPL_ID '+esc(s.mplId)+' · '+esc(s.id)+' · V'+s.ver+' · 阶段 '+esc(spSnapStageOf(s))+' · 审核状态 '+esc(spSnapAuditOf(s))+' · 创建方式 '+esc(spSnapOriginOf(s))+' · 生成 '+esc(s.at)+' · 用途 '+esc(s.purpose)+' · 截止日 '+esc(s.cutoff)+' · 完整性评分 '+s.completeness+'</p>'+
     (s.note?'<p>备注：'+esc(s.note)+'</p>':'')+
     '<h2>关键指标</h2><table><thead><tr><th>瘤例</th><th>分期</th><th>治疗方案</th><th>生存状态</th><th>观察时长</th><th>确诊日期</th></tr></thead><tbody>'+
     rowsHtml(s.keyMetrics.map(function(m){return [m.tumor,m.stage,m.treatMode,m.vital,m.survival,m.diagDate]}))+'</tbody></table>'+
-    '<h2>字段明细（'+s.fields.length+' 项）</h2><table><thead><tr><th>字段</th><th>值</th><th>可信度</th><th>来源</th></tr></thead><tbody>'+
-    rowsHtml(s.fields.map(function(f){return [f.label,f.value,f.confidence,f.source]}))+'</tbody></table>'+
+    '<h2>字段明细（'+s.fields.filter(function(f){return !SP_RETIRED_FIELDS[f.key]}).length+' 项）</h2><table><thead><tr><th>字段</th><th>值</th><th>可信度</th><th>来源</th></tr></thead><tbody>'+
+    rowsHtml(s.fields.filter(function(f){return !SP_RETIRED_FIELDS[f.key]}).map(function(f){return [f.label,f.value,f.confidence,f.source]}))+'</tbody></table>'+
     '</body></html>');
   w.document.close();w.focus();w.print();
 };
@@ -4628,7 +4957,7 @@ function spSnapFieldGroups(s){
       if(keys.length)groups.push({section:sec.label,title:g.title||'',keys:keys});
     });
   });
-  var rest=(s.fields||[]).filter(function(f){return !seen[f.key]});
+  var rest=(s.fields||[]).filter(function(f){return !seen[f.key]&&!SP_RETIRED_FIELDS[f.key]});
   if(rest.length)groups.push({section:'其他字段',title:'',keys:rest.map(function(f){return f.key})});
   return groups;
 }
@@ -4676,8 +5005,8 @@ function spSnapDiffModal(a,b,pid){
   });
   var meta='<div class="sp-snap-diff-meta">'+
     '<div><span class="k">患者</span><b>'+esc(b.patient||a.patient||'')+'</b><span class="m">MPL_ID '+esc(b.mplId||a.mplId||'')+'</span></div>'+
-    '<div><span class="k">A</span><b>'+esc(a.name||a.id)+'</b><span class="m">'+esc(a.id)+' · V'+esc(String(a.ver))+' · '+esc(a.at)+' · 用途 '+esc(a.purpose||'—')+' · 完整度 '+a.completeness+'%</span></div>'+
-    '<div><span class="k">B</span><b>'+esc(b.name||b.id)+'</b><span class="m">'+esc(b.id)+' · V'+esc(String(b.ver))+' · '+esc(b.at)+' · 用途 '+esc(b.purpose||'—')+' · 完整度 '+b.completeness+'%</span></div>'+
+    '<div><span class="k">A</span><b>'+esc(a.name||a.id)+'</b><span class="m">'+esc(a.id)+' · V'+esc(String(a.ver))+' · '+esc(a.at)+' · 用途 '+esc(a.purpose||'—')+' · 完整性评分 '+a.completeness+'</span></div>'+
+    '<div><span class="k">B</span><b>'+esc(b.name||b.id)+'</b><span class="m">'+esc(b.id)+' · V'+esc(String(b.ver))+' · '+esc(b.at)+' · 用途 '+esc(b.purpose||'—')+' · 完整性评分 '+b.completeness+'</span></div>'+
     '<div class="sp-snap-diff-sum">共 <b>'+total+'</b> 项字段，其中 <b class="'+(changed?'chg':'')+'">'+changed+'</b> 项有差异</div>'+
     '</div>';
   var bar='<div class="sp-snap-diff-bar"><span>字段按画像分区排列，差异行高亮；B 列为较新版本的值。</span>'+
@@ -4708,11 +5037,13 @@ window._spSnapCompare=function(pid){
 
 /* ===================== 七、03 画像配置 ===================== */
 var _spCfgTab='dim';
-var SP_CFG_TABS=[{key:'dim',label:'维度定义'},{key:'elem',label:'画像要素'},{key:'rule',label:'映射规则'},{key:'qc',label:'权重·阈值·评分·风险'},{key:'ds',label:'数据源配置'},{key:'check',label:'事中核验规则库'},{key:'ver',label:'版本与归档'},{key:'nlp',label:'NLP记录'}];
+var SP_CFG_TABS=[{key:'dim',label:'维度定义'},{key:'elem',label:'画像要素与映射规则'},{key:'qc',label:'阈值·评分·风险配置'},{key:'ds',label:'数据源配置'},{key:'check',label:'质控规则配置'},{key:'nlp',label:'NLP记录'}];
 
-/* 数据源配置（最小可用）：HIS/EMR/PACS 接口参数 + 字段映射 + 频率控制 + 异常处理策略 + 实时性/可靠性保障开关。
-   只存配置不执行真实对接；接口参数以表格行内编辑，字段映射支持增删。 */
-var SP_DS_SYSTEMS=['HIS','EMR','PACS'];
+/* 数据源配置（最小可用）：接口参数 + 字段映射 + 频率控制 + 异常处理策略 + 同步历史记录。
+   只存配置不执行真实对接；接口参数表格支持新增/删除系统，字段映射支持增删；同步历史展示读取/写入条数与结果。 */
+var SP_DS_SYSTEMS=['HIS','EMR','PACS'];   /* 首次启动的默认系统；保存后以 _spDsCfg.systems 的实际键为准 */
+var SP_DS_NAME_RE=/^[A-Z][A-Z0-9_]{1,23}$/;
+var _spDsNewOpen=false;                   /* 接口参数表格是否正在新增一行（未保存的草稿） */
 var _spDsCfg={
   systems:{
     HIS:{url:'',method:'GET',timeout:30,token:'',on:false},
@@ -4722,37 +5053,60 @@ var _spDsCfg={
   mappings:[],            /* {source,srcField,dstField} */
   freq:{mode:'每日',interval:24},   /* 频率控制：模式 + 间隔（小时） */
   err:{strategy:'重试',retry:3},    /* 异常处理策略：重试次数 / 跳过 */
-  realtime:false,reliable:true      /* 实时性 / 可靠性保障 */
+  realtime:false,reliable:true,      /* 旧版保障开关，保留存档兼容，不再在界面展示 */
+  syncHistory:null                   /* 同步历史：新→旧，下面按种子初始化并随画像配置一起持久化 */
 };
-var SP_DS_FREQ_MODES=['实时','每小时','每日','每周'];
+/* 采集频率最低为每日一次：不提供实时 / 每小时，最小间隔不得低于 24 小时 */
+var SP_DS_FREQ_MODES=['每日','每周'];
+var SP_DS_FREQ_MIN_HOURS=24,SP_DS_FREQ_MAX_HOURS=168;
 var SP_DS_ERR_MODES=['重试','跳过'];
+var SP_DS_SYNC_STATUS=['成功','部分成功','失败'];
+var SP_DS_SYNC_MAX=200;
+_spDsCfg.syncHistory=spDsSyncNormalize(spDsSyncSeed());   /* 种子按时间倒序进入默认配置 */
+/* 原型内置的同步批次，按上游更新时间、同步时间及状态展示；用户保存的真实批次与演示数据同构。 */
+function spDsSyncSeed(){
+  return [
+    {id:'SY-20261217-001',at:'2026-12-17 08:02:14',sourceAt:'2026-12-17 08:00:03',system:'HIS',scope:'患者主索引与基本信息',trigger:'定时采集',read:18,written:18,status:'成功',duration:'1.2 秒',note:'—'},
+    {id:'SY-20261217-002',at:'2026-12-17 08:02:16',sourceAt:'2026-12-17 08:00:12',system:'EMR',scope:'入院记录与出院小结',trigger:'定时采集',read:18,written:17,status:'部分成功',duration:'3.8 秒',note:'1 条出院小结缺少主诊断，已跳过'},
+    {id:'SY-20261217-003',at:'2026-12-17 08:02:19',sourceAt:'2026-12-17 08:01:05',system:'PACS',scope:'影像检查报告',trigger:'定时采集',read:12,written:12,status:'成功',duration:'2.4 秒',note:'—'},
+    {id:'SY-20261217-004',at:'2026-12-17 08:02:22',sourceAt:'2026-12-17 08:00:30',system:'EMR',scope:'病理诊断报告',trigger:'定时采集',read:18,written:18,status:'成功',duration:'1.9 秒',note:'—'},
+    {id:'SY-20261217-005',at:'2026-12-17 08:02:25',sourceAt:'2026-12-17 08:02:01',system:'HIS',scope:'住院病案首页与费用明细',trigger:'定时采集',read:32,written:30,status:'部分成功',duration:'5.6 秒',note:'2 条结算记录未匹配到住院号'},
+    {id:'SY-20261216-006',at:'2026-12-16 20:00:05',sourceAt:'2026-12-16 19:58:22',system:'EMR',scope:'放化疗医嘱执行记录',trigger:'定时采集',read:46,written:46,status:'成功',duration:'4.3 秒',note:'—'},
+    {id:'SY-20261216-005',at:'2026-12-16 20:00:10',sourceAt:'2026-12-16 19:57:40',system:'PACS',scope:'影像检查报告',trigger:'定时采集',read:12,written:12,status:'成功',duration:'2.3 秒',note:'—'},
+    {id:'SY-20261216-004',at:'2026-12-16 20:00:13',sourceAt:'2026-12-16 19:58:03',system:'HIS',scope:'患者主索引与基本信息',trigger:'定时采集',read:18,written:18,status:'成功',duration:'1.1 秒',note:'—'},
+    {id:'SY-20261216-003',at:'2026-12-16 14:36:08',sourceAt:'2026-12-16 14:30:15',system:'PACS',scope:'增强 CT 影像归档',trigger:'手动补采',read:3,written:3,status:'成功',duration:'2.7 秒',note:'前次超时批次补采完成'},
+    {id:'SY-20261216-002',at:'2026-12-16 14:35:42',sourceAt:'2026-12-16 14:30:16',system:'PACS',scope:'增强 CT 影像归档',trigger:'手动补采',read:3,written:0,status:'失败',duration:'30.0 秒',note:'接口响应超时（30 秒），重试 3 次后仍失败'},
+    {id:'SY-20261216-001',at:'2026-12-16 08:00:03',sourceAt:'2026-12-16 07:55:20',system:'EMR',scope:'入院记录与出院小结',trigger:'定时采集',read:18,written:18,status:'成功',duration:'3.5 秒',note:'—'},
+    {id:'SY-20261215-004',at:'2026-12-15 20:00:07',sourceAt:'2026-12-15 19:56:31',system:'HIS',scope:'患者主索引与基本信息',trigger:'定时采集',read:18,written:18,status:'成功',duration:'1.3 秒',note:'—'},
+    {id:'SY-20261215-003',at:'2026-12-15 20:00:11',sourceAt:'2026-12-15 19:58:45',system:'PACS',scope:'影像检查报告',trigger:'定时采集',read:12,written:12,status:'成功',duration:'2.2 秒',note:'—'},
+    {id:'SY-20261215-002',at:'2026-12-15 20:00:14',sourceAt:'2026-12-15 19:59:02',system:'EMR',scope:'病理诊断报告',trigger:'定时采集',read:18,written:18,status:'成功',duration:'2.0 秒',note:'—'},
+    {id:'SY-20261215-001',at:'2026-12-15 08:00:05',sourceAt:'2026-12-15 07:56:18',system:'HIS',scope:'患者主索引与基本信息',trigger:'定时采集',read:18,written:18,status:'成功',duration:'1.2 秒',note:'—'}
+  ];
+}
 
 /* ===================== 采集核验（原型） =====================
    功能清单 F1–F6 共用一个业务对象「核验规则」；规则库存 localStorage，
    试运行基于当前画像数据与 spProfileRead，规则执行/拦截均为浏览器内原型。 */
-/* 只做两种规则，够用就行：
-   empty —— 校验某个值是不是空的（未记录就命中）
-   range —— 自己设一个数值范围，有值又落在范围外就命中；空值不管，交给 empty 去报 */
-var SP_VERIFY_TYPES=[{v:'empty',label:'逻辑校验'},{v:'range',label:'数值范围'}];
+/* 三种规则，够用就行：
+   empty —— 逻辑校验：在表达式框里自行组合字段、运算符和值，表达式为真即命中；字段清单点击即插入
+   range —— 自己设一个数值范围，有值又落在范围外就命中；空值不管，交给逻辑校验去报
+   expr  —— 自定义表达式：兼容报告导入的 SQL 写法，同样按表达式求值 */
+var SP_VERIFY_TYPES=[{v:'empty',label:'逻辑校验'},{v:'range',label:'数值范围'},{v:'expr',label:'自定义表达式'}];
 var SP_VERIFY_LEVELS=[{v:'提示',label:'提示'},{v:'警告',label:'警告'},{v:'严重',label:'严重'}];
+/* 使用场景只是规则标记，不参与规则筛选、启用、求值或派单。旧存档缺省归到「事中」。 */
+var SP_VERIFY_SCENES=[{v:'事前',label:'事前'},{v:'事中',label:'事中'},{v:'事末',label:'事末'}];
 var SP_VERIFY_LEVEL_ORDER={'提示':1,'警告':2,'严重':3};
 /* 采集核验规则默认是空的——规则由用户在「画像配置 ▸ 事中核验规则库」里自行配置。
    空规则集会让用户看不到这类问题怎么用，所以内置两条演示规则（首次启动时写入，可停用或删除），
    两种类型各一条：逻辑校验、数值范围。只在没有任何已保存规则时才灌入，不覆盖用户配置。 */
 var _spVerifyRules=[];
-/* 质控模板：规则的分组，一条规则归一个模板；模板本身不执行，只用来归类和查询 */
-var SP_VERIFY_TEMPLATES=['采集核验模板','终末数据模板','病理核对模板','编码一致性模板','随访时效模板'];
 var SP_VERIFY_SEED=[
-  {id:'VR-001',name:'末次随访日期未记录',expr:'末次随访日期 未记录',scenes:{site:'',stage:''},
-   template:'随访时效模板',ver:1,versions:[],
-   type:'empty',field:'lastfu',min:'',max:'',
-   level:'警告',block:false,message:'随访与结局块缺末次随访日期，回随访管理数据补采',on:true,tested:false},
-  {id:'VR-002',name:'年龄超出合理范围',expr:'确诊时年龄 不在 0~120',scenes:{site:'',stage:''},
-   template:'采集核验模板',ver:1,versions:[],
-   type:'range',field:'age',min:'0',max:'120',
-   level:'警告',block:false,message:'年龄不在 0–120 之间，核对出生日期与确诊年龄',on:true,tested:false}
+  {id:'VR-001',name:'末次随访日期未记录',type:'empty',field:'lastfu',min:'',max:'',
+   level:'警告',block:false,message:'随访与结局块缺末次随访日期，回随访管理数据补采',on:true,tested:false,scene:'事中'},
+  {id:'VR-002',name:'年龄超出合理范围',type:'range',field:'age',min:'0',max:'120',
+   level:'警告',block:false,message:'年龄不在 0–120 之间，核对出生日期与确诊年龄',on:true,tested:false,scene:'事中'}
 ];
-var _spVerifyFilter={type:'',level:'',status:'',template:'',q:''};
+var _spVerifyFilter={type:'',level:'',status:'',q:''};
 var _spVerifyDraft=null;
 var _spVerifyRun={ran:false,set:'enabled',hits:[],at:''};
 var _spVerifyReturn=null;
@@ -4798,9 +5152,9 @@ function spVerifyNextId(){
   return 'VR-'+String(n).padStart(3,'0');
 }
 function spVerifyNewDraft(){
-  return {id:spVerifyNextId(),name:'',type:'empty',field:'lastfu',min:'',max:'',
-    expr:'',scenes:{site:'',stage:''},template:'',versions:[],
-    level:'警告',block:false,message:'',on:false,tested:false};
+  /* 逻辑校验的表达式由用户自己写，不预填内容 */
+  return {id:spVerifyNextId(),name:'',type:'empty',field:'',fields:[],min:'',max:'',expr:'',
+    level:'警告',block:false,message:'',on:false,tested:false,scene:'事中'};
 }
 /* 老存档兼容：判空口径的旧规则迁成「逻辑校验」；两个字段比早晚的旧规则新模型装不下，丢掉 */
 function spVerifyNormalizeRules(list){
@@ -4808,136 +5162,268 @@ function spVerifyNormalizeRules(list){
   var out=[];
   list.forEach(function(r){
     if(!r||!r.id)return;
-    var type=r.type==='range'?'range':(r.type==='empty'?'empty':'');
+    var type=(r.type==='range'||r.type==='expr'||r.type==='empty')?r.type:'';
     var field=String(r.field||'');
+    var expr=String(r.expr||'');
     if(!type){
       var oldEmpty=r.rel==='为空'||r.op==='为空';
       if(!oldEmpty)return;
       type='empty';field=String(r.objA||r.numField||'');
     }
-    var row={id:String(r.id),name:String(r.name||''),type:type,field:field,
+    /* 多字段清单：老存档只有 field，读的时候补成单元素数组 */
+    var fields=Array.isArray(r.fields)?r.fields.filter(function(k){return !!k}).map(String):[];
+    if(!fields.length&&field)fields=[field];
+    if(!field&&fields.length)field=fields[0];
+    /* 老存档的逻辑校验只记了字段（缺哪些即命中）：迁成等价判空表达式。
+       只有图画像字段能进表达式，历史字段不生成非法标识符。 */
+    if(type==='empty'&&!expr&&fields.length){
+      expr=fields.filter(function(k){return !!spProfileField(k)})
+        .map(function(k){return k+' === null'}).join(' || ');
+    }
+    if(type==='expr'&&!expr)return;
+    /* 表达式类规则的归属字段从表达式里取，供列表展示和命中派单使用 */
+    if((type==='expr'||type==='empty')&&expr){
+      var used=spVerifyExprFields(expr);
+      if(used.length){fields=used;field=fields[0];}
+    }
+    var row={id:String(r.id),name:String(r.name||''),type:type,field:field,fields:fields,
       min:r.min===undefined?'':String(r.min),max:r.max===undefined?'':String(r.max),
       level:SP_VERIFY_LEVELS.some(function(x){return x.v===r.level})?r.level:'警告',
+      scene:SP_VERIFY_SCENES.some(function(x){return x.v===r.scene})?r.scene:'事中',
       block:!!r.block&&r.level==='严重',message:String(r.message||''),on:!!r.on,tested:!!r.tested,
-      template:SP_VERIFY_TEMPLATES.indexOf(r.template)>=0?r.template:'',
-      scenes:{site:String((r.scenes||{}).site||''),stage:String((r.scenes||{}).stage||'')},
-      expr:String(r.expr||''),ver:Number(r.ver)||1,
-      versions:Array.isArray(r.versions)?r.versions.map(function(v){return Object.assign({},v)}):[]};
-    /* 老存档没有表达式：按 field/type 拼一条，之后就以表达式为准 */
-    if(!row.expr)row.expr=spVerifyExprOf(row);
-    var parsed=spVerifyParseExpr(row.expr);
-    if(parsed)spVerifyApplyExpr(row,parsed);
+      srcId:String(r.srcId||''),expr:expr};
     out.push(row);
   });
   return out;
 }
 function spVerifyFieldLabel(key){var f=spProfileField(key);return f?f.label:String(key||'')}
-function spVerifyIsNumeric(key){var f=spProfileField(key);return !!(f&&(f.kind==='number'||spElemTypeOf(key)==='数值'))}
-/* ---- 规则表达式：规则的唯一条件来源，一行文本，可解析、可执行 ----
-   写法（字段写中文名，从下拉选，避免记 key）：
-     末次随访日期 未记录        值缺失时命中
-     年龄 不在 0~120            有值且落在区间外命中（空值不管）
-     年龄 在 0~120              有值且落在区间内命中
-     年龄 >= 18                 数值比较，满足即命中
-   旧的 type/field/min/max 仍保留并随表达式同步，供画像详情等既有逻辑复用。 */
-var SP_VERIFY_EXPR_OPS=['未记录','不在','在','>=','<=','>','<'];
-function spVerifyFieldByLabel(text){
-  var best=null;
-  SP_PROFILE_FIELDS.forEach(function(f){
-    if(!f||!f.label)return;
-    if(text.indexOf(f.label)!==0)return;
-    if(!best||f.label.length>best.label.length)best=f;
-  });
-  return best;
+/* 一条规则可以盯多个字段：fields 是完整清单，field 只留第一个给下游（派单要单一字段）用 */
+function spVerifyFieldsOf(r){
+  if(!r)return [];
+  var arr=Array.isArray(r.fields)?r.fields.filter(function(k){return !!k}):[];
+  if(!arr.length&&r.field)arr=[String(r.field)];
+  return arr;
 }
-function spVerifyParseExpr(expr){
-  var s=String(expr==null?'':expr).replace(/\s+/g,' ').trim();
-  if(!s)return null;
-  var f=spVerifyFieldByLabel(s);
-  if(!f)return null;
-  var rest=s.slice(f.label.length).replace(/^ /,'');
-  var out={field:f.key,label:f.label,op:'',min:'',max:'',value:'',raw:s};
-  for(var i=0;i<SP_VERIFY_EXPR_OPS.length;i++){
-    var op=SP_VERIFY_EXPR_OPS[i];
-    if(rest.indexOf(op)===0){out.op=op;out.value=rest.slice(op.length).replace(/^ /,'');break}
+function spVerifyFieldLabels(r){return spVerifyFieldsOf(r).map(spVerifyFieldLabel)}
+function spVerifyIsNumeric(key){var f=spProfileField(key);return !!(f&&(f.kind==='number'||spElemTypeOf(key)==='数值'))}
+function spVerifyNumericDefault(){
+  for(var i=0;i<SP_PROFILE_FIELDS.length;i++){
+    var f=SP_PROFILE_FIELDS[i];
+    if(f&&(f.kind==='number'||spElemTypeOf(f.key)==='数值'))return f.key;
   }
-  if(!out.op)return null;
-  if(out.op==='不在'||out.op==='在'){
-    var m=/^(-?\d+(?:\.\d+)?)\s*[~～\-–]\s*(-?\d+(?:\.\d+)?)$/.exec(out.value);
-    if(!m)return null;
-    out.min=m[1];out.max=m[2];
+  return 'age';
+}
+/* ---- 自定义表达式（第三种规则）：纯文本框，写一段条件，成立即命中 ----
+   不做真正的 JS 解释器，也不让用户随手 new Function 全权限执行：
+   先过字符白名单，再把标识符限制为「画像字段 key + true/false/null/undefined」，
+   最后才用这些字段名做形参编译。这样表达式里摸不到 window/document/alert 之类的全局。 */
+var SP_VERIFY_EXPR_CHARS=/^[\s\d()+\-*/%.,<>=!&|?:'"A-Za-z_$]*$/;
+var SP_VERIFY_EXPR_WORDS={'true':1,'false':1,'null':1,'undefined':1,'NaN':1,'__like':1};
+/* 报告里带过来的表达式是 SQL 写法、字段用驼峰（firstTreatDate / diagDate / vitalStatus），
+   画像字段是 firstTreat 那种短 key，这里做一层别名，别让导入的规则一编辑就报错 */
+var SP_VERIFY_EXPR_ALIAS={
+  firstTreatDate:'tfirst',firsttreatdate:'tfirst',firstTreat:'tfirst',treatDate:'tfirst',
+  diagDate:'diagdate',diagdate:'diagdate',
+  deathDate:'deathdate',deathdate:'deathdate',
+  lastFu:'lastfu',lastFudate:'lastfu',lastFollowDate:'lastfu',
+  vitalStatus:'vital',vitalstatus:'vital',
+  followState:'followstate',followstate:'followstate',
+  diagBasis:'diag_basis',diagbasis:'diag_basis',
+  icd10Code:'icd10',icdo3Topo:'icdo3topo',icdo3Morph:'icdo3morph'
+};
+function spVerifyLike(v,pattern){
+  if(v===null||v===undefined)return false;
+  var s=String(v),p=String(pattern||'');
+  var pct=p.indexOf('%');
+  if(pct<0)return s===p;
+  var pre=p.slice(0,pct),post=p.slice(pct+1);
+  return s.length>=pre.length+post.length&&s.slice(0,pre.length)===pre&&
+    (post?s.slice(s.length-post.length)===post:true);
+}
+/* SQL 风格 → JS：LIKE / IS [NOT] NULL / AND / OR / NOT / <>，再换字段别名。
+   报告里的表达式原样贴进来就能跑，不必让用户先翻译一遍。 */
+function spVerifyExprNormalize(expr){
+  var s=String(expr==null?'':expr);
+  /* 单引号是 SQL 字符串，统一成双引号，后面只处理一种引号 */
+  s=s.replace(/'([^']*)'/g,function(_,t){return '"'+t.replace(/"/g,'\\"')+'"'});
+  s=s.replace(/([A-Za-z_$][\w$]*)\s+LIKE\s+"([^"]*)"/gi,function(_,f,p){return '__like('+f+',"'+p+'")'});
+  s=s.replace(/\bIS\s+NOT\s+NULL\b/gi,'!== null').replace(/\bIS\s+NULL\b/gi,'=== null');
+  s=s.replace(/<>/g,'!==');
+  s=s.replace(/\bAND\b/gi,'&&').replace(/\bOR\b/gi,'||').replace(/\bNOT\b/gi,'!');
+  /* 别名按词边界替换，长的先换，避免 firstTreatDate 被 firstTreat 截断 */
+  var keys=Object.keys(SP_VERIFY_EXPR_ALIAS).sort(function(a,b){return b.length-a.length});
+  keys.forEach(function(k){
+    var re=new RegExp('\\b'+k+'\\b','g');
+    s=s.replace(re,SP_VERIFY_EXPR_ALIAS[k]);
+  });
+  return s;
+}
+var _spVerifyExprCache={};
+/* 从表达式里找出真正引用了哪些画像字段（先归一别名，再去掉字符串字面量）；
+   即使表达式还没写完/有语法错误也尽量返回，用于回显归属字段与高亮字段按钮。 */
+function spVerifyExprFields(expr){
+  var js=spVerifyExprNormalize(expr);
+  var codeOnly=js.replace(/"(?:[^"\\]|\\.)*"/g,'""');
+  var ids=codeOnly.match(/[A-Za-z_$][\w$]*/g)||[];
+  var used=[];
+  ids.forEach(function(k){
+    if(used.indexOf(k)<0&&SP_PROFILE_FIELDS.some(function(f){return f.key===k}))used.push(k);
+  });
+  return used;
+}
+function spVerifyExprCompile(expr){
+  var s=String(expr==null?'':expr).trim();
+  if(!s)return {err:'请填写表达式'};
+  var js=spVerifyExprNormalize(s);
+  /* 字符串字面量里可以有中文和任意字符（LIKE '存活%'），先摘掉再查白名单，
+     剩下的才是真正参与运算的代码 */
+  var codeOnly=js.replace(/"(?:[^"\\]|\\.)*"/g,'""');
+  if(!SP_VERIFY_EXPR_CHARS.test(codeOnly))return {err:'表达式含不支持的字符（只能用字段名、数字、引号与运算符）'};
+  var fieldKeys={};
+  SP_PROFILE_FIELDS.forEach(function(f){fieldKeys[f.key]=1});
+  var allow=Object.assign({},SP_VERIFY_EXPR_WORDS);
+  SP_PROFILE_FIELDS.forEach(function(f){allow[f.key]=1});
+  var ids=codeOnly.match(/[A-Za-z_$][\w$]*/g)||[];
+  var bad=[],used=[];
+  ids.forEach(function(k){
+    if(!allow[k]&&bad.indexOf(k)<0)bad.push(k);
+    if(fieldKeys[k]&&used.indexOf(k)<0)used.push(k);
+  });
+  if(bad.length)return {err:'不认识的字段或标识符：'+bad.slice(0,3).join('、')};
+  if(_spVerifyExprCache[js])return _spVerifyExprCache[js];
+  var out;
+  try{
+    var names=SP_PROFILE_FIELDS.map(function(f){return f.key});
+    /* eslint-disable no-new-func */
+    var fn=new Function('__like',names.join(','),'return ('+js+');');
+    out={fn:fn,names:names,raw:s,js:js,fields:used};
+  }catch(e){
+    out={err:'表达式语法有误：'+String((e&&e.message)||e)};
   }
-  if(out.op==='>='||out.op==='<='||out.op==='>'||out.op==='<'){
-    if(!/^-?\d+(?:\.\d+)?$/.test(out.value))return null;
-  }
+  _spVerifyExprCache[js]=out;
   return out;
 }
-/* 表达式文本：优先用存的 expr，没有就按旧字段拼一条，保证老存档也能显示和执行 */
-function spVerifyExprOf(r){
+/* 按字段取值给表达式备参数：缺失一律给 null，数值字段给数字，其余给原值 */
+function spVerifyExprArgs(e){
+  return SP_PROFILE_FIELDS.map(function(f){
+    var x=spProfileRead(e,f.key);
+    if(!x||x.state==='missing')return null;
+    if(f.kind==='number'){
+      var n=Number(x.value);
+      return Number.isFinite(n)?n:null;
+    }
+    return x.value===undefined?null:x.value;
+  });
+}
+function spVerifyExprEval(expr,e){
+  var c=spVerifyExprCompile(expr);
+  if(c.err)return {err:c.err};
+  try{
+    return {hit:!!c.fn.apply(null,[spVerifyLike].concat(spVerifyExprArgs(e)))};
+  }catch(err){
+    return {err:'表达式执行出错：'+String((err&&err.message)||err)};
+  }
+}
+function spVerifyExprText(r){return r&&r.expr?String(r.expr):''}
+function spVerifyConditionText(r){
   if(!r)return '';
-  if(r.expr)return String(r.expr);
-  if(r.type==='range')return spVerifyFieldLabel(r.field)+' 不在 '+r.min+'~'+r.max;
-  return spVerifyFieldLabel(r.field)+' 未记录';
+  if(r.type==='expr')return r.expr?String(r.expr):'未填写表达式';
+  /* 逻辑校验：条件就是用户自己写的表达式 */
+  if(r.type==='empty'&&r.expr)return String(r.expr);
+  if(!r.field&&r.expr)return String(r.expr);
+  var labels=spVerifyFieldLabels(r);
+  var label=labels.length?labels.join('、'):spVerifyFieldLabel(r.field);
+  if(r.type==='range'){
+    if(r.min!==''&&r.max!==''&&r.min!=null&&r.max!=null)return label+' 不在 '+r.min+'–'+r.max+' 之内';
+    return label+' 设置数值范围';
+  }
+  return label+' 未记录';
 }
-function spVerifyConditionText(r){return r?spVerifyExprOf(r):''}
-/* 表达式 → 旧的 type/field/min/max，保证画像详情、拦截等既有调用继续可用 */
-function spVerifyApplyExpr(r,parsed){
-  if(!r||!parsed)return r;
-  r.field=parsed.field;
-  r.min='';r.max='';
-  if(parsed.op==='不在'||parsed.op==='在'){r.type='range';r.min=parsed.min;r.max=parsed.max}
-  else if(parsed.op==='>='||parsed.op==='<='||parsed.op==='>'||parsed.op==='<'){r.type='range';r.min='';r.max=''}
-  else r.type='empty';
-  return r;
+function spVerifyObjectText(r){
+  if(r&&r.type==='expr')return '按表达式';
+  if(r&&r.type==='empty'&&r.expr){
+    var refKeys=spVerifyFieldsOf(r);
+    if(!refKeys.length)refKeys=spVerifyExprFields(r.expr);
+    if(refKeys.length)return refKeys.map(spVerifyFieldLabel).join('、');
+    return '按表达式';
+  }
+  var labels=spVerifyFieldLabels(r);
+  if(labels.length>1)return labels.join('、');
+  return r&&r.field?spVerifyFieldLabel(r.field):'—';
 }
-/* 适用场景：限定规则只在某类记录上生效；留空即全部适用 */
-function spVerifySceneText(r){
-  var sc=(r&&r.scenes)||{};
-  var out=[];
-  if(sc.site)out.push(sc.site);
-  if(sc.stage)out.push(sc.stage);
-  return out.length?out.join(' · '):'全部';
-}
-function spVerifySceneMatch(r,e){
-  var sc=(r&&r.scenes)||{};
-  if(sc.site&&String((e&&e.site)||'').indexOf(sc.site)<0)return false;
-  if(sc.stage&&String((e&&e.stage)||'')!==sc.stage)return false;
-  return true;
-}
-function spVerifyObjectText(r){return r?spVerifyFieldLabel(r.field):'—'}
 function spVerifyObjectOptions(selected,numericOnly){
+  var picked=Array.isArray(selected)?selected:[selected];
   var out='';
   SP_PROFILE_FIELDS.forEach(function(f){
     if(numericOnly&&f.kind!=='number'&&spElemTypeOf(f.key)!=='数值')return;
-    out+='<option value="'+esc(f.key)+'"'+(selected===f.key?' selected':'')+'>'+esc(f.label)+' · '+esc(f.key)+'</option>';
+    out+='<option value="'+esc(f.key)+'"'+(picked.indexOf(f.key)>=0?' selected':'')+'>'+esc(f.label)+' · '+esc(f.key)+'</option>';
   });
-  if(selected&&!SP_PROFILE_FIELDS.some(function(f){return f.key===selected}))out+='<option value="'+esc(selected)+'" selected>'+esc(selected)+'（历史字段）</option>';
   return out;
 }
+/* 逻辑校验的可点选字段清单：每个字段是一个按钮，点击把字段 key 插入表达式光标处。
+   expr 参数是当前表达式，用来高亮已经出现在表达式里的字段。 */
+function spVerifyFieldsPicker(expr){
+  var used=spVerifyExprFields(String(expr||''));
+  var items='';
+  SP_PROFILE_FIELDS.forEach(function(f){
+    items+='<button type="button" class="'+(used.indexOf(f.key)>=0?'is-used':'')+'" data-key="'+esc(f.key)+'" title="点击插入 '+esc(f.label)+' · '+esc(f.key)+'" onclick="window._spVerifyInsertField(this.getAttribute(\'data-key\'))"><b>'+esc(f.label)+'</b><code>'+esc(f.key)+'</code></button>';
+  });
+  return '<div class="sp-expr-fields" id="spvf_fields_box">'+items+'</div>'+
+    '<div class="sp-expr-bar"><span>点击字段插入到表达式，运算符和值请自行填写</span></div>';
+}
+window._spVerifyExprMark=function(){
+  var ta=document.getElementById('spvf_expr'),box=document.getElementById('spvf_fields_box');
+  if(!ta||!box)return;
+  var used=spVerifyExprFields(ta.value);
+  Array.prototype.slice.call(box.querySelectorAll('button[data-key]')).forEach(function(btn){
+    if(used.indexOf(btn.getAttribute('data-key'))>=0)btn.classList.add('is-used');else btn.classList.remove('is-used');
+  });
+};
+window._spVerifyInsertField=function(key){
+  if(!key)return;
+  var ta=document.getElementById('spvf_expr');if(!ta)return;
+  var val=String(ta.value==null?'':ta.value);
+  var start=typeof ta.selectionStart==='number'?ta.selectionStart:val.length;
+  var end=typeof ta.selectionEnd==='number'?ta.selectionEnd:start;
+  var before=val.slice(0,start),after=val.slice(end);
+  /* 光标前是字段/值等连续内容时补空格，避免拼成另一个标识符；紧挨运算符/括号则不补 */
+  var pre=before&&!/[\s(,+\-*/%<>=!&|?:]$/.test(before)?' ':'';
+  var post=after&&!/^[\s),+\-*/%<>=!&|?:]/.test(after)?' ':'';
+  var ins=pre+key+post;
+  ta.value=before+ins+after;
+  var pos=before.length+ins.length;
+  try{ta.focus();ta.setSelectionRange(pos,pos)}catch(e){}
+  window._spVerifyExprMark();
+};
 /* 单条事件执行一条核验规则：返回 null 或命中对象 */
 function spVerifyHitOf(r,e){
-  if(!r||!e||!r.field)return null;
-  if(!spVerifySceneMatch(r,e))return null;
-  var x=spProfileRead(e,r.field),missing=!x||x.state==='missing';
-  var p=spVerifyParseExpr(spVerifyExprOf(r));
-  var op=p?p.op:(r.type==='range'?'不在':'未记录');
-  if(op==='不在'||op==='在'){
+  if(!r||!e)return null;
+  /* 表达式规则（含逻辑校验自行编写的表达式）：按整条记录求值，为真即命中 */
+  if((r.type==='expr'||(r.type==='empty'&&r.expr))){
+    var res=spVerifyExprEval(r.expr,e);
+    if(res.err||!res.hit)return null;
+    return {event:e,current:'表达式成立',rule:r};
+  }
+  if(r.type==='range'){
+    if(!r.field)return null;
+    var x=spProfileRead(e,r.field),missing=!x||x.state==='missing';
     /* 空值不在这里报：空交给逻辑校验规则 */
     if(missing)return null;
-    var v=Number(x.value),min=Number(p?p.min:r.min),max=Number(p?p.max:r.max);
-    if(!Number.isFinite(v))return null;
-    var inRange=Number.isFinite(min)&&Number.isFinite(max)&&min<max&&v>=min&&v<=max;
-    var out=op==='不在'?!inRange:inRange;
+    var v=Number(x.value),min=Number(r.min),max=Number(r.max);
+    if(!Number.isFinite(v)||!Number.isFinite(min)||!Number.isFinite(max)||!(max>min))return null;
+    var out=v<min||v>max;
     return out?{event:e,current:x.text||String(x.value),rule:r}:null;
   }
-  if(op==='>='||op==='<='||op==='>'||op==='<'){
-    if(missing)return null;
-    var n=Number(x.value),t=Number(p?p.value:NaN);
-    if(!Number.isFinite(n)||!Number.isFinite(t))return null;
-    var ok=op==='>='?n>=t:op==='<='?n<=t:op==='>'?n>t:n<t;
-    return ok?{event:e,current:x.text||String(x.value),rule:r}:null;
-  }
-  return missing?{event:e,current:spVerifyFieldLabel(r.field)+' 未记录',rule:r}:null;
+  /* 逻辑校验：盯多个字段时，任一字段未记录即命中，命中说明里列出缺的那几个 */
+  var keys=spVerifyFieldsOf(r);
+  if(!keys.length)return null;
+  var lack=[];
+  keys.forEach(function(k){
+    var y=spProfileRead(e,k);
+    if(!y||y.state==='missing')lack.push(k);
+  });
+  if(!lack.length)return null;
+  return {event:e,current:lack.map(spVerifyFieldLabel).join('、')+' 未记录',rule:r,lack:lack};
 }
 function spVerifyRun(list,events){
   var rules=(list||[]).filter(function(r){return r&&r.on});
@@ -4945,7 +5431,7 @@ function spVerifyRun(list,events){
   (events||[]).forEach(function(e){
     rules.forEach(function(r){
       var hit=spVerifyHitOf(r,e);
-      if(hit)hits.push({patient:e.patient,eventId:e.id,current:hit.current,ruleId:r.id,ruleName:r.name,level:r.level,message:r.message,block:!!r.block,rule:r,event:e});
+      if(hit)hits.push({patient:e.patient,eventId:e.id,current:hit.current,ruleId:r.id,ruleName:r.name,level:r.level,message:r.message,block:!!r.block,rule:r,event:e,lack:hit.lack||null});
     });
   });
   hits.sort(function(a,b){return (SP_VERIFY_LEVEL_ORDER[b.level]||0)-(SP_VERIFY_LEVEL_ORDER[a.level]||0)});
@@ -4956,25 +5442,36 @@ window.spVerifyCheckRecord=function(record){
   var list=_spVerifyRules.filter(function(r){return r&&r.on});
   var hits=[];
   list.forEach(function(r){
-    if(!r.field)return;
-    if(!spVerifySceneMatch(r,record))return;
-    var raw=record?record[r.field]:undefined;
-    var has=raw!==undefined&&raw!==null&&raw!=='';
-    var p=spVerifyParseExpr(spVerifyExprOf(r));
-    var op=p?p.op:(r.type==='range'?'不在':'未记录');
     var hit=false,current='';
-    if(op==='不在'||op==='在'){
-      var v=Number(raw),min=Number(p?p.min:r.min),max=Number(p?p.max:r.max);
-      var inRange=has&&Number.isFinite(v)&&Number.isFinite(min)&&Number.isFinite(max)&&min<max&&v>=min&&v<=max;
-      hit=op==='不在'?!inRange:inRange;
-      current=String(raw==null?'':raw);
-    }else if(op==='>='||op==='<='||op==='>'||op==='<'){
-      var n=Number(raw),t=Number(p?p.value:NaN);
-      hit=has&&Number.isFinite(n)&&Number.isFinite(t)&&(op==='>='?n>=t:op==='<='?n<=t:op==='>'?n>t:n<t);
-      current=String(raw==null?'':raw);
+    if(r.type==='expr'||(r.type==='empty'&&r.expr)){
+      /* 表达式规则：把提交的字段值按画像字段顺序拼成参数求值 */
+      var c=spVerifyExprCompile(r.expr);
+      if(c.err)return;
+      var args=c.names.map(function(k){
+        var raw=record?record[k]:undefined;
+        if(raw===undefined||raw===null||raw==='')return null;
+        return raw;
+      });
+      try{hit=!!c.fn.apply(null,[spVerifyLike].concat(args))}catch(e){hit=false}
+      current='表达式成立';
     }else{
-      hit=!has;
-      current=spVerifyFieldLabel(r.field)+(has?' '+String(raw):' 未记录');
+      var keys2=spVerifyFieldsOf(r);
+      if(!keys2.length)return;
+      if(r.type==='range'){
+        var raw=record?record[r.field]:undefined;
+        var has=raw!==undefined&&raw!==null&&raw!=='';
+        var v=Number(raw),min=Number(r.min),max=Number(r.max);
+        hit=has&&Number.isFinite(v)&&Number.isFinite(min)&&Number.isFinite(max)&&max>min&&(v<min||v>max);
+        current=String(raw==null?'':raw);
+      }else{
+        /* 逻辑校验多字段：任一未记录即命中 */
+        var lack=keys2.filter(function(k){
+          var v2=record?record[k]:undefined;
+          return v2===undefined||v2===null||v2==='';
+        });
+        hit=lack.length>0;
+        current=hit?(lack.map(spVerifyFieldLabel).join('、')+' 未记录'):'';
+      }
     }
     if(hit)hits.push({ruleId:r.id,ruleName:r.name,level:r.level,message:r.message,block:!!r.block,current:current});
   });
@@ -4987,16 +5484,17 @@ window.spVerifyBlockingHits=function(record){return window.spVerifyCheckRecord(r
    级别映射：严重→严重、警告→重要、提示→一般；事件挂原始报告卡号与户籍地，按现有路由分派登记处。 */
 var SP_VERIFY_SEVERITY={提示:'一般',警告:'重要',严重:'严重'};
 function spVerifyEventDraft(hit){
-  var e=hit.event,r=hit.rule,key=r.field;
-  var p=spVerifyParseExpr(spVerifyExprOf(r));
-  var isEmptyRule=!p||p.op==='未记录';
+  var e=hit.event,r=hit.rule;
+  /* 派单时只能挂一个字段：优先取本次缺的字段，其次取表达式引用的第一个画像字段 */
+  var key=(hit.lack&&hit.lack[0])||r.field||spVerifyExprFields(r.expr||'')[0]||'';
+  var isEmptyRule=r.type!=='range';
   var cond=spVerifyConditionText(r);
   return {
     summary:r.name||cond,
     description:cond+(isEmptyRule?'':'（命中：'+hit.current+'）')+(r.message?'。'+r.message:'')+'。',
     severity:SP_VERIFY_SEVERITY[r.level]||'一般',
     trigger:'scan',ruleCode:r.id,
-    portraitField:key,portraitFieldLabel:spVerifyFieldLabel(key),
+    ruleMessage:r.message||'',portraitField:key,portraitFieldLabel:spVerifyFieldLabel(key),
     source:'登记报告卡',
     city:e.city||'',region:e.region||'',
     recordRef:{patient:e.patient||'',cardNo:e.reportCardNo||'',recordId:e.id||'',city:e.city||'',region:e.region||''}
@@ -5028,32 +5526,97 @@ window._spVerifyGenEvents=function(){
   toast('已生成 '+r.events.length+' 条偏差事件'+(r.dup?('，跳过已存在 '+r.dup+' 条'):''));
 };
 
+function spDsSystemNames(){return Object.keys(_spDsCfg.systems||{})}
+function spDsNormSystem(v){
+  v=v&&typeof v==='object'?v:{};
+  return {url:String(v.url||''),method:v.method==='POST'?'POST':'GET',
+    timeout:Number(v.timeout)||30,token:String(v.token||''),on:!!v.on};
+}
 function spDsNormalize(c){
   if(!c||typeof c!=='object')return;
-  SP_DS_SYSTEMS.forEach(function(s){
-    if(!c.systems)c.systems={};
-    var v=c.systems[s]||{};
-    c.systems[s]={url:String(v.url||''),method:v.method==='POST'?'POST':'GET',
-      timeout:Number(v.timeout)||30,token:String(v.token||''),on:!!v.on};
-  });
+  var src=c.systems&&typeof c.systems==='object'&&!Array.isArray(c.systems)?c.systems:null;
+  var systems={};
+  if(src){
+    /* 已存 systems 的实际键就是当前系统清单：删掉的不再回填，用户新增的保留 */
+    Object.keys(src).forEach(function(s){
+      var name=String(s).trim();
+      if(!SP_DS_NAME_RE.test(name)||Object.prototype.hasOwnProperty.call(systems,name))return;
+      systems[name]=spDsNormSystem(src[s]);
+    });
+  }else{
+    /* 首次启动或旧存档没有 systems：按默认 HIS / EMR / PACS 初始化 */
+    SP_DS_SYSTEMS.forEach(function(s){systems[s]=spDsNormSystem({})});
+  }
+  c.systems=systems;
+  var names=Object.keys(systems);
   if(!Array.isArray(c.mappings))c.mappings=[];
   c.mappings=c.mappings.filter(function(m){return m&&m.srcField&&m.dstField}).map(function(m){
-    return {source:SP_DS_SYSTEMS.indexOf(m.source)>=0?m.source:'HIS',srcField:String(m.srcField),dstField:String(m.dstField)};
-  });
+    return {source:names.indexOf(m.source)>=0?m.source:(names[0]||''),srcField:String(m.srcField),dstField:String(m.dstField)};
+  }).filter(function(m){return !!m.source});
   if(!c.freq||typeof c.freq!=='object')c.freq={};
+  /* 旧存档的实时 / 每小时一律归并为每日；间隔不足一天或越界时回到默认 24 小时 */
   c.freq.mode=SP_DS_FREQ_MODES.indexOf(c.freq.mode)>=0?c.freq.mode:'每日';
-  c.freq.interval=Number(c.freq.interval)||24;
+  var freqIv=Number(c.freq.interval);
+  c.freq.interval=Number.isInteger(freqIv)&&freqIv>=SP_DS_FREQ_MIN_HOURS&&freqIv<=SP_DS_FREQ_MAX_HOURS?freqIv:24;
   if(!c.err||typeof c.err!=='object')c.err={};
   c.err.strategy=SP_DS_ERR_MODES.indexOf(c.err.strategy)>=0?c.err.strategy:'重试';
   c.err.retry=Number(c.err.retry)||3;
   c.realtime=!!c.realtime;c.reliable=c.reliable!==false;
+  c.syncHistory=spDsSyncNormalize(c.syncHistory);
+}
+/* 同步历史归一化：旧存档没有该字段时灌入演示批次；已有数组则只保留结构完整的批次，新的在前。 */
+function spDsSyncNormalize(rows){
+  /* 缺失或损坏的历史统一回落到演示批次，同样走归一化，保证新的在前。 */
+  if(!Array.isArray(rows))rows=spDsSyncSeed();
+  var seedSource={};
+  spDsSyncSeed().forEach(function(s){seedSource[s.id]=s.sourceAt});
+  var out=[];
+  rows.forEach(function(v,i){
+    if(!v||typeof v!=='object'||!String(v.at||'').trim())return;
+    var id=String(v.id||('SY-'+(i+1))).trim()||('SY-'+(i+1));
+    out.push({
+      id:id,at:String(v.at||'').trim(),
+      /* 上一版已保存的演示批次没有上游时间：按批次号补齐；真实旧数据缺失时显示占位符。 */
+      sourceAt:String(v.sourceAt||v.upstreamAt||seedSource[id]||'—').trim()||'—',
+      system:String(v.system||'—').trim()||'—',scope:String(v.scope||'—').trim()||'—',
+      trigger:String(v.trigger||'定时采集').trim()||'定时采集',
+      read:Math.max(0,Math.floor(Number(v.read)||0)),written:Math.max(0,Math.floor(Number(v.written)||0)),
+      status:SP_DS_SYNC_STATUS.indexOf(v.status)>=0?v.status:'失败',duration:String(v.duration||'—'),
+      note:String(v.note||'—')
+    });
+  });
+  out.sort(function(a,b){return a.at<b.at?1:a.at>b.at?-1:0});
+  return out.slice(0,SP_DS_SYNC_MAX);
+}
+function spDsSyncHistoryHtml(){
+  var rows=Array.isArray(_spDsCfg.syncHistory)?_spDsCfg.syncHistory:[];
+  var ok=0,part=0,fail=0,written=0;
+  rows.forEach(function(r){if(r.status==='成功')ok++;else if(r.status==='部分成功')part++;else fail++;written+=Number(r.written)||0});
+  var latest=rows.length?rows[0].at:'—';
+  var statusCls={'成功':'badge-success','部分成功':'badge-warning','失败':'badge-danger'};
+  var body=rows.map(function(r){
+    return '<tr><td style="font-family:var(--font-num);white-space:nowrap">'+esc(r.id)+'</td>'+
+      '<td style="font-family:var(--font-num);white-space:nowrap">'+esc(r.sourceAt)+'</td>'+
+      '<td style="font-family:var(--font-num);white-space:nowrap">'+esc(r.at)+'</td>'+
+      '<td style="font-weight:700">'+esc(r.system)+'</td>'+
+      '<td style="white-space:normal;overflow-wrap:anywhere">'+esc(r.scope)+'</td>'+
+      '<td>'+badge(r.status,statusCls[r.status]||'badge-gray')+'</td></tr>';
+  }).join('');
+  if(!body)body='<tr><td colspan="6" style="text-align:center;color:var(--color-text-muted);padding:22px 0">暂无同步记录</td></tr>';
+  return '<div class="sp-cfg-summary"><span>同步批次<b>'+rows.length+'</b> 次</span>'+
+    '<span class="is-ok">成功<b>'+ok+'</b> 次</span><span class="is-wait">部分成功<b>'+part+'</b> 次</span>'+
+    '<span>失败<b>'+fail+'</b> 次</span><span>累计写入<b>'+written+'</b> 条</span>'+
+    '<span>最近同步<b>'+esc(latest)+'</b></span></div>'+
+    '<div class="sp-table-wrap"><table class="data-table" style="width:100%;min-width:760px;table-layout:fixed"><colgroup>'+
+    '<col style="width:128px"><col style="width:150px"><col style="width:150px"><col style="width:64px"><col><col style="width:84px"></colgroup><thead><tr>'+
+    '<th>批次号</th><th>上游更新时间</th><th>同步时间</th><th>数据源</th><th>同步内容</th><th>状态</th></tr></thead><tbody>'+body+'</tbody></table></div>';
 }
 function spDsInputVal(id){
   var el=document.getElementById(id);if(!el)return '';
-  /* select：读选中项（value 属性或文本），兼容 selected 属性选中的场景 */
+  /* select：优先读取浏览器当前选中项，不能把已失效的 selected 属性当成选中状态 */
   if(el.tagName==='SELECT'&&el.options&&el.options.length){
     var opts=Array.prototype.slice.call(el.options);
-    var sel=opts.filter(function(o){return o.selected||o.hasAttribute&&o.hasAttribute('selected')})[0]||opts[0];
+    var sel=(typeof el.selectedIndex==='number'&&el.selectedIndex>=0&&el.options[el.selectedIndex])||opts.filter(function(o){return o.selected})[0]||opts.filter(function(o){return o.hasAttribute&&o.hasAttribute('selected')})[0]||opts[0];
     if(sel){var v=sel.getAttribute?sel.getAttribute('value'):null;return String((v!==null&&v!=='')?v:(sel.textContent||'')).trim()}
     return '';
   }
@@ -5091,6 +5654,7 @@ function spDimRename(oldName,newName){
   if(!oldName||!newName||oldName===newName)return;
   _spElements.forEach(function(el){if(el.dim===oldName)el.dim=newName});
   _spWeights.forEach(function(w){if(w.dim===oldName)w.dim=newName});
+  if(typeof _spScoreRules!=='undefined')_spScoreRules.forEach(function(r){if(r.dim===oldName)r.dim=newName});
 }
 /* 维度与权重表对齐：新增维度补 0 权重、删除维度移除权重、改名跟随。
    旧逻辑按数组长度判断是否恢复权重，维度一增减就整组丢弃，这里改为按名称对齐。 */
@@ -5162,7 +5726,6 @@ var _spElements=[
  {id:'PE07',dim:'患者基础',name:'筛查方式',src:'筛查管理数据',fkey:'screentype',on:true},
  {id:'PE08',dim:'患者基础',name:'筛查时间',src:'筛查管理数据',fkey:'screendate',on:true},
  {id:'PE09',dim:'患者基础',name:'筛查结果',src:'筛查管理数据',fkey:'screenresult',on:true},
- {id:'PE10',dim:'患者基础',name:'筛查建议',src:'筛查管理数据',fkey:'screenadvice',on:true},
  {id:'DE01',dim:'肿瘤特征',name:'原发部位、病理类型（瘤种分层）',src:'病理报告数据',fkey:'site_path',on:true},
  {id:'DE01a',dim:'肿瘤特征',name:'ICD-10',src:'登记报告卡',fkey:'icd10',on:true},
  {id:'DE01b',dim:'肿瘤特征',name:'ICD-O-3 部位码',src:'登记报告卡',fkey:'icdo3topo',on:true},
@@ -5195,15 +5758,15 @@ var SP_ELEMENT_BINDINGS=[];
 })();
 /* 字段绑定元数据：字段类型 / 必填 / 取值范围 / 编码体系都随所选数据字段派生。
    新增或编辑要素时这些项只做展示，不接受手工填写，避免声明与数据口径不一致。 */
-var SP_ELEM_TYPE_MAP={sex:'枚举',age:'数值',region:'编码',hospital:'编码',insurance:'编码',screenorg:'字符串',screentype:'字符串',screendate:'日期',screenresult:'字符串',screenadvice:'字符串',site:'字符串',site_path:'字符串',path:'字符串',icd10:'编码',icdo3topo:'编码',icdo3morph:'编码',tnm:'字符串',stage:'枚举',diagdate:'日期',diag_basis:'枚举',tfirst:'日期',diag_to_treat:'数值',referral:'枚举',mdt:'枚举',vital:'枚举',followstate:'枚举',lastfu:'日期',survival:'数值',deathdate:'日期',death:'字符串',deathcausetype:'枚举',deathtumorrel:'枚举'};
+var SP_ELEM_TYPE_MAP={sex:'枚举',age:'数值',region:'编码',hospital:'编码',insurance:'编码',screenorg:'字符串',screentype:'字符串',screendate:'日期',screenresult:'字符串',site:'字符串',site_path:'字符串',path:'字符串',icd10:'编码',icdo3topo:'编码',icdo3morph:'编码',tnm:'字符串',stage:'枚举',diagdate:'日期',diag_basis:'枚举',tfirst:'日期',diag_to_treat:'数值',referral:'枚举',mdt:'枚举',vital:'枚举',followstate:'枚举',lastfu:'日期',survival:'数值',deathdate:'日期',death:'字符串',deathcausetype:'枚举',deathtumorrel:'枚举'};
 ['mode0','mode1','mode2','mode3','mode4','mode5'].forEach(function(k){SP_ELEM_TYPE_MAP[k]='枚举'});
 var SP_ELEM_REQ_MAP={sex:true,age:true,region:false,icd10:true,stage:true,diagdate:true,vital:true,lastfu:true};
 var SP_ELEM_DOMAIN_MAP={sex:'男/女',stage:'I期/II期/III期/IV期',diag_basis:'病理学诊断/临床诊断',mdt:'已开展/明确未开展',referral:'有变化/未观察到变化',vital:'存活/存活（带瘤）/失访/死亡',followstate:'随访中/失访/死亡结案',deathcausetype:'直接死因/根本死因',deathtumorrel:'肿瘤相关/非肿瘤相关/不确定',insurance:'职工医保/城乡居民/城镇居民'};
 ['mode0','mode1','mode2','mode3','mode4','mode5'].forEach(function(k){SP_ELEM_DOMAIN_MAP[k]='有/明确无'});
 var SP_ELEM_CODE_MAP={sex:'CS-SEX',region:'CS-REGION',hospital:'CS-ORG',icd10:'CS-ICD10',icdo3topo:'CS-ICDO3',icdo3morph:'CS-ICDO3M',grade:'CS-GRADE',tnm:'CS-TNM',stage:'CS-STAGE',diag_basis:'CS-DIAGBASIS',followstate:'CS-FOLLOW',death:'CS-DEATHCAUSE'};
 ['mode0','mode1','mode2','mode3','mode4','mode5'].forEach(function(k){SP_ELEM_CODE_MAP[k]='CS-MODE'});
-/* 约束条件下拉选项：存一个值，保存时拆成 必填 / 唯一 两个布尔位 */
-var SP_ELEM_CONSTRAINTS=[{v:'none',label:'无约束'},{v:'req',label:'必填'},{v:'uniq',label:'唯一'},{v:'req+uniq',label:'必填且唯一'}];
+/* 约束条件下拉选项：只保留 必填 / 非必填，对应 req 布尔位（unique 约束已取消） */
+var SP_ELEM_CONSTRAINTS=[{v:'none',label:'非必填'},{v:'req',label:'必填'}];
 /* 字段类型可选项（功能点 603「字段类型定义」）：新建要素时可手工选择 */
 var SP_FIELD_TYPES=['字符串','数值','日期','枚举','布尔','编码'];
 function spElemTypeOf(fkey){
@@ -5214,14 +5777,13 @@ function spElemTypeOf(fkey){
 }
 function spElemDomainOf(fkey){return fkey?(SP_ELEM_DOMAIN_MAP[fkey]||''):''}
 function spElemCodesOf(fkey){return fkey?(SP_ELEM_CODE_MAP[fkey]||''):''}
-/* 要素业务元数据不依赖来源字段；编码体系按要素自身定义解析。 */
+/* 要素业务元数据不依赖来源字段；编码体系按要素自身定义解析。
+   约束条件只有 必填 / 非必填 两种：req 表示是否必填，uniq 仅为兼容旧存档保留且恒为 false。 */
 function spElemConsValue(el){
-  if(!el)return 'none';
-  return el.req&&el.uniq?'req+uniq':el.req?'req':el.uniq?'uniq':'none';
+  return el&&el.req?'req':'none';
 }
 function spElemConsText(el){
-  var v=spElemConsValue(el);
-  return v==='req+uniq'?'必填 · 唯一':v==='req'?'必填':v==='uniq'?'唯一':'无约束';
+  return el&&el.req?'必填':'非必填';
 }
 /* 默认元数据来自初始字段定义；已保存配置加载后按有效映射补缺，不覆盖用户定义。 */
 (function(){
@@ -5230,12 +5792,13 @@ function spElemConsText(el){
     /* 字段类型不再存到要素上，统一由映射字段派生 */
     if('type' in e)delete e.type;
     if(typeof e.req!=='boolean')e.req=!!SP_ELEM_REQ_MAP[key];
-    if(typeof e.uniq!=='boolean')e.uniq=false;
+    /* 旧的「唯一 / 必填且唯一」约束不再支持，加载时统一归位为非唯一 */
+    e.uniq=false;
     e.domain=spElemDomainOf(key);
     e.codes=spElemCodesOf(key);
   });
 })();
-/* 元数据驱动校验：字段类型 / 约束条件（必填·唯一）/ 取值范围直接作用于当前数据 */
+/* 元数据驱动校验：字段类型 / 约束条件（必填）/ 取值范围直接作用于当前数据 */
 function spDomainList(domain){return String(domain||'').split('/').map(function(s){return s.trim()}).filter(Boolean)}
 function spValueItems(v){return Array.isArray(v)?v.map(String):[String(v)]}
 function spElemIssues(el){
@@ -5254,16 +5817,10 @@ function spElemIssues(el){
   if(et==='数值')put('type','类型不符',rows.filter(function(x){return x.r.state==='valid'&&!Number.isFinite(Number(x.r.value))}));
   else if(et==='日期')put('type','日期格式',rows.filter(function(x){return x.r.state==='valid'&&!spDate(x.r.value)}));
   else if(et==='布尔')put('type','布尔取值',rows.filter(function(x){return x.r.state==='valid'&&spBool(x.r.value)===null}));
-  if(el.uniq){
-    var seen={};
-    rows.forEach(function(x){if(x.r.state!=='valid')return;spValueItems(x.r.value).forEach(function(v){(seen[v]=seen[v]||[]).push(x)})});
-    var dup=[];Object.keys(seen).forEach(function(k){if(seen[k].length>1)dup=dup.concat(seen[k])});
-    put('uniq','取值重复',dup);
-  }
   return issues;
 }
 function spElemIssueTotal(el){return spElemIssues(el).reduce(function(s,x){return s+x.count},0)}
-/* 单值元数据校验：与 spElemIssues 同口径（必填 / 取值范围 / 类型 / 唯一），
+/* 单值元数据校验：与 spElemIssues 同口径（必填 / 取值范围 / 类型），
    只是从「扫全部数据」改为「判断一个值」，供补采与导入类入口复用。 */
 function spElemValidateValue(el,value){
   var fkey=spElemFieldKey(el);
@@ -5280,14 +5837,6 @@ function spElemValidateValue(el,value){
   if(et==='数值'&&!Number.isFinite(Number(raw)))return {ok:false,msg:'「'+el.name+'」须为数值'};
   if(et==='日期'&&!spDate(raw))return {ok:false,msg:'「'+el.name+'」须为 YYYY-MM-DD 格式日期'};
   if(et==='布尔'&&spBool(raw)===null)return {ok:false,msg:'「'+el.name+'」须为是 / 否'};
-  if(el.uniq){
-    var dup=tumorEvents.some(function(e){
-      var r=spProfileRead(e,fkey);
-      if(r.state!=='valid')return false;
-      return spValueItems(r.value).some(function(v){return vals.indexOf(String(v))>=0});
-    });
-    if(dup)return {ok:false,msg:'「'+el.name+'」要求取值唯一，当前数据中已存在该值'};
-  }
   return {ok:true,msg:''};
 }
 /* 要素校验单元格与「校验」列已移除：数据校验结果属 DB-AZSC-0063
@@ -5298,7 +5847,7 @@ window._spElemIssuesView=function(id){
   var fkey=spElemFieldKey(el);
   var issues=spElemIssues(el);
   var body='<div class="sp-kv-grid" style="grid-template-columns:repeat(2,1fr)">'+
-    spKv('要素',el.id+' · '+el.name)+spKv('元数据',(spElemTypeOf(spElemFieldKey(el))||'未派生')+(el.req?' · 必填':'')+(el.uniq?' · 唯一':''))+
+    spKv('要素',el.id+' · '+el.name)+spKv('元数据',(spElemTypeOf(spElemFieldKey(el))||'未派生')+(el.req?' · 必填':' · 非必填'))+
     '</div>'+
     issues.map(function(it){
       return '<div style="margin-top:14px"><div style="font-weight:700;margin-bottom:8px">'+esc(it.label)+'（'+it.count+' 例）</div>'+
@@ -5376,83 +5925,211 @@ function spCheck(id){return SP_CHECKS.filter(function(c){return c.id===id})[0];}
 var _spWeights=[
   {dim:'患者基础',w:20},{dim:'肿瘤特征',w:30},{dim:'诊疗过程',w:30},{dim:'随访与结局',w:20}
 ];
-function spWeightTotal(){return _spWeights.reduce(function(s,x){return s+(Number(x.w)||0)},0);}
+/* 权重合计只统计启用维度：停用维度保留记录但不占额度，保证参与评分的权重始终凑满 100%。 */
+function spWeightTotal(){return _spWeights.reduce(function(s,x){var d=spDimOf(x.dim);return s+((d&&d.on)?(Number(x.w)||0):0)},0);}
 /* 评分警戒线：综合评分低于该分数即告警（只需一个分数，不再逐条规则配缺失率阈值） */
 var SP_SCORE_ALERT_DEFAULT=80;
 var _spScoreAlert={score:SP_SCORE_ALERT_DEFAULT};
-/* 智能评分规则：按评分项配置分值，不在这里实时算分。
-   item=评分项，base=分值，standard=评分标准，level=未达标处理（扣分/不计分）。 */
-var SP_SCORE_RULE_LEVELS=['达标得满分','未达标扣分','未达标不计分'];
-var _spScoreRules=[
-  {id:'SR01',item:'患者基础信息完整',dim:'患者基础',base:20,standard:'性别、年龄、户籍、医保均有效记录',miss:'未达标扣分',on:true},
-  {id:'SR02',item:'肿瘤特征完整',dim:'肿瘤特征',base:30,standard:'部位、病理类型、分期、确诊日期有效记录',miss:'未达标扣分',on:true},
-  {id:'SR03',item:'诊疗过程记录',dim:'诊疗过程',base:30,standard:'治疗方式、首次治疗日期、MDT 有记录',miss:'未达标扣分',on:true},
-  {id:'SR04',item:'随访结局完整',dim:'随访与结局',base:20,standard:'生存状态、末次随访、死亡信息完整',miss:'未达标扣分',on:true}
-];
-function spScoreRuleTotal(){return _spScoreRules.filter(function(r){return r.on}).reduce(function(s,r){return s+(Number(r.base)||0)},0)}
+/* 智能评分规则（可配置）：权重决定维度在综合分中的满分，评分项分值只在所属维度内归一。 */
+var _spScoreRules=spScoreDefaultRules();
 /* 画像更新频率：整体一个频率 + 执行时点（只存配置，不在此处执行定时任务） */
-var SP_UPDATE_FREQS=['实时','每日','每周','每月'];
+/* 画像刷新最低每日一次，不提供实时 */
+var SP_UPDATE_FREQS=['每日','每周','每月'];
 var SP_UPDATE_WEEKS=['周一','周二','周三','周四','周五','周六','周日'];
 var _spUpdateFreq={freq:'每日',time:'02:00',weekday:'周一',day:1};
 /* 频率说明：让人一眼看懂这个配置意味着多久刷新一次 */
 function spUpdateFreqText(cfg){
   var c=cfg||_spUpdateFreq;
-  if(c.freq==='实时')return '数据变更后即时刷新';
   if(c.freq==='每日')return '每日 '+c.time+' 刷新';
   if(c.freq==='每周')return '每周'+(c.weekday||'周一')+' '+c.time+' 刷新';
   if(c.freq==='每月')return '每月 '+(Number(c.day)||1)+' 日 '+c.time+' 刷新';
   return '未配置';
 }
-/* 智能评分支持：基于规则的画像综合评分（按维度权重 + 字段完整度实时计算） */
-function spCompletenessByDim(){
-  var dims=spDimNames(true),agg={};
-  dims.forEach(function(d){agg[d]={hit:0,n:0}});
-  /* 同一字段被多个要素引用时只计一次，避免完整度重复累加超过 100% */
-  var seen={};
-  _spElements.forEach(function(el){
-    var fkey=spElemFieldKey(el);
-    if(!el.on||!fkey||!spProfileField(fkey))return;
-    if(!agg[el.dim])return;
-    var k=el.dim+'|'+fkey;
-    if(seen[k])return;seen[k]=true;
-    var fn=spFieldFn(fkey);
-    agg[el.dim].hit+=tumorEvents.filter(fn).length;
-    agg[el.dim].n+=tumorEvents.length;
+/* ---- 智能评分：默认评分项 + 判定 + 加权计算 ----
+   维度权重 = 该维度折算到综合分（100 分制）的满分；评分项分值 = 维度内部的相对分值。
+   单项判定：所选画像要素在该瘤例上全部为有效值或“不适用”才达标；任一缺失/冲突等不达标。 */
+function spScoreDefaultRules(){
+  var defs=[
+    {id:'SR01',dim:'患者基础',name:'基础身份信息完整',keys:['sex','age','region','insurance'],base:10},
+    {id:'SR02',dim:'患者基础',name:'就诊机构有有效记录',keys:['hospital'],base:5},
+    {id:'SR03',dim:'患者基础',name:'筛查参与记录完整',keys:['screenorg','screentype','screendate'],base:10},
+    {id:'SR04',dim:'患者基础',name:'筛查结果完整',keys:['screenresult'],base:5},
+    {id:'SR05',dim:'肿瘤特征',name:'肿瘤部位与病理类型明确',keys:['site','path','icd10'],base:10},
+    {id:'SR06',dim:'肿瘤特征',name:'形态学编码与分级完整',keys:['icdo3topo','icdo3morph','grade'],base:10},
+    {id:'SR07',dim:'肿瘤特征',name:'分期信息完整',keys:['stage','tnm'],base:10},
+    {id:'SR08',dim:'肿瘤特征',name:'确诊日期与诊断依据完整',keys:['diagdate','diag_basis'],base:10},
+    {id:'SR09',dim:'诊疗过程',name:'六类治疗方式均有记录',keys:['mode0','mode1','mode2','mode3','mode4','mode5'],base:10},
+    {id:'SR10',dim:'诊疗过程',name:'首次治疗日期有效',keys:['tfirst'],base:10},
+    {id:'SR11',dim:'诊疗过程',name:'确诊至首治间隔可推算',keys:['diag_to_treat'],base:5},
+    {id:'SR12',dim:'诊疗过程',name:'治疗机构去向有记录',keys:['referral'],base:5},
+    {id:'SR13',dim:'诊疗过程',name:'MDT 开展情况有记录',keys:['mdt'],base:5},
+    {id:'SR14',dim:'随访与结局',name:'生存状态有效',keys:['vital'],base:10},
+    {id:'SR15',dim:'随访与结局',name:'随访状态与末次随访完整',keys:['followstate','lastfu'],base:10},
+    {id:'SR16',dim:'随访与结局',name:'观察时长可推算',keys:['survival'],base:5},
+    {id:'SR17',dim:'随访与结局',name:'死亡信息完整',keys:['deathdate','death','deathcausetype','deathtumorrel'],base:10}
+  ];
+  return defs.map(function(d){
+    var els=[];
+    d.keys.forEach(function(k){
+      var el=_spElements.filter(function(e){return e.dim===d.dim&&spElemFieldKey(e)===k})[0];
+      if(el&&els.indexOf(el.id)<0)els.push(el.id);
+    });
+    return {id:d.id,dim:d.dim,name:d.name,elements:els,base:d.base,on:true};
   });
-  dims.forEach(function(d){agg[d].tot=tumorEvents.length;agg[d].rate=agg[d].n?agg[d].hit/agg[d].n*100:0;});
-  return agg;
 }
+/* 评分项始终参与计分：所属维度启用、分值>0，且引用的每个要素均启用、仍属该维度并有唯一有效映射。
+   引用失效的评分项不计入分值合计（页面显示配置失效）；评分项不提供停用入口。 */
+function spScoreRuleReady(r){
+  if(!r)return false;
+  var d=spDimOf(r.dim);if(!d||!d.on)return false;
+  if(!(Number(r.base)>0))return false;
+  var ids=Array.isArray(r.elements)?r.elements:[];
+  if(!ids.length)return false;
+  return ids.every(function(id){var el=spElemById(id);return !!(el&&el.on&&el.dim===r.dim&&spElemFieldKey(el));});
+}
+/* 单例判定：引用的评分要素全部为有效值或按口径不适用，才记达标。 */
+function spScoreRuleMet(e,r){
+  return (r.elements||[]).every(function(id){
+    var rd=spElemRead(e,spElemById(id));return rd.state==='valid'||rd.state==='na';
+  });
+}
+/* 实时计分：单项达标率 = 达标瘤例数 ÷ 瘤例数；维度得分率 = Σ(单项分值×单项达标率) ÷ 启用项分值合计；
+   维度折算分 = 维度权重 ÷ 启用维度权重合计 × 维度得分率 × 100；综合评分 = Σ各维度折算分（先各自保留1位小数）。 */
 function spPortraitScore(){
-  var byDim=spCompletenessByDim();var total=spWeightTotal()||100;
-  var score=spDimNames(true).reduce(function(s,d){var w=_spWeights.filter(function(x){return x.dim===d})[0];return s+(w?w.w:0)/total*byDim[d].rate},0);
-  return {score:Math.round(score*10)/10,byDim:byDim};
+  var events=tumorEvents,sample=events.length,dims=spDimNames(true);
+  var rawTotal=spWeightTotal(),total=rawTotal||100,score=0;
+  var rows=dims.map(function(d){
+    var rec=_spWeights.filter(function(x){return x.dim===d})[0];
+    var w=rec?(Number(rec.w)||0):0;
+    var all=_spScoreRules.filter(function(r){return r.dim===d});
+    var ready=all.filter(spScoreRuleReady);
+    var pointsTotal=0,pointsEarned=0;
+    var rules=ready.map(function(r){
+      var base=Number(r.base)||0,met=sample?events.filter(function(e){return spScoreRuleMet(e,r)}).length:0;
+      var ratio=sample?met/sample:0;
+      pointsTotal+=base;pointsEarned+=base*ratio;
+      return {id:r.id,name:r.name,base:base,met:met,sample:sample,rate:ratio*100};
+    });
+    var rate=pointsTotal?pointsEarned/pointsTotal*100:0;
+    var contribution=Math.round(w/total*rate*10)/10;
+    score+=contribution;
+    return {dim:d,weight:w,ruleCount:all.length,readyCount:ready.length,pointsTotal:pointsTotal,
+      pointsEarned:Math.round(pointsEarned*10)/10,rate:rate,contribution:contribution,sample:sample,rules:rules};
+  });
+  score=Math.round(score*10)/10;
+  var onModel=_spRiskModels.filter(function(m){return m.on})[0]||null;
+  var risk=onModel?spRiskLevelOfScore(score,onModel):{level:'',model:null};
+  return {score:score,rows:rows,totalWeight:rawTotal,
+    readyCount:_spScoreRules.filter(spScoreRuleReady).length,
+    pointsTotal:rows.reduce(function(s,r){return s+r.pointsTotal},0),
+    alert:Number(_spScoreAlert.score)||0,belowAlert:score<(Number(_spScoreAlert.score)||0),
+    riskLevel:risk.level||'',riskModel:risk.model||null};
 }
 /* 风险评估模型：与综合评分关联，按得分区间划分风险等级（不再按字段条件逐条判定） */
-var SP_RISK_LEVELS=['低危','中危','高危','极高危'];
+/* 风险等级固定为高危、中危、低危三档，不再支持改名、新增或删除。 */
+var SP_RISK_LEVELS=['高危','中危','低危'];
+/* 旧存档兼容：把历史自定义等级归一到固定三档，避免区间引用失效；无法识别的按高危处理。 */
+function spRiskLevelCanon(v){
+  if(SP_RISK_LEVELS.indexOf(v)>=0)return v;
+  var s=String(v==null?'':v);
+  if(/低|一般/.test(s))return '低危';
+  if(/中/.test(s))return '中危';
+  return '高危';
+}
 /* 旧版「字段规则 ⇒ 等级」模型留档：加载旧存档时转存，不再参与当前分级 */
 var _spLegacyRiskModels=[];
 var _spRiskModels=[
   {id:'RM-BASE',name:'画像完整度风险',desc:'按画像综合评分分级：分数越低风险越高',on:true,
     bands:[{min:0,max:59.9,level:'高危'},{min:60,max:79.9,level:'中危'},{min:80,max:100,level:'低危'}]}
 ];
-/* 当前评分落在哪个等级：区间按 min≤分数≤max 判定，未命中返回最低风险（bands 末项） */
+/* 风险模型卡片同一时刻只允许一张处于编辑态：未点「编辑」时只看已保存值，保存或取消后清空并回到只读展示 */
+var _spRiskEditingId=null;
+/* 风险等级由综合评分区间决定：区间按 min≤分数≤max 判定，未命中返回最低风险（bands 末项） */
 function spRiskLevelOfScore(score,model){
   var m=model||_spRiskModels.filter(function(x){return x.on})[0]||_spRiskModels[0];
   if(!m||!Array.isArray(m.bands)||!m.bands.length)return {level:'',model:null};
   var hit=m.bands.filter(function(b){return score>=b.min&&score<=b.max})[0];
   return {level:hit?hit.level:(m.bands[m.bands.length-1].level),model:m};
 }
-/* 分级区间校验：0–100 内、首尾相接、等级在可选集合中 */
+/* 风险分级按“分数区间”配置（综合评分保留 1 位小数）：每行直接填写 [起始分, 结束分]，同一分数只能属于一个等级。
+   校验覆盖：数值/范围/0.1 分粒度 → 单行起止不倒挂 → 任意两行不得重复或重叠 → 0 起、100 止、相邻区间严格首尾相接（后段起始 = 前段结束 + 0.1）。 */
+function spRiskRound1(v){return Math.round(v*10)/10;}
+function spRiskFmt(v){return String(Math.round(Number(v)*10)/10);}
+function spRiskOnGrid(v){return typeof v==='number'&&isFinite(v)&&Math.abs(v*10-Math.round(v*10))<1e-6;}
+/* 读下拉当前选中项（仅风险等级下拉使用） */
+function spRiskSelectedVal(sel){
+  if(!sel)return '';
+  var opts=Array.prototype.slice.call(sel.options||[]);
+  /* 浏览器交互后 option.selected 才是当前选中项；selected 属性可能仍留在旧默认项上，仅在轻量 DOM 无属性态时回退 */
+  var opt=opts.filter(function(o){return o.selected})[0]||opts.filter(function(o){return o.hasAttribute('selected')})[0]||opts[0];
+  if(!opt)return '';
+  var v=opt.getAttribute('value');
+  return String((v!==null&&v!=='')?v:(opt.textContent||'')).trim();
+}
+/* 按行顺序推算每段最低分：首段从 0 起，后续段从上一段最高分 +0.1 起 */
+function spRiskBandsDerive(bands){
+  var prev=NaN,out=[];
+  (bands||[]).forEach(function(b,i){
+    var max=(b&&b.max!==null&&b.max!==undefined&&b.max!=='')?Number(b.max):NaN;
+    var min=i===0?0:(spRiskOnGrid(prev)?spRiskRound1(prev+0.1):NaN);
+    out.push({min:min,max:max,level:b?b.level:''});
+    prev=max;
+  });
+  return out;
+}
+/* 分级区间校验：至少一段；最高分 0–100、最多 1 位小数、逐行严格递增；首段从 0 起、末段到 100；
+   相邻两段必须首尾相接（后段最低分 = 前段最高分 + 0.1），不允许交叉、重叠或缺失。 */
+function spRiskRangeText(b){return spRiskFmt(b.min)+'–'+spRiskFmt(b.max);}
 function spRiskBandsCheck(bands){
-  var list=(bands||[]).slice().sort(function(a,b){return a.min-b.min});
-  if(!list.length)return {ok:false,msg:'至少配置一个分数区间'};
-  for(var i=0;i<list.length;i++){
-    var b=list[i];
-    if(!(b.min>=0&&b.max<=100&&b.min<b.max))return {ok:false,msg:'区间须在 0–100 内且上限大于下限'};
-    if(SP_RISK_LEVELS.indexOf(b.level)<0)return {ok:false,msg:'等级「'+b.level+'」不在可选等级内'};
-    if(i&&list[i-1].max>=b.min)return {ok:false,msg:'分数区间不能重叠'};
+  if(!Array.isArray(bands)||!bands.length)return {ok:false,msg:'至少配置一个分数区间',index:-1,other:-1};
+  var i,j,n=bands.length;
+  /* ① 数值校验：每个起止分必须是非空数字、在 0–100、最多 1 位小数，单行区间不得倒挂 */
+  for(i=0;i<n;i++){
+    var b=bands[i]||{},row=i+1;
+    if(typeof b.min!=='number'||!isFinite(b.min))return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的起始分不能为空，须填写数字',index:i,other:-1};
+    if(typeof b.max!=='number'||!isFinite(b.max))return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的结束分不能为空，须填写数字',index:i,other:-1};
+    if(!spRiskOnGrid(b.min))return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的起始分最多保留 1 位小数',index:i,other:-1};
+    if(!spRiskOnGrid(b.max))return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的结束分最多保留 1 位小数',index:i,other:-1};
+    if(b.min<0||b.min>100)return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的起始分须在 0–100 之间',index:i,other:-1};
+    if(b.max<0||b.max>100)return {ok:false,msg:'数值校验不通过：第 '+row+' 行分数区间的结束分须在 0–100 之间',index:i,other:-1};
+    if(b.min>b.max)return {ok:false,msg:'数值校验不通过：第 '+row+' 行起始分 '+spRiskFmt(b.min)+' 高于结束分 '+spRiskFmt(b.max)+'，区间不成立',index:i,other:-1};
+    if(SP_RISK_LEVELS.indexOf(b.level)<0)return {ok:false,msg:'第 '+row+' 行等级「'+b.level+'」不在可选等级内',index:i,other:-1};
   }
-  return {ok:true,msg:''};
+  /* ② 交叉值校验：任意两行都不允许包含相同分数（重复区间、包含、部分重叠都拦截） */
+  for(i=0;i<n;i++){
+    for(j=i+1;j<n;j++){
+      var a=bands[i],c=bands[j];
+      if(c.min<=a.max+1e-9&&a.min<=c.max+1e-9){
+        var lo=Math.max(a.min,c.min),hi=Math.min(a.max,c.max);
+        var where=lo===hi?spRiskFmt(lo)+' 分':spRiskFmt(lo)+'–'+spRiskFmt(hi)+' 分';
+        if(a.min===c.min&&a.max===c.max){
+          return {ok:false,msg:'交叉值校验不通过：第 '+(i+1)+' 行区间 '+spRiskRangeText(a)+' 与第 '+(j+1)+' 行区间 '+spRiskRangeText(c)+' 完全相同，该区间已被占用，不能重复选择',index:j,other:i};
+        }
+        if(c.min>=a.min&&c.max<=a.max){
+          return {ok:false,msg:'交叉值校验不通过：第 '+(j+1)+' 行区间 '+spRiskRangeText(c)+' 已被第 '+(i+1)+' 行区间 '+spRiskRangeText(a)+' 占用（重复分数 '+where+'），同一分数不能属于两个风险等级',index:j,other:i};
+        }
+        return {ok:false,msg:'交叉值校验不通过：第 '+(i+1)+' 行区间 '+spRiskRangeText(a)+' 与第 '+(j+1)+' 行区间 '+spRiskRangeText(c)+' 重叠（重复分数 '+where+'），已选分数其他区间不能再选',index:j,other:i};
+      }
+    }
+  }
+  /* ③ 连续性校验：从 0 开始、到 100 结束，中间不允许缺任何一个 0.1 分档 */
+  if(bands[0].min!==0)return {ok:false,msg:'连续性校验不通过：第 1 行分数区间从 '+spRiskFmt(bands[0].min)+' 分开始，0 分以下缺风险等级，起始分必须为 0',index:0,other:-1};
+  var last=bands[n-1];
+  if(last.max!==100)return {ok:false,msg:'连续性校验不通过：最后一行分数区间到 '+spRiskFmt(last.max)+' 分结束，'+spRiskFmt(last.max+0.1)+' 分以上缺少风险等级，结束分必须为 100',index:n-1,other:-1};
+  for(i=1;i<n;i++){
+    var prev=bands[i-1],curr=bands[i],expect=spRiskRound1(prev.max+0.1);
+    if(curr.min!==expect){
+      if(curr.min>expect){
+        var missH=spRiskRound1(curr.min-0.1),missText=expect===missH?spRiskFmt(expect)+' 分':spRiskFmt(expect)+'–'+spRiskFmt(missH)+' 分';
+        return {ok:false,msg:'连续性校验不通过：第 '+i+' 行区间 '+spRiskRangeText(prev)+'，第 '+(i+1)+' 行区间 '+spRiskRangeText(curr)+'，中间缺少 '+missText+'，分数区间必须首尾相接',index:i,other:i-1};
+      }
+      return {ok:false,msg:'连续性校验不通过：第 '+(i+1)+' 行起始分 '+spRiskFmt(curr.min)+' 未接续第 '+i+' 行结束分 '+spRiskFmt(prev.max)+'（应从前一行结束分 +0.1 分开始）',index:i,other:i-1};
+    }
+  }
+  return {ok:true,msg:'',index:-1,other:-1};
+}
+function spRiskDefaultBands(){
+  return [{min:0,max:59.9,level:'高危'},{min:60,max:79.9,level:'中危'},{min:80,max:100,level:'低危'}];
 }
 /* 风险等级徽章配色：高危/极高危红、中危橙、低危绿 */
 function spRiskLevelBadge(level){
@@ -5461,367 +6138,6 @@ function spRiskLevelBadge(level){
   if(/中危/.test(level))return badge(level,'badge-warning');
   return badge(level,'badge-success');
 }
-
-/* 画像归档（SP_ARCHIVES / _spDoArchive 等）已移除：归档属「终末画像归档快照」
-   （DB-AZSC-0064 一线），不属于「专科画像维度与映射规则配置」（609–614）。 */
-var SP_VERSIONS=[
-  {v:'V15.2',time:'2026-12-07',by:'管理员',desc:'移除「专科画像 ▸ 画像指标汇总」页：菜单入口、页面与下钻链路一并删除',cur:true,changes:[
-    '按业务确认，专科画像二级菜单删除 sp-overview「画像指标汇总」，只保留 画像总览 / 患者专科画像 / 画像配置 三项；renderPage 同步去掉该路由，旧链接或书签进入时落到通用占位页',
-    '删除板块02整页渲染层：renderOverview、四维页签 SP_DOMAINS 与表格 / 图表双视图、全部画像指标统计表（spSummaryFieldRows / spOverviewStatsTable）、字段图表卡（spFieldCard 及饼 / 环 / 条 / 柱 / 折线构件）、治疗方式堆叠、记录折叠表、指标明细 CSV 导出与复制',
-    '同步删除只服务该页的交互：范围筛选（_spScopeField / _spScopeReset）、页签与视图切换（_spSetDomain / _spDomainKey / _spSetOverviewView）、重点问题跳转（_spGoIssue）、群体→明细下钻（_spGpToPatients）与字段证据弹窗（_spFieldEvidence / _spEvidencePatient）',
-    '清理下钻状态 _wbOverviewSelection：患者列表、详情与随访返回不再出现「总览队列 / 总览核对」上下文条和「返回总览」按钮，详情定位、多原发切换与随访返回一律按全队列取数',
-    '保留数据层与共享件：_spScope / spScopeLabel（画像配置的运行范围）、spCostContext、spMetricValue / spMetricEvidence、spSimpleTable 与 SP_OVERVIEW_DATA——新的「画像总览」页仍经它取数，统计口径不变',
-    '看板与驾驶舱的价值卡片「查看」由 sp-overview 改指「画像总览」（sp-dashboard），不再指向已删除的页面']},
-  {v:'V15.1',time:'2026-11-28',by:'管理员',desc:'画像详情「生存结局与疗效评价」重做：本例锚点卡+观察期时间条+同癌种疗效对比重构+流行病学导出卡',cur:false,changes:[
-    '新增本例生存结局锚点：观察时长 / 生存状态 / 最近疗效评价 / 同癌种队列四张指标卡，下配「确诊→首次治疗→RECIST→末次随访/死亡」观察期时间条（按日期比例排布、上下交替防重叠，死亡以紫色端点标示）',
-    '疗效对比表重构：本例所在的首选治疗方式分行首高亮并加「本例」徽标；RECIST 分布由纯文本改为 CR/PR/SD/PD 彩色计数徽章，未评价瘤例单独计数、不再隐入例数；观察时长列展示「范围（中位）」，小样本不再只报一个中位数',
-    '同癌种样本量小于 5 例时显示琥珀色提示「仅作数据示意，不做统计推断」；口径说明收进表格下方脚注（分组 / 疗效 / 观察时长三段）',
-    '流行病学导出改为导出卡：标注全队列瘤例数×字段数与六组字段分组（MPL_ID 主索引 / 人群特征 / 瘤种与分期 / 诊疗日期 / 死亡与生存结局 / 最近疗效评价），附 UTF-8(BOM) 格式说明；CSV 表头统一为 SP_EPI_HEADER 常量']},
-  {v:'V15.0',time:'2026-11-25',by:'管理员',desc:'画像配置改为「维度定义 → 显示字段 → 字段取值」三段式：维度可维护，字段取值只认系统英文字段',cur:false,changes:[
-    '新增「维度定义」页签并前置为配置第一步：维度以「编码 + 名称 + 说明」维护（PATIENT / TUMOR / TREAT / OUTCOME），支持新增、改名、停用、删除，随配置持久化到 dims',
-    '显示字段（原「画像要素」）为第二步：每个字段绑定一个维度，维度下拉直接取自维度定义，不再写死四个常量',
-    '「数据来源」改名「取值字段」：只允许从系统字段字典 SP_PROFILE_FIELDS 选择，选项按维度分组、显示「中文字段名 · 英文 key」，保存时必须选中，不再接受仅声明不接入的空字段',
-    '唯一性由「全局字段唯一」改为「同维度 + 字段唯一」：同一系统字段可在不同维度各展示一份（如确诊日期），同维度重复仍拦截',
-    '维度改名级联同步显示字段、映射规则与维度权重三条引用链；维度下仍有显示字段或被规则引用时拒绝删除',
-    '维度权重与智能评分改为按维度定义派生：新增维度自动补 0%，删除维度同步移除，旧存档权重按维度名称对齐恢复（原先按数组长度判断，维度一增减就整组丢弃）',
-    '显示字段表格重排：修复「数据来源」整列空白，改为「取值字段」显示中文名 + 英文 key；列宽压到 1300px，操作列不再被裁切',
-    '导出同步：采集规范 CSV 表头改为「显示名称 / 取值字段（中文）/ 取值字段（英文 key）」，标准模型 JSON 新增 dims（编码、说明、顺序、启用状态）'
-  ]},
-  {v:'V14.9',time:'2026-11-25',by:'管理员',desc:'配置页新增/编辑要素表单重构：数据来源与覆盖判定合并，元数据随字段自动派生',cur:false,changes:[
-    '按业务要求，表单里「数据来源」与「覆盖判定」合并为一个「数据来源」下拉，选项就是覆盖判定字段库（SP_ELEM_FIELD_MAP），来源系统清单（SP_SOURCES）随之删除',
-    '字段名称仍可自定义：留空选择数据字段时会自动补该字段名，保存后也可手工改名',
-    '字段类型定义不再自己选：随所选字段由 SP_ELEM_TYPE_MAP / 字段 kind 派生，表单中只读展示，未接入数据的声明字段显示「—」',
-    '约束条件改为下拉：无约束 / 必填 / 唯一 / 必填且唯一，保存时拆成 必填、唯一 两个布尔位（spElemConsValue / spElemConsText）',
-    '取值范围定义随所选字段自动匹配（SP_ELEM_DOMAIN_MAP），无声明范围时显示「该字段无范围定义」；关联编码体系定义同样跟字段绑定（SP_ELEM_CODE_MAP），无绑定时显示「该字段未关联编码体系」',
-    '编码体系展示字典当前配置版本：新增 spDictLatestVersion，从字典管理「码表变更记录」（window.dictLogData）取该码表最新版本号，无记录时按初始化版本 V1.0',
-    '要素表格同步：数据来源列显示字段名称（title 带字段键），编码体系列下方附「配置版本」；要素明细、采集规范 CSV（新增「编码版本」列）与标准模型 JSON（codeSystems.version / elements.codeVersion）一并更新',
-    '历史 localStorage 中的要素元数据在 spMetaLoad 后由 spElemNormalize 按字段重新派生类型 / 范围 / 编码体系，已保存的 必填/唯一 选择与字段名称保留']},
-  {v:'V14.8',time:'2026-11-03',by:'管理员',desc:'检查检验记录面板标题去掉「（6条 · 点击查看结果）」',cur:false,changes:[
-    '按业务确认，详情页「检查检验记录」面板标题只保留名称，去掉括号内的条数与操作提示',
-    '条数属表格信息，逐行可见，写在标题里会随记录增减变化而抖动；「点击查看结果」与每行右侧的「查看结果」按钮重复',
-    '同时清理只为拼这个标题而存在的 exList 变量，spExamTable 仍按 SP_EXAMS 自行取数',
-    '「治疗机构变化（N 条）」保留条数：该面板首屏可能折叠且条数代表派生记录量，与检查表性质不同']},
-  {v:'V14.7',time:'2026-11-03',by:'管理员',desc:'肿瘤特征块删除「分期确认日期」一项',cur:false,changes:[
-    '按业务确认，块2「瘤种、分级与分期」删除「分期确认日期」：TNM 与分期期别已能判定分期是否成立，单独再列一个日期属于同一判定链上的重复展示',
-    '字段定义 stagedate 一并删除（SP_PROFILE_FIELDS 由 37 项减为 36 项、详情展示由 36 项减为 35 项），配置页要素 DE02a「分期确认日期（分期有效性判定）」同步移除',
-    '校验规则 R001 由「分期期别 / 分期确认日期缺失」改为「分期期别缺失」，SP_ELEM_CHECK 去掉 stagedate 绑定；分期缺失判定不再要求该日期',
-    '总览「肿瘤特征」下方「分期与编码明细」表去掉该列；spProfileRead 的日期冲突检查去掉 stagedate 分支，不留失效键',
-    '底层 stageDate 数据保留：TNM 与分期期别的截止日过滤、画像时间线的「明确诊断」节点、多原发瘤例排序仍按它取值，属过程数据而非展示字段',
-    '肿瘤特征块由 11 项减为 10 项：原发部位 / 病理类型 / ICD-10 / ICD-O-3 部位码 / ICD-O-3 形态码 / 分级 / TNM / 分期期别 / 确诊日期 / 诊断依据']},
-  {v:'V14.6',time:'2026-11-03',by:'管理员',desc:'患者基础块「筛查参与」改为「筛查机构」，展示筛查实施机构',cur:false,changes:[
-    '按业务确认，块1「筛查参与」一项改为「筛查机构」：原值是「有筛查记录 / 未参与 / 不详」的状态判定，与同组的筛查项目、时间、结果、建议并列时既非字段也非事实，改用筛查记录上的实施机构',
-    '取数改为筛查记录的医疗机构（screenOrg），与筛查项目 / 时间 / 结果 / 建议同源；缺失显示「未记录」，不回退到就诊机构，避免把「在哪治病」当成「在哪筛查」',
-    '小标题由「筛查参与信息」改为「筛查信息」：本组已无参与状态项，保留原标题会名实不符',
-    '总览「患者基础」段原「筛查参与」环图改为「筛查机构」条形图（13 家机构），末组「就诊医院 / 筛查项目」保持两列',
-    '筛查参与状态口径（spScreenStatus）与指标「队列筛查记录覆盖」保留在聚合层，仅不再占据详情键值位与总览图表位',
-    '14 例样例按各自筛查项目补筛查机构：肺癌/肝癌/结直肠癌等机会性筛查取首诊社区卫生服务中心，结肠癌机会性筛查取省肿瘤医院',
-    '画像字段仍为 37 项、详情展示 36 项（互换而非新增），配置页要素 PE06 同步更名为「筛查机构」']},
-  {v:'V14.5',time:'2026-11-03',by:'管理员',desc:'患者专科画像列表关键字改为按报告卡编号 / 姓名 / 身份证号检索',cur:false,changes:[
-    '关键字占位提示由「姓名 / 地区 / 瘤种 / 医院」改为「报告卡编号 / 姓名 / 身份证号」，与 spWbFiltered 实际匹配字段一致',
-    '匹配字段收敛为报告卡编号、姓名、身份证号三项：瘤种、地市、医院已有各自下拉，关键字再重复匹配属同一条件两条路径，命中来源难判断',
-    '报告卡编号与身份证号按不区分大小写匹配，兼容身份证末位 x / X 与卡片编号录入不一致',
-    '地区（户籍地市及区县）不再由关键字命中，改由「地市」下拉过滤；筛选栏仍为 6 项条件、条件间「与」关系不变',
-    '重置、查询、总览下钻（_spGpToPatients）与证据弹窗（_spEvidencePatient）读写同一 _wbFilters.q，交互行为不变']},
-  {v:'V14.4',time:'2026-11-02',by:'管理员',desc:'画像详情删除「治疗机构变化」一项，小标题改为「治疗与 MDT」',cur:false,changes:[
-    '按业务确认，诊疗过程块内删除「治疗机构变化 有变化 / 未观察到变化」：该值由患者全部治疗的机构时间序列自动派生，属于过程明细，放在四块画像的键值位与「首次治疗日期」「MDT」并列会被当成一条采集字段',
-    '机构变化本身不丢失：页面下方仍有「治疗机构变化（N 条）」明细表与画像时间线的机构变化节点，逐条给出 A→B 的日期与去向',
-    '小标题随之由「治疗与转诊」改为「治疗与 MDT」——本组已不含转诊相关项，避免名实不符',
-    '字段定义、指标（治疗机构变化患者占比）、总览图表与配置页要素 TR05 均保留，只去掉详情页这一处展示位',
-    '诊疗过程块由 6 项减为 5 项（首次治疗日期 / 确诊至首次治疗 / MDT 会诊 + 六类治疗方式）']},
-  {v:'V14.3',time:'2026-11-02',by:'管理员',desc:'画像详情「治疗方式（六类）」文案去掉（六类）括注',cur:false,changes:[
-    '按业务确认，诊疗过程块内小标题由「治疗方式（六类）」改为「治疗方式」：手术/放疗/化疗/靶向/免疫/内分泌六个分项已由字段本身逐一列出，括注重复且占位',
-    '只改展示文案，不改口径：六类仍各自独立判定「有 / 明确无 / 未记录」，介入等六类以外记录仍单独一行按实际展示',
-    '画像指标汇总的治疗堆叠图与配置页「治疗方式分项（六类）」要素名保持不变——那里需要点明统计口径，详情页是记录展示，不必再标类数']},
-  {v:'V14.2',time:'2026-11-02',by:'管理员',desc:'多原发瘤例切换键上移至患者信息条，肿瘤特征块头恢复纯标题',cur:false,changes:[
-    '按业务确认，多原发切换键从「肿瘤特征」块头右侧移到页面顶部患者信息条右侧：切换的是整页画像（四块内容都随之变化），放在块 2 的标题旁会误读成只切换肿瘤特征',
-    '患者条由两列改为三列（头像 / 姓名+身份信息 / 切换键），切换键仍右对齐；块 2 块头去掉追加区，spBlockWith 一并删除，块标题回到「编号 + 标题」两段结构',
-    '≤900px 窄屏降级：患者条回两列，切换键整行换行到姓名下方，页签自动等宽，不挤压姓名与脱敏号',
-    '单瘤例患者仍不渲染切换键，患者条自动收为两列，版式与改动前一致',
-    '切换、页签高亮、跨患者拦截等行为不变，仅位置与容器变化']},
-  {v:'V14.1',time:'2026-11-02',by:'管理员',desc:'患者专科画像列表移除「分期」筛选条件',cur:false,changes:[
-    '按业务确认，患者列表筛选栏删除「分期」下拉：分期是肿瘤特征的分析维度，放在列表查询条件里与「瘤种/地市/医院/随访状态/是否多原发」这类对象属性并列不成立',
-    '同步清理 _wbFilters.stage 字段与 spWbFiltered 中的分期判定、_spWbQuery/_spWbReset/_spGpToPatients/_spEvidencePatient 的 stage 赋值，不留失效状态位',
-    '筛选栏由 7 项减为 6 项：关键字 / 瘤种 / 地市 / 医院 / 随访状态 / 是否多原发，其余条件组合与「与」关系不变',
-    '分期构成、早诊率、IV 期占比等分期相关指标与图表不受影响（仍见画像指标汇总与详情页肿瘤特征）']},
-  {v:'V14.0',time:'2026-10-30',by:'管理员',desc:'画像字段与指标总览同源，支持逐项核对与费用对账',cur:false,changes:['37 个画像字段共用读取器，详情、总览、缺失统计及导出一致','按四个画像分区重组总览，移除无依据的官方基准与达标判定','治疗方式区分有、明确无、未记录；TNM、分级与期别独立统计','生存状态与随访状态分开，补充死亡日期并明确观察时长的计算','单瘤例医保净额与画像相加一致，共同费用单列说明','详情页记录表标题由「转院就诊记录」改为「治疗机构变化」，与时间线图例和群体指标口径统一，表格内容与派生规则不变']},
-  {v:'V13.6',time:'2026-10-30',by:'管理员',desc:'总览医保费用分析展示演示计算结果并醒目标注统计口径',cur:false,changes:['总览无真实结算接口时也展示样例累计费用、覆盖人数、人均费用、个人支付与省外费用占比及支付/费用类别构成','样例仅用于演示计算口径，不代表真实总体统计或正式监管结论；真实统计仍严格只纳入 mode=live 结算']},
-  {v:'V13.3',time:'2026-10-30',by:'管理员',desc:'患者详情展示卫健委视角的医疗费用概览；转院记录按治疗机构变化自动生成',cur:false,changes:['费用概览仅保留累计医疗费用、个人支付及占比、次均住院费用、省外医疗费用及占比，按当前瘤例累计展示，移除筛选和结算操作，演示数据明确标注','按患者治疗执行时间排序，连续同院合并，A→B→A生成两次变化，同日多机构时序不明时待确认','详情、时间线和群体治疗机构变化指标共用派生规则；不再依赖医院转诊数据']},
-  {v:'V13.2',time:'2026-10-30',by:'管理员',desc:'指标口径改为对齐《卫健领导关注指标总表》：指标名、计算口径、参考基准与达标判定均取自总表，删除无业务价值的构成图',cur:false,changes:[
-   '新增 SP_METRIC_KPI：9 个官方指标（早诊率、IV 期占比、TNM 分期缺失率、病理确诊率 MV%、MDT 覆盖率、随访覆盖率、失访率、县域内就诊率、省内跨市就医率）逐项绑定官方指标名、计算口径、参考基准与指标总表出处',
-   '新增 spKpiJudge 达标判定：按「越高越好/越低越好」方向与基准比较，输出 达标 / 预警 / 未达标；无基准指标只报值不判达标，避免自造结论',
-   '顶部八项核心概况与各段指标卡统一改用官方指标口径，每张卡显示「数值 + 有效分母 + 参考基准 + 达标标签」，hover 显示官方口径与画像字段来源',
-   '新增 TNM 分期缺失率指标（总表 B 类★核心项）：分母排除「不适用」瘤种，分子为分期不详瘤例',
-   '删除「确诊年份构成」「户籍区县构成」两图：前者对群体分析无决策价值，后者与地市下钻重复；段①改为 年龄构成 / 年龄与性别 / 医保类型 / 瘤种构成 / 分期构成 / 关键字段有效情况',
-   '段②新增「分瘤种早诊情况」（早诊率 / IV 期占比 / 分期缺失率）与「分地市早诊差异（按 IV 期占比降序）」，把总表里的地区与病种差异落成可对标表',
-   '段③指标卡改为 病理确诊率 / MDT 覆盖率 / 多方式治疗率 / 治疗启动覆盖，去掉无基准的转诊占比与日期冲突卡（保留为表内明细）',
-   '段④缺口清单按总表口径改写为 5 年相对生存率、随访新增转移/复发风险、治疗完成与不良反应发生率、生存随访完成率（满 5 年）',
-   '指标明细表新增「参考基准」「达标判定」两列，分组按总表分类改名 B 早期发现 / C 规范诊疗 / D 随访管理 / E 就医流向；CSV 同步输出官方指标名、基准与判定',
-   '分瘤种与分地市矩阵增加「分期缺失率」列，早诊率列名改为官方叫法，便于直接对照总表']},
-  {v:'V13.1',time:'2026-10-30',by:'管理员',desc:'指标汇总改为严格按专科画像字段取数：每项指标可溯源，画像未采集字段不再生成数值',cur:false,changes:[
-   '新增画像字段字典 SP_PORTRAIT_FIELDS 与指标映射 SP_METRIC_FIELD：指标汇总的唯一取数白名单，逐项对应画像四块展示字段及业务来源',
-   '指标明细表与 CSV 新增「画像字段」「字段来源」两列，任一数字都能反查到画像详情页的哪一项、从哪个系统取数',
-   '删除画像未采集字段支撑的指标：既往史构成、症状记录、发现途径、初诊远处转移、既往外省诊疗、ECOG/营养、RECIST 疗效、复发/进展/转移、姑息/安宁疗护',
-   '删除无取数基础的指标：首次新确诊患者数（缺历史首次确诊日期）、按期随访完成率（缺随访任务表）、随访在管患者数（缺管理状态字段）',
-   '「在管」改为按画像随访工作状态=随访中且存活、未失访判定；「转诊记录占比」改为按有效转院就诊记录判定，分母为转诊状态可判定瘤例',
-   '新增第六组「画像未采集字段」：只列字段、来源与受影响指标，一律不生成数值，便于按缺口补数据字典与接口',
-   '治疗方式按画像口径收敛为六类（手术/放疗/化疗/靶向/免疫/内分泌），介入等非六类记录按实际展示但不参与占比',
-   '患者画像「肿瘤特征」补分期期别与分期确认日期，「诊疗过程」补确诊至首次治疗间隔与转诊记录，使汇总的早晚期占比、诊疗时效、转诊占比有对应展示项',
-   '八项核心概况改为 患者数/瘤例数/早期占比/IV期占比/治疗启动覆盖/MDT占比/随访覆盖/失访占比，全部落在画像字段上',
-   '段②段③段④的图表位补入「确诊年份构成」「分瘤种筛查覆盖」「首次治疗日期可推算情况」「观察时长分组」，替换被删除的无依据图表',
-   '配置页同步：治疗方式要素改称「六类」，诊断依据覆盖率改由 spDiagBasisType 判定，转诊覆盖率改按转院记录判定']},
-  {v:'V13.0',time:'2026-10-25',by:'管理员',desc:'患者群体总览统计口径修订与原型同步优化',cur:false,changes:[
-   '统一患者/瘤例去重、确诊区间和截止日，区分存活、死亡、失访与在管记录',
-   '各指标标明有效分母、不详与不适用；年龄和诊疗时效直接按有效日期计算',
-   '取消无依据达标结论、累计漏斗和固定费用估算，正式生存与费用明确显示数据缺口',
-   '保留五组分析；总览、明细与CSV共享统计口径，支持独立筛选和患者下钻',
-   '历史统计缺少日期或快照证据的状态归为不详，截止日后事件不纳入统计']},
-  {v:'V12.9',time:'2026-10-22 15:00',by:'管理员',desc:'块2 肿瘤特征字段调整：临床分期位改显示「分级」，诊断依据单列，删除分期类型与分期时间',cur:false,changes:[
-   '「临床分期」位置改为展示「分级」（取 e.grade，如「中分化」「II级」），标签与取值同步替换',
-   '「分期依据」改名为「诊断依据」，口径不变：有病灶形态学编码（ICD-O-3）即判为病理学诊断，否则为临床诊断；随位置调整移至该行末列，保留单列一项、不跨行',
-   '删除「分期类型」（初诊分期/治疗后重新分期）与「分期时间」两项，块 2 由 11 项减为 9 项',
-   '清理随之失效的 spStageBasisType、spStageTiming 两个函数；段②「确诊依据构成」改由新增的 spDiagBasisType 承接，口径不变',
-   '配置页同步：画像要素 DE04/DE05 替换为「分级」「诊断依据」两项（DE06 删除），覆盖判定字段库 stagebasis/stagedate/stagetype 改为 grade/diag_basis，要素-校验绑定诊断依据沿用 R004',
-   '完整度仍按画像块展示项统计（未纳入分级、诊断依据），口径与本次改动前一致',
-   '块标题右侧的状态标签（职工医保 / III期 / MDT / 随访中+存活）一并移除：这些值与块内字段重复，且样式各自不同显得杂乱；spBlock 去掉 tags 形参与 .sp-block-tags 样式',
-   '检查检验记录表移除「画像依据」「异常」「未见异常」三个标签：异常改为结果文字标红（沿用表内 tr.sp-lab-abn 的红色口径），「项目」列的灰色机构名保留',
-   '检查结果弹窗同步：顶部信息条与「结论小结」去掉「画像依据 / 结果异常 / 未见异常」标签，异常时只把结论与「结果异常」字样标红']},
- {v:'V12.8',time:'2026-10-09 15:00',by:'管理员',desc:'患者专科画像筛选栏新增「医院」筛选：按就诊医院精确过滤患者列表',cur:false,changes:[
-  '问题：列表页已展示「就诊医院」列，但筛选栏只能按地市粗筛；同一地市下有多家医院（如南昌市同时有江西省肿瘤医院与南昌市第一医院），无法只看某一家机构的收治患者',
-  '筛选栏在「地市」与「随访状态」之间新增「医院」下拉（标准 170px 档，与其它条件同宽同高），取值精确匹配 e.hospital，与关键字/瘤种/分期/地市/随访状态各条件为「与」关系',
-  '选项来源新增 SP_HOSPITALS：由既有机构-地市映射 SP_HOSP_CITY 按地市顺序派生，不另行硬编码一份医院名单，避免两处名单漂移',
-  '查询/重置同步接入 _wbFilters.hospital：查询读 spWbHospital 当前值，重置清空该条件并恢复全量',
-  '群体画像→患者列表的下钻（_spGpToPatients）同步补 hospital 空值，保持筛选状态对象结构完整',
-  '地市与医院为两个独立条件、不做联动过滤：可单用、可叠用（地市+医院=同一地市内某机构）；选择与地市不符的医院时结果为 0 例并提示「无符合条件的患者」，行为可预期',
-  '版式：医院下拉用标准 170px 档（未用 wide 240px）——6 项加按钮仍收在同一行，筛选栏高度与改动前一致（91px），不改动任何 CSS；最长机构名「九江市第一人民医院」120px < 可用 150px，不会被截断']},
- {v:'V12.7',time:'2026-10-02 17:30',by:'管理员',desc:'新增「指标明细表」Tab：全部聚合指标列成可读表格，支持整表 CSV 导出与一键复制到 Excel',cur:false,changes:[
-  '问题：群体画像各图形页（饼/条/漏斗/热力）利于读趋势，但数字散落在图里，难以整体导出或粘进报表',
-  '五段 Tab 后新增第 6 个「指标明细表」Tab：把总览 KPI 带 + 五段的全部聚合指标按「人群/发现/诊疗/结局/公平」五组列成「指标 / 数值 / 口径」三列表',
-  '追加分病种明细表（例数/早诊率/晚期占比/随访覆盖率/观察生存率）与分地市明细表（例数/早诊率/晚期占比/跨市就医率/随访覆盖率）',
-  '顶部提供「导出 CSV」（带 UTF-8 BOM，Excel 直接打开不乱码；文件名含当前范围与日期）与「复制全部」（Tab 分隔，可直接粘进 Excel）两个动作',
-  '当前地市/瘤种筛选同步作用于本表与导出——导出的永远是当前范围的口径；表格与导出数据同源 spAgg/spSiteRows/spCityRows，确保图表与导出完全一致',
-  '新增 spMetricsGroups（数据）/spMetricsTable（渲染）/spMetricsFlatRows（扁平化供导出复制共用）与 _spExportMetricsCSV/_spCopyMetrics 两个窗口方法；全部由既有字段聚合，不新增采集']},
- {v:'V12.6',time:'2026-10-02 16:30',by:'管理员',desc:'段①版式微调：年龄结构+居住地并排一行，医保/瘤谱/分期三饼并排一行，需关注提示下线',cur:false,changes:[
-  'A 人群特征：年龄结构（男/女）与居住地分布（区/县）并排一行（sp-2col），医保从本块移出',
-  'B 病情构成：医保类型构成、瘤谱构成、分期谱构成三饼并排一行（新增 sp-3col 栅格），其下为各瘤种分期构成堆叠条',
-  '移除页面底部「需关注提示」整块（spIssuesPanel 不再在 renderOverview 调用），短板导航交由各 Tab 自身与预警模块承担',
-  '新增 .sp-3col 栅格样式（含 ≤900px 单列降级）；全部由既有字段实时聚合，不新增采集']},
- {v:'V12.5',time:'2026-10-02 15:00',by:'管理员',desc:'段①信息升级：热力矩阵→各瘤种分期堆叠条、医保独立成饼、重点问题降格为需关注提示',cur:false,changes:[
-  '问题1：「瘤种×分期热力矩阵」在 N≈13 队列下 max 例数仅 2-3，色深拉不出梯度、28 格大半为「–」，是视觉噪声且与上方两饼信息重叠',
-  '替换为「各瘤种分期构成」100% 堆叠条（spSiteStageStack）：每行一瘤种、条宽=例数量级、段=各分期占比，小样本下可读，直接指向「哪个瘤种发现得晚」，与段②早诊形成因果线',
-  '问题2：「人群基础构成」原把医保+居住地塞一个面板。医保类别少，拆出独立做饼（与瘤谱饼/分期饼视觉节奏统一）；居住地长尾，保留横向条单独成行；年龄金字塔与医保饼并排',
-  '保持「A 人群特征 / B 病情构成」语义分块不变——医保饼仍在 A 块、不与 B 块两饼并排，避免打破分块语义',
-  '问题3：「重点问题」原为类告警表格，与预警模块（地市级聚合阈值+工单流转）性质重叠但口径更薄弱。降格为轻量「需关注提示」chip 组，明确定位为「画像速览短板·导航」，点击仍带筛选跳对应 Tab 并回跳患者列表（个体闭环是预警给不了的独有价值）',
-  '提示文案标注「正式阈值告警见预警监测模块」，两边名实分离；无短板时显示绿色「各环节未见明显短板」',
-  '全部由患者画像既有字段实时聚合，不新增采集字段；spHeat 构件保留（段④分期×结局仍在用）']},
- {v:'V12.4',time:'2026-10-01 10:30',by:'管理员',desc:'段①板块划分重构：按「人群特征 + 病情构成」两块组织，「疾病负担」改名「人群与病情构成」',cur:false,changes:[
-  '问题：段①按「手上有什么字段」平铺，把人群特征、病情构成、临床状态、就诊途径四类性质不同的内容塞进同一个叫「疾病负担」的抽屉，且顶部 4 个小指标与年龄金字塔重复讲年龄性别',
-  '段①内部明确分两块：A「人群特征」（在管规模/年龄性别/中位年龄/共病 + 医保/居住地）B「病情构成」（瘤谱/分期谱/瘤种×分期热力矩阵）',
-  '顶部小指标 8→4：移除与年龄金字塔重复的「主力年龄段」「65 岁及以上」等，只留在管患者、男/女、中位年龄、有基础疾病',
-  '「因症就诊（发现时症状状态）」移入段②早期发现，与「筛查参与」配对成完整的「发现途径」，不再把同一件事劈在两段',
-  'SP_DOMAINS burden 标签「疾病负担」→「人群与病情构成」，重点问题扫描类型同步，名实相符（本段本就是病例组合描述，非流行病学负担）',
-  '新增构件 spGpHead 与 .sp-gp-head 样式（块标题带序号 + 副说明）；spPanel 等其它构件不变',
-  '基础疾病保留在段①人群特征——共病率是「这群人是谁」的特征；症状不单列，作为段②发现途径的判定依据',
-  '全部由个体画像既有字段实时聚合，不新增采集字段']},
- {v:'V12.3',time:'2026-10-01 10:00',by:'管理员',desc:'段①「疾病负担」补全人群画像维度：新增老龄化、居住地、基础病与症状负担',cur:false,changes:[
-  '问题：段①「疾病负担」人群描述仅「年龄结构 + 医保类型」两块，与「画像」定位不符，也撑不起「负担」二字',
-  '小指标带 4 项扩为 8 项：保留在管患者/病种数/男女人数/主力年龄段，新增中位年龄、65 岁及以上（例数与占比）、有基础疾病（既往史）、因症就诊（有症状）',
-  '新增「居住地分布（区/县）」横向条形，与医保类型合并为「人群基础构成」复合面板（.sp-sec 小节分隔），补齐空间维度',
-  '新增 spHBar 第三参数 labWide：标签列 72px→110px，解决「抚州市临川区」等长标签被省略号截断；默认行为不变，不影响其他调用点',
-  '全部新增指标由患者画像既有字段（age/region/pastHistory/symptom）实时聚合，不新增采集字段',
-  '口径说明：合并基础疾病以既往史是否含「无特殊」判定；因症就诊以症状记载非空且非「无」判定，与筛查发现互补',
-  '评估后移除：曾试加的「体能状态 ECOG」「营养风险分布」两块身体负担面板，业务确认不纳入本段']},
- {v:'V11.4',time:'2026-09-24 12:00',by:'管理员',desc:'板块02设计修正：诊疗时效图改为群体口径，移除逐例患者行',cur:false,changes:[
-  '「诊疗路径」Tab 的「诊疗时效」图原为逐例患者双段条：每行一位患者姓名、可点击直达个体画像——把板块①的个体视角混入了板块②群体总览，N 例即 N 行，数据量增长后面板不可用',
-  '改为群体口径：首诊→确诊、确诊→首治两段中位天数对比条（同一尺度），标题同步去掉「按总时长降序」',
-  '新增区域级预警信息：总时长中位数、超 30 天（区域管理阈值）例数与占比，替代原逐例标注',
-  '移除群体→个体直达事件 _spGpOpenPatient 与配套 hover 样式；诊疗旅程姓名点击入口下线，群体→明细统一走患者列表与病种卡筛选',
-  '全部指标仍由患者画像字段实时聚合，不新增采集字段']},
- {v:'V11.3',time:'2026-09-24 11:00',by:'管理员',desc:'板块02人群结构 Tab 版式修复：单饼图大格子改为复合构成面板',cur:false,changes:[
-  '「人群结构」Tab 右栏原为单独「医保类型构成」环图：13 例仅 3 类医保，160px 环图 + 3 行图例在半宽面板内大片留白，与左侧年龄金字塔高度失衡',
-  '改为「人群基础构成（性别 / 医保 / 筛查）」复合面板：性别构成堆叠条（男蓝/女粉）、医保类型横向条形（按例数降序）、筛查参与堆叠条（已参与/不详），三段小节标题分隔',
-  '筛查参与口径对齐个体画像块1「筛查参与信息」：有筛查方式记录=已参与，无记录=不详，不计入参与率分母，不新增采集字段',
-  '新增 .sp-sec 小节标题样式（主题色竖条 + 分隔线），用于复合面板内多段区分']},
- {v:'V11.0',time:'2026-09-24 09:00',by:'管理员',desc:'块1 新增筛查参与信息；块2 加回 ICD-10 与 ICD-O-3 编码',cur:false,changes:[
-  '块 1 患者基础新增「筛查参与信息」子题，含五项：筛查参与（已参与/未参与/不详）、筛查方式、筛查时间、筛查结果、筛查建议',
-  '「已参与」与「未参与」「不详」严格区分：有筛查记录=已参与；明确标注未参与=未参与；无记录=不详，不计入参与率分母',
-  '块 2 肿瘤特征加回 ICD-10、ICD-O-3 部位码、ICD-O-3 形态码三项（V9.0 瘦身时曾移出，V9.3 移除档案面板后从界面消失）',
-  'ICD 编码由部位与病理文本自动映射（复用登记报告卡既有推导口径），非新增采集字段；ICD-10 取 ICD-O-3 部位码主码',
-  '数据补齐：13 例患者补筛查方式/时间/结果/建议四项，依据各自已有的转诊事由与检查记录（如宫颈癌患者的 TCT+HPV 两癌筛查记录）',
-  '筛查结果与筛查建议拆为两个独立字段，确保一格一值（原「TCT 示 HSIL；HPV16 阳性，建议阴道镜活检」为多值）',
-  '配置页同步：画像要素 19→27 项、覆盖判定字段库 20→27 项，患者基础 5→10 项、肿瘤特征 4→9 项',
-  'SP_SOURCES 数据来源新增「筛查管理数据」',
-  '修复字段库首项多余逗号导致的空元素（原 [, ,] 使覆盖率统计出现空条目）']},
- {v:'V11.2',time:'2026-09-24 10:30',by:'管理员',desc:'板块02信息密度升级：新增路径节点条/诊疗时效旅程/热力矩阵/地市对照四类构件，替换低密度小图形',cur:false,changes:[
-  '新增「诊疗路径覆盖」节点条：在管/基层首诊/转诊/规范治疗/MDT/综合治疗/随访覆盖七环节例数与占比同屏，占比分档着色（≥90% 绿 / 60-89% 琥珀 / <60% 红），薄弱环节一眼可见',
-  '新增「诊疗时效」旅程图：每例患者首诊→确诊（蓝）→首治（琥珀）双段条按总时长降序，标注中位总时长；点击患者姓名直达板块①该患者个体画像详情（群体→个体闭环补全）',
-  '指标区新增两个时效 KPI：首诊→确诊中位天数、确诊→首治中位天数（由 firstDate/diagDate/tTreat 实时计算）',
-  '新增热力矩阵构件并两处应用：瘤种×分期矩阵（替代原逐病种堆叠条组）、分期×结局矩阵，色深=例数、空格灰显，比多组小图更易横向对比',
-  '新增「地市综合对照」表：患者数/早期占比/晚期占比/跨市就医率/随访覆盖率五指标内嵌条形，城市名可点击下钻，替代原仅有患者数的地区分布条形图',
-  '随访与结局 Tab 新增「当前结局状态构成」环图（存活/带瘤/死亡/失访）；全部数据仍由患者画像字段实时聚合，不新增采集字段']},
- {v:'V11.1',time:'2026-09-24 09:00',by:'管理员',desc:'群体画像卡细节打磨：维度卡与四维 Tab 双向联动高亮，标签口径与镜像关系表达统一',cur:false,changes:[
-  '维度卡与四维 Tab 双向联动：点击 Tab 或维度卡，两者同步高亮（主题色左边框 + 序号反白），当前查看维度一目了然',
-  '维度卡标题重排为两行：主行=群体维度名（人群结构/瘤种与分期/诊疗路径/随访与结局），副行标注「镜像自个体画像 · 患者基础」等来源块，替代原单行「患者基础 → 人群结构」易折行写法',
-  '维度卡 hover 显示「查看 →」角标、激活时显示「正在查看」，明确可点击性；点击后滚动定位到 Tab 行而非面板，激活 Tab 与内容同屏可见',
-  '摘要区增加「一句话画像」引导徽章；随访与结局维度卡标签口径统一为比率（失访率/死亡率），与其他维度一致',
-  '空状态升级：范围无患者时给出范围提示 + 「重置筛选条件」一键操作，替代原单行灰字',
-  '修复「年龄结构（男/女）」版式错乱：原单行内联布局（男条+男N+女条+女N 一字排开）在半宽面板内放不下导致全部换行、0 值条形消失；重构为年龄金字塔——中轴年龄段+合计小字，男左女右条形从中轴向两侧伸展、同一尺度缩放，顶部男/女图例，任意面板宽度不换行',
-  '重点问题类型列与四维 Tab 完全对齐（原「综合」改为「人群结构」），并将循环内重复聚合提出，仅口径文案与交互优化，指标计算逻辑不变']},
- {v:'V11.0',time:'2026-09-24 08:00',by:'管理员',desc:'板块02重定位为「群体专科画像」：与患者画像四维同构，新增群体画像卡与明细回跳闭环',cur:false,changes:[
-  '板块02由「画像指标汇总」更名为「群体专科画像」，定位为板块01患者画像的总结归纳：个体读"值"，群体读"分布与率"',
-  '新增顶部「群体画像卡」：一句话自然语言归纳（在管数/年龄段/性别/瘤种/分期/主流方案/随访覆盖）+ 四维特征标签，视觉结构与患者详情页四块画像同构，点击维度卡切换对应四维 Tab',
-  '六大板块归并为四维 Tab：人群底数→人群结构；病情分期+瘤种构成→瘤种与分期；就医流向+诊疗模式+经济负担→诊疗路径；随访与结局不变；Tab 序与个体画像四块一致',
-  '重点病种画像卡由页面平铺移入「瘤种与分期」Tab，并新增「诊断依据构成」（病理学/临床）面板，对齐个体画像诊断依据字段',
-  '页面顺序调整为：范围筛选 → 群体画像卡 → 核心 KPI → 四维 Tab → 地图排行 → 重点问题',
-  '新增群体→明细闭环：群体画像卡「查看患者明细」按钮带当前地市/瘤种筛选条件跳回板块01患者列表；重点问题「查看」同步指向新四维 Tab',
-  '全部指标口径不变，仍由患者画像字段实时聚合，不新增采集字段']},
- {v:'V10.6',time:'2026-09-24 07:00',by:'管理员',desc:'块3 字段顺序调整：MDT 移至「是否发生转诊」之后',cur:false,changes:[
-  '「治疗与转诊」组内字段顺序调整为：首次治疗日期 → 确诊→首次治疗 → 是否发生转诊 → MDT',
-  '调整理由：把治疗及时性两项与转诊、MDT 两项按「治疗—转诊—多学科」的语义顺序排列，转诊与 MDT 相邻便于对照阅读',
-  '仅调整展示顺序，字段取值、数据口径与配置页元数据均不变']},
- {v:'V10.5',time:'2026-09-24 06:30',by:'管理员',desc:'移除「治疗状态」：该值系由当前方案正则推导，信息量低于原字段',cur:false,changes:[
-  '块 3 治疗与转诊组移除「治疗状态」项，该组余 MDT、首次治疗日期、确诊→首次治疗、是否发生转诊四项',
-  '移除原因：该值并非采集字段，而是由 curPhase（当前方案）做关键字匹配推导而来（含「中」结尾→治疗进行中、「随访」→治疗结束、「维持」→维持治疗中），属信息降级',
-  '原 5 类取值（治疗进行中/维持治疗中/治疗结束随访中/失访状态不明/治疗终止死亡）与 curPhase 原值重复，其中失访、死亡两类已由块 4「生存状态」覆盖',
-  '清理 spTreatStatus 函数；配置页同步：画像要素 20→19 项、覆盖判定字段库 21→20 项，诊疗过程维度 5→4 项',
-  '完整度口径同步移除该项',
-  '注：curPhase 数据字段保留在患者记录中（13/13 有值），指标汇总的姑息治疗率统计口径不受影响']},
- {v:'V10.4',time:'2026-09-24 05:30',by:'管理员',desc:'块3 布局调整：治疗方式三项同行，转诊并入治疗与转诊并简化为是否',cur:false,changes:[
-  '治疗方式（手术/放疗/化疗）由纵向排列改为三列同行展示，新增 sp-cols-3 网格应用',
-  '「是否发生转诊」由独立「转诊轨迹」子题并入「治疗与转诊」组，与治疗状态、MDT、首次治疗日期、确诊→首次治疗同组呈现',
-  '转诊取值简化为「是 / 否」，移除转诊层级路径（原「基层 → 市级 → 基层」）与徽标',
-  '块 3 子题由三个（治疗与转诊、治疗方式、转诊轨迹）减为两个，结构更紧凑',
-  '配置页同步：要素与字段库名称由「转诊轨迹（是否转诊 + 层级）」改为「是否发生转诊」',
-  '清理随之失效的 spReferralPath（转诊层级路径推导）、spOrgTier（机构层级归类）、spKvHtml（HTML 通栏项）三个函数',
-  '注：转院层级信息仍在患者详情页「转院就诊记录」表与「画像时间线」中完整呈现，仅画像块不再展示']},
- {v:'V10.3',time:'2026-09-24 04:30',by:'管理员',desc:'治疗方式收敛为手术/放疗/化疗三项；随访与结局移除转归三项',cur:false,changes:[
-  '治疗方式分项由五项（手术/放疗/化疗/靶向/免疫）收敛为三项：手术、放疗、化疗',
-  '块 4 随访与结局移除「复发」「转移」「疾病进展」三项，仅保留生存状态、末次随访日期、生存时间（推算）、死亡原因',
-  '配置页同步：画像要素 23→20 项、覆盖判定字段库 24→21 项，随访与结局维度 7→4 项',
-  '完整度口径同步移除转归三项',
-  '注：recurrence / metaProgress / diseaseProgress 数据字段保留在患者记录中（13/13 有值），仅不再作为画像要素展示；指标汇总的复发率/转移率/进展率统计口径不受影响']},
- {v:'V10.2',time:'2026-09-24 03:30',by:'管理员',desc:'一格一值：拆开所有多值单元格，一个字段只承载一项信息',cur:false,changes:[
-  '「分期依据 / 评估时间」拆为三项：分期依据（病理学诊断/临床诊断）、分期时间、分期类型（初诊分期/治疗后重新分期）',
-  '「性别 / 年龄」拆为性别、年龄两项',
-  '「户籍地 / 区县」拆为独立的户籍地一项',
-  '「疾病转归（复发 / 转移证据）」拆为三项：复发、转移、疾病进展',
-  '修复病理类型与分化程度重复展示：「低分化腺癌（低分化）」→「低分化腺癌」；病理名已含分化描述时不再追加括号',
-  '新增 spPathText：病理类型去重复构造；spStageBasisType/spStageTiming 承接原 spStageBasis 的两项职责',
-  '配置页同步：画像要素 18→23 项、覆盖判定字段库 18→23 项（性别/年龄分列、分期拆三项、转归拆三项）',
-  '清理孤儿函数 spDiseaseOutcome、spKvRow（其职责已由拆分后的独立字段承接）',
-  '新增回归断言：扫描全部 13 例，任一单元格值不得含 · | ； 等分隔符，从机制上防止再次出现多值挤一格']},
- {v:'V10.1',time:'2026-09-24 02:30',by:'管理员',desc:'移除分子标志物要素',cur:false,changes:[
-  '块 2 肿瘤特征移除「分子标志物」及其子题，该块余 6 项：原发部位、病理类型、临床分期、TNM、确诊日期、分期依据/评估时间',
-  '配置页同步：画像要素 19→18 项、覆盖判定字段库 19→18 项、校验规则 13→12 条（移除 R005 分子标志物三要素校验）',
-  '移除映射规则 MR05（分子标志物三要素）',
-  '重建要素-校验绑定 SP_ELEM_CHECK：原绑定引用了 marker/site/path/diagbasis/treat/treatdate/nodes/recist/ecog 等已失效 key，现按 18 项要素与 12 条规则重新对齐，无失效项',
-  '清理孤儿函数 spMarkerRows、spLastTreat',
-  '注：marker 数据字段保留在患者记录中（13/13 有值），仅不再作为画像要素展示与统计']},
- {v:'V10.0',time:'2026-09-24 01:00',by:'管理员',desc:'画像字段按最终清单定稿：19 项，每项明确展示用途与统计口径',cur:false,changes:[
-  '块1 患者基础：性别、年龄（分层变量）、户籍地/区县（聚合维度）、就诊机构（聚合维度）、医保类型',
-  '块2 肿瘤特征：原发部位、病理类型、临床分期、TNM、确诊日期、分期依据/评估时间、分子标志物',
-  '块3 诊疗过程：治疗状态、治疗方式分项、MDT、首次治疗日期（治疗及时性）、转诊轨迹',
-  '块4 随访与结局：生存状态、末次随访日期（失访率）、生存时间（推算）、疾病转归（复发/转移证据）、死亡原因',
-  '新增「确诊日期」：所有时间类指标的起点',
-  '新增「分期依据 / 评估时间」：自动判定「初诊分期」或「治疗后重新分期」',
-  '新增「首次治疗日期」及派生指标「确诊→首次治疗」间隔，用于治疗及时性评价',
-  '「累计治疗方式」拆细为手术/放疗/化疗/靶向/免疫五项分别标注 有/无，严格区分「无」与「未记录」，便于计算治疗方案规范率',
-  '新增「转诊轨迹」：由转院记录自动推导层级路径（基层→区县→市级→省级/省外）',
-  '转诊层级判定修正：先判省外再判省内层级，避免外省三甲被误判为「省级」',
-  '「生存时间」标注为推算值，由确诊日期与死亡/末次随访日期算得',
-  '新增 spKvHtml 构件：通栏项值为可信 HTML 时不做转义']},
- {v:'V9.4',time:'2026-09-23 23:50',by:'管理员',desc:'详情页患者基础块：「所在地区」改为「户籍地」，与列表页「户籍地市」列口径统一',cur:false,changes:[
-  '块 1 患者基础：「所在地区」→「户籍地」（取值仍为 e.region，如「南昌市东湖区」）',
-  '措辞对齐：患者列表列头原已使用「户籍地市」口径（取 e.city，如「南昌市」），详情页此前写作「所在地区」易被误读为常住/现居地',
-  '本次仅改标签文案，不改数据字段与取值，列表/汇总/质控口径不受影响']},
- {v:'V9.3',time:'2026-09-23 23:20',by:'管理员',desc:'移除「完整档案」折叠面板，详情页只保留画像主体与三张记录表',cur:false,changes:[
-  '整块移除「完整档案（编码 / 日期 / 诊疗台账）」折叠面板',
-  '随之移除的展示项：身份与编码（出生日期/身份证号/机构层级/户籍地市/ICD-10/ICD-O-3 部位码与形态码/分化程度）、时间节点（首诊/确诊/分期确认/首次治疗/末次随访/RECIST 评价/ECOG 评估/分子检测/死亡）、诊断依据全文、分子标志物清单、诊疗台账（各方式方案与起止、累计线数、转诊）、随访与生存明细',
-  '详情页信息层级简化为：患者条 + 四块画像 + 检查检验记录 / 转院就诊记录 / 画像时间线',
-  '清理随之失效的代码：spFullRecord、spPanelFold 及折叠样式；顺带清理历史遗留的孤儿函数 spIcd10、spRecist、spRecistCls、spBirth、spOrgLevel、spStableBadge、spEcg、spPlanText、spTreatRows、spFirstTreat、spLineCount、spRecistText、spMarkerDetail、spLastTreatText、spLastTreatRange',
-  '注：被移除项的数据字段均保留在患者记录中，患者列表、指标汇总与质控校验的口径不受影响（ICD 编码派生能力保留，供聚合使用）']},
- {v:'V9.2',time:'2026-09-23 22:40',by:'管理员',desc:'随访与结局块精简：移除疾病状态与 ECOG 体能评分',cur:false,changes:[
-  '块 4 随访与结局移除「疾病状态（RECIST）」与「ECOG 体能」两项，保留生存状态、生存时间、疾病转归（3 项）',
-  '上述两项在「完整档案 → 随访与生存」中补充展示具体值（疾病状态 RECIST 结果、ECOG 体能评分），确保数据可查、不丢失',
-  'RECIST 评价日期与 ECOG 评估日期原已在档案「时间节点」中，保持不变']},
- {v:'V9.1',time:'2026-09-23 22:00',by:'管理员',desc:'顶部患者条简化：主索引上提至姓名行，移除右侧重复标签',cur:false,changes:[
-  '脱敏主索引由画像块 1 上提至顶部患者条姓名行，与性别、年龄、身份证号同行展示',
-  '块 1 患者基础：移除「脱敏主索引」项，保留性别/年龄、医保类型、所在地区、就诊机构（4 项）',
-  '移除顶部患者条右侧的瘤种/分期/病理标签——该三项与画像块 2「肿瘤特征」重复，无信息增量',
-  '画像完整度指标保留在顶部条右侧',
-  '移除随之失效的 .sp-patient-badges 样式及其响应式规则']},
- {v:'V9.0',time:'2026-09-23 21:00',by:'管理员',desc:'画像瘦身：四块只留描述患者本人的要素，台账与编码收进折叠档案',cur:false,changes:[
-  '画像定位校正：画像用于快速读懂"这是个什么样的患者"，而非记录诊疗流水；日期、编码、方案属台账，不进画像',
-  '块1 患者基础：性别/年龄、医保类型、所在地区、就诊机构、脱敏主索引（5 项）',
-  '块2 肿瘤特征：原发部位、病理类型、临床分期、TNM、分子标志物（5 项）',
-  '块3 诊疗过程：治疗状态、累计治疗方式、MDT、最近一次治疗（4 项）——移出该次起止、累计线数、首次治疗日期、治疗明细、转诊',
-  '块4 随访与结局：生存状态、生存时间、疾病状态、ECOG 体能、疾病转归（5 项）——移出末次随访日期、RECIST 评价日期、死亡日期',
-  '分子标志物由逐条展开改为一⾏摘要（项目 结果 并列），完整三要素清单移入档案，避免条目数多寡撑高整块',
-  '新增「完整档案」折叠面板（默认收起）：收纳身份与编码、时间节点、诊断依据、分子标志物清单、诊疗台账、随访与生存明细',
-  '新增 spPanelFold 折叠面板构件与对应样式（点击标题展开/收起）',
-  '四块合计由 20 项降至 19 项，但移出主视图的台账项达 20+ 项；每块稳定 4–6 项，一屏可读',
-  '数据未删减：所有移出项均可在「完整档案」中查阅，导出与聚合口径不变']},
- {v:'V8.4',time:'2026-09-23 19:30',by:'管理员',desc:'详情页四块排版重构：消除长值折行与参差列宽',cur:false,changes:[
-  '修正 word-break:break-all 导致编码被硬拆（ICD-O-3 C34.9 曾被断成「C34.」+「9」两行），改为 overflow-wrap:break-word + word-break:normal',
-  '键值网格由 auto-fill 不定列改为固定两列（minmax(0,1fr)），列宽稳定、不再参差',
-  '新增通栏项样式 .sp-span：长文本（脱敏主索引、诊断依据、最近一次治疗、治疗明细、疾病转归）占满整行，不再挤在半列内折行',
-  '新增同行键值样式 .sp-inline：短值（日期/编码/类别）键与值同行，压缩纵向高度',
-  '原发部位不再把「ICD-10 C34 / ICD-O-3 C34.9」塞进同一格，拆为原发部位、ICD-10、ICD-O-3 部位码、ICD-O-3 形态码四项',
-  '「形态学 ICD-O-3」拆为「病理类型」与编码两行，避免病理名与编码挤压',
-  '「区县 + 机构层级」拆为区县、机构层级两项；「出生日期（63岁，系统推导）」拆为出生日期与年龄（系统推导）',
-  '疾病状态与 RECIST 评价日期拆为两项，ECOG 与评估日期合并为一项',
-  '修正块 4 与块 2、块 3 中通栏项落在网格容器外导致 div 不闭合的问题（13 例全部平衡）']},
- {v:'V8.3',time:'2026-09-23 18:00',by:'管理员',desc:'列表页「随访状态」改为单标签，取消随访/生存双标签重复展示',cur:false,changes:[
-  '「随访与生存」列改回「随访状态」，单标签展示，不再并列两枚标签',
-  '取值改用生存状态（存活 / 存活（带瘤）/ 失访 / 死亡）——原随访状态「随访中」已隐含存活，与生存状态重复',
-  '保留「存活（带瘤）」标注：该区别反映肿瘤未根治状态，具有临床意义，不因合并展示而丢失',
-  '标签配色随取值区分：存活=绿、存活（带瘤）=橙、失访=红、死亡=灰']},
- {v:'V8.2',time:'2026-09-23 17:00',by:'管理员',desc:'患者列表列结构调整：拆分部位/病理、合并随访与生存、新增就诊医院',cur:false,changes:[
-  '「部位+病理」拆分为「部位」与「病理」两列，便于按亚部位与病理类型分别查阅',
-  '移除「当前阶段」列：该列属诊疗过程内页信息，列表层以「治疗方式」与随访结局为主',
-  '「随访状态」与「生存状态」合并为「随访与生存」一列（两枚标签并排），压缩列宽；失访者两者同义时只显示一次',
-  '新增「就诊医院」列，紧邻户籍地市，便于比对属地就医与跨市/跨省就医',
-  '列顺序调整为：患者/性别/年龄/户籍地市/就诊医院/瘤种/部位/病理/分期/治疗方式/随访与生存（共 11 列）',
-  '移除随「当前阶段」一并失效的 spPhaseCls 样式函数']},
- {v:'V8.1',time:'2026-09-23 15:00',by:'管理员',desc:'诊疗过程改为「最近一次治疗」口径，消除不可界定的开放区间',cur:false,changes:[
-  '诊疗过程取消「每种治疗方式 首次治疗日期 ~ 至今」的写法——手术等一次性事件本无开放区间，原写法产生"手术持续至今"的自相矛盾',
-  '改为「最近一次治疗」：取全部治疗明细中执行到最后一天的一条，展示日期 + 方式 + 方案，并给出该次真实起止',
-  '新增「累计治疗方式」：按时间顺序列出全部方式名称，保留"治过什么"的全貌，不因只显最近一次而丢失',
-  '新增「治疗明细」子块：每种方式一行，手术为单日期或住院区间，放化疗/靶向为各自真实起止，不再共用首次治疗日',
-  '首次治疗日期降级为推算值（取各方式最早起始日），不再手工录入',
-  '数据补齐：13 例患者新增 treatments 明细，各方式起止取自其 phaseTimeline 节点与检查检验实际日期',
-  '修正：原「手术 2026-02-05 ~ 至今、化疗 2026-02-05 ~ 至今」为同一 tTreat 变量派生的假数据，已按真实治疗史重建',
-  '累计治疗线数改为按治疗明细推算，同日启动的同步放化疗合并为一线',
-  '同日结束多条治疗时，仍在进行中的一条优先作为「最近一次治疗」',
-  '数据修正：章含韵 treatMode 原列有「放疗」，但该患者术后放疗尚未执行即失访，已按实际治疗剔除（treatMode 应反映已发生的治疗）']},
- {v:'V8.0',time:'2026-09-23 10:00',by:'管理员',desc:'画像标签按业务确认的最终口径定稿：四类维度 20 项标签，补齐病程与结局要素',cur:false,changes:[
-  '患者基础：脱敏主索引、出生日期（年龄由系统推导，不双写）、性别、医保类型、区县+机构层级',
-  '肿瘤特征：原发部位 ICD-10、形态学 ICD-O-3、诊断依据、临床分期+分期确认日期、分子标志物（项目名+结果+检测日期三要素，缺一不可）',
-  '诊疗过程：首次治疗日期、治疗方式（多值，按「方案+起止日期」结构化记录）、当前方案、治疗状态、治疗线数（推算值）、MDT/转诊（可选）',
-  '随访与结局：末次随访日期、生存状态、疾病状态（RECIST+评价日期）、ECOG+评估日期、死亡日期/原因',
-  '新增派生能力：ICD-O-3 部位码与形态学码由部位/病理文本自动映射，ICD-10 取部位码主码（复用登记报告卡口径）',
-  '新增派生能力：治疗线数由「方案+起止日期」结构化记录推算，不手工录入',
-  '新增派生能力：出生日期由身份证号 7–14 位推导，年龄改为展示期推导值，消除双写不一致',
-  '数据补齐：13 例患者补齐 RECIST 疗效评价+评价日期、ECOG 评估日期、分子标志物检测日期',
-  '数据修正：陈建国分期确认日期由 2026-06-18 更正为 2026-01-28（原值晚于首次治疗 2026-02-05，违反分期早于治疗）',
-  '画像要素 15→20 项；映射规则 11→13 条；校验规则 8→13 条',
-  '肿瘤特征移除 TNM 独立项（并入临床分期括号展示）、移除独立诊断日期（改用分期确认日期）']},
- {v:'V7.0',time:'2026-09-22 18:00',by:'系统',desc:'画像四类要素定稿：按业务确认口径收敛为 15 项',cur:false,changes:['四项画像块定稿为：患者基础 / 肿瘤特征 / 诊疗过程 / 随访与结局（第三块由「诊疗特征」更名为「诊疗过程」）','患者基础：年龄、性别、居住地、医保、EMPI（移除既往史、吸烟饮酒、家族史）','肿瘤特征：部位、形态学、病理类型、TNM 分期、诊断依据和诊断日期（移除分化程度、多原发）','诊疗过程：首诊/确诊/首次治疗时间节点、治疗方式、MDT、转诊轨迹','随访与结局：随访状态、生存时间、死亡原因（移除最近随访时间、失访标记、生存状态）','画像要素 18→15 项；移除既往史/吸烟饮酒/家族史后，原危险因素完整性校验合并进诊断依据校验','校验规则重建为 8 条，新增时间节点倒挂校验','注：被移出画像的字段（既往史、吸烟饮酒、家族史、分化程度、多原发等）数据仍保留在患者记录中，供患者列表与指标汇总页使用']},
- {v:'V6.9',time:'2026-09-22 17:00',by:'系统',desc:'画像要素按「免计算 / 抗多院干扰 / 免合并」三准则收敛',cur:false,time:'2026-09-22 15:30',by:'系统',desc:'按数据可获取性精简画像要素：裁撤 5 项难采集字段',cur:false,time:'2026-09-22 10:00',by:'系统',desc:'画像四类要素重构：患者基础/肿瘤特征/诊疗特征/随访与结局',cur:false,changes:['四类画像要素按业务口径重构为「患者基础、肿瘤特征、诊疗特征、随访与结局」','患者基础新增 EMPI 主索引、既往史、合并症、吸烟饮酒、家族史','肿瘤特征新增分子标志物、诊断依据与诊断日期','诊疗特征新增首诊/确诊/首次治疗三时间节点、住院次数/天数/费用','随访与结局新增随访依从性、生存时间、死亡原因','块内按子主题分组展示，长文本字段通栏呈现','新增 R007–R011 五项完整性校验']},
- {v:'V6.6',time:'2026-09-19 14:30',by:'系统',desc:'画像维度精简：诊疗特征与患者状态合并为「诊疗与现状」',cur:false,changes:['诊疗与现状合并为一块，五维画像改为四维','现状仅保留体能（ECOG）/营养风险/疼痛程度三项结构化评估','去除症状、康复、支持治疗等动态或与他块重叠的展示项','状态稳定度改按疼痛/营养/ECOG≥2 判定','新增R007现状评估完整性校验']},
- {v:'V6.0',time:'2026-09-11 10:00',by:'系统',desc:'画像架构升级：五维患者画像 + 指标汇总 + 配置质控三层',changes:['新增五维患者画像页（含画像时间线）','新增画像指标汇总六大板块与全省地图','画像配置迁移为四页签管理','要素/映射规则支持增删改与启停']},
- {v:'V5.1',time:'2026-09-03 15:20',by:'管理员',desc:'患者详情记录页签精简，质控子页并入详情页签',changes:['删除独立质控子页','详情页签合并筛查记录','时间线增加疗效评价节点']},
- {v:'V5.0',time:'2026-08-28 10:00',by:'系统',desc:'个案画像模型升级，新增评估与治疗要素',changes:['新增患者状态维度','新增营养/疼痛评估要素','随访要素扩展结局事件']},
- {v:'V4.2',time:'2026-08-25 14:30',by:'张医生',desc:'更新疗效评价，补充分子检测要素',changes:['补充分子检测字段','疗效评价规则更新','修正分期字段字典']}
-];
-var SP_ARCHIVES=[
- {id:'AR-2026-08',range:'2026-08 全省月度归档',events:86,note:'含死亡结案与失访封存',stats:{cities:11,sites:7,fuRate:92.4,earlyRate:31.2,score:94.2}},
- {id:'AR-2026-Q2',range:'2026年二季度归档',events:241,note:'季度画像基线',stats:{cities:11,sites:7,fuRate:91.8,earlyRate:30.5,score:92.9}},
- {id:'AR-2025-Y',range:'2025年度终末归档',events:913,note:'年终画像归档快照',stats:{cities:11,sites:7,fuRate:90.2,earlyRate:29.8,score:91.3}}
-];
-var _spMetaFilter={q:'',dim:''};
-var _spRuleFilter={q:'',dim:''};
-var _spMetaFilter={q:'',dim:''};
-var _spRuleFilter={dim:'',elementId:''};
 
 /* 映射完整性检查：启用要素必须有唯一、有效且字段已注册的映射。
    原属「标准化建模」页签，页签移除后保留为通用校验，供配置页提示缺失映射。 */
@@ -5853,7 +6169,8 @@ function spCfgPanel(){
   }
   /* ---- 页签一：维度定义（最高层级，要素按名称归属维度） ---- */
   if(_spCfgTab==='dim'){
-    var dimRows=spDimSorted().map(function(d){
+    var sortedDims=spDimSorted();
+    var dimRows=sortedDims.map(function(d){
       var n=spDimFieldCount(d.name),w=spDimWeight(d.name);
       return '<tr><td style="font-family:var(--font-num);font-weight:700">'+esc(d.code)+'</td>'+
         '<td style="font-weight:600">'+esc(d.name)+'</td>'+
@@ -5868,195 +6185,92 @@ function spCfgPanel(){
         '</td></tr>';
     }).join('');
     if(!dimRows)dimRows='<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚未定义维度</td></tr>';
-    var dimTotal=spDimSorted().length;
+    var dimTotal=sortedDims.length;
     return '<div class="panel">'+
         '<div class="panel-header"><span>画像维度定义<span class="spr-count">'+dimTotal+' 个维度</span></span><button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spDimAdd()">新增维度</button></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:960px"><thead><tr><th style="width:130px">维度编码</th><th style="width:150px">维度名称</th><th class="txt">维度说明</th><th style="width:100px">画像要素数</th><th style="width:80px">权重</th><th style="width:80px">状态</th><th style="width:160px">操作</th></tr></thead><tbody>'+dimRows+'</tbody></table></div>'+
+          '<div class="sp-table-wrap"><table class="data-table" style="min-width:910px"><thead><tr><th style="width:130px">维度编码</th><th style="width:150px">维度名称</th><th class="txt">维度说明</th><th style="width:100px">画像要素数</th><th style="width:80px">权重</th><th style="width:80px">状态</th><th style="width:160px">操作</th></tr></thead><tbody>'+dimRows+'</tbody></table></div>'+
         '</div></div>';
   }
-  /* ---- 页签二：画像要素（只定义所属维度与业务元数据） ---- */
+  /* ---- 页签二：画像要素与映射规则（同一条目维护业务元数据与取数口径） ---- */
   if(_spCfgTab==='elem'){
-    var f=_spMetaFilter;
-    var els=_spElements.filter(function(el){
-      if(f.dim&&el.dim!==f.dim)return false;
-      var q=String(f.q||'').toLowerCase();
-      if(q&&(el.id+el.name+spElemTypeOf(spElemFieldKey(el))).toLowerCase().indexOf(q)<0)return false;
-      return true;
-    });
+    var ruleCount=0;
+    var els=_spElements.slice();
     var elRows=els.map(function(el){
-      var cons=spElemConsText(el);
-      var cs=el.codes?spCodeSystemInfo(el.codes):null;
       var dim=spDimOf(el.dim);
+      var r=spElemRuleOf(el);
+      if(r)ruleCount++;
+      var rowOn=!!(el.on&&(!r||r.on));
       var dimCell=dim?(esc(dim.name)+(dim.on?'':' <small style="color:var(--color-caution-fg)">已停用</small>')):'<span style="color:var(--color-danger-fg)">'+esc(el.dim||'未绑定')+' · 维度不存在</span>';
-      return '<tr><td>'+esc(el.id)+'</td><td>'+dimCell+'</td><td style="font-weight:600">'+esc(el.name)+'</td>'+
-        '<td>'+esc(spElemTypeOf(spElemFieldKey(el))||'—')+'</td>'+
-        '<td'+(cons!=='无约束'?' style="color:var(--color-danger-fg)"':' style="color:var(--color-text-muted)"')+'>'+cons+'</td>'+
-        '<td style="white-space:normal;color:var(--color-text-muted)">'+(el.domain?esc(el.domain):'—')+'</td>'+
-        '<td style="white-space:normal">'+(cs?(cs.dictId?esc(cs.dictId+' · '+cs.dictName):esc(cs.name)):'—')+'</td>'+
-        '<td>'+(el.on?badge('已启用','badge-success'):badge('已停用','badge-gray'))+'</td>'+
+      var rawKey=r&&spProfileField(r.fieldKey)?r.fieldKey:'';
+      var typeText=spElemTypeOf(rawKey)||'—';
+      var fieldCell;
+      if(!r)fieldCell='<span style="color:var(--color-text-muted)">未配置映射</span>';
+      else if(!rawKey)fieldCell='<span style="color:var(--color-danger-fg)">字段未注册：'+esc(r.fieldKey||'未配置')+'</span>';
+      else{var pf=spProfileField(rawKey);fieldCell='<span style="font-weight:600">'+esc(pf.label)+'</span><small style="display:block;font-family:var(--font-num);color:var(--color-text-muted)">'+esc(pf.key)+'</small>';}
+      var stateCell=rowOn?badge('启用','badge-success'):badge('停用','badge-gray');
+      return '<tr><td><span style="font-family:var(--font-num);font-weight:600">'+esc(el.id)+'</span>'+(r?'<small style="display:block;font-family:var(--font-num);color:var(--color-text-muted)">'+esc(r.id)+'</small>':'')+'</td><td>'+dimCell+'</td><td style="font-weight:600">'+esc(el.name)+'</td>'+
+        '<td>'+esc(typeText)+'</td>'+
+        '<td>'+fieldCell+'</td>'+
+        '<td>'+stateCell+'</td>'+
         '<td style="white-space:nowrap">'+
           '<button class="btn btn-ghost btn-xs" onclick="window._spElemEdit(\''+esc(el.id)+'\')">编辑</button> '+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spElemToggle(\''+esc(el.id)+'\')">'+(el.on?'停用':'启用')+'</button>'+
+          '<button class="btn btn-ghost btn-xs" onclick="window._spElemToggle(\''+esc(el.id)+'\')">'+(rowOn?'停用':'启用')+'</button>'+
         '</td></tr>';
     }).join('');
-    if(!elRows)elRows='<tr><td colspan="9" style="text-align:center;color:var(--color-text-muted);padding:24px 0">无匹配要素</td></tr>';
+    if(!elRows)elRows='<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:24px 0">暂无画像要素</td></tr>';
     return '<div class="panel">'+
-        '<div class="panel-header"><span>画像要素定义<span class="spr-count">'+els.length+' 条</span></span></div>'+
+        '<div class="panel-header"><span>画像要素与映射规则<span class="spr-count">'+els.length+' 个要素 · '+ruleCount+' 条映射</span></span><button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spElemAdd()">新增要素</button></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-filter-bar">'+
-            '<div class="form-group wide"><label>关键字</label><input id="spMetaQ" placeholder="编号 / 要素名称 / 类型" value="'+esc(f.q)+'"></div>'+
-            '<div class="form-group"><label>所属维度</label>'+spSel('spMetaDim',f.dim,spDimNames(false),'全部维度','window._spMetaFilterSet()')+'</div>'+
-            '<div class="sp-filter-actions"><button class="btn btn-outline" onclick="window._spMetaReset()">重置</button><button class="btn btn-primary" onclick="window._spElemAdd()">新增要素</button></div>'+
-          '</div>'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:1040px"><thead><tr><th style="width:72px">要素编号</th><th style="width:110px">所属维度</th><th style="width:190px">要素名称</th><th style="width:82px">字段类型</th><th style="width:92px">约束条件</th><th style="width:150px">取值范围</th><th style="width:150px">编码体系</th><th style="width:72px">状态</th><th style="width:150px">操作</th></tr></thead><tbody>'+elRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">要素是维度的子元素，只回答「画像需要什么」。本页不配置来源系统、来源字段或取数表达式；这些内容请到「映射规则」页关联本要素后配置。</div>'+
+          '<div class="sp-table-wrap sp-elem-merge-wrap"><table class="data-table" style="min-width:880px"><thead><tr><th style="width:112px">要素 / 规则编号</th><th style="width:104px">所属维度</th><th style="width:180px">要素名称</th><th style="width:78px">字段类型</th><th style="width:150px">系统字段</th><th style="width:80px">状态</th><th style="width:150px">操作</th></tr></thead><tbody>'+elRows+'</tbody></table></div>'+
         '</div>'+
       '</div>';
   }
-  /* ---- 页签三：映射规则（通过要素 ID 绑定，定义该要素的取数） ---- */
-  if(_spCfgTab==='rule'){
-    var rules=_spMapRules.slice();
-    var ruleRows=rules.map(function(r){
-      var el=spElemById(r.elementId),f=spProfileField(r.fieldKey);
-      return '<tr><td style="font-family:var(--font-num)">'+esc(r.id)+'</td>'+
-        '<td>'+esc(el?el.dim:'未绑定')+'</td>'+
-        '<td style="font-weight:600">'+esc(el?el.id+' · '+el.name:'要素不存在（'+r.elementId+'）')+'</td>'+
-        '<td>'+(f?esc(f.label)+'<small style="display:block;font-family:var(--font-num);color:var(--color-text-muted)">'+esc(r.fieldKey)+'</small>':'<span style="color:var(--color-danger-fg)">字段未注册：'+esc(r.fieldKey||'未配置')+'</span>')+'</td>'+
-        '<td>'+esc(r.kind==='derived'?'转换 / 派生':'字段读取')+'</td>'+
-        '<td class="txt" style="white-space:normal;font-family:var(--font-num);font-size:12px">'+esc(r.expr||'—')+(r.legacyExpr?'<small style="display:block;color:var(--color-text-muted);font-family:inherit">旧维度口径已留档</small>':'')+'</td>'+
-        '<td>'+(r.on?badge('已启用','badge-success'):badge('已停用','badge-gray'))+'</td>'+
-        '<td style="white-space:nowrap">'+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spRuleEdit(\''+esc(r.id)+'\')">编辑</button> '+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spToggleRule(\''+esc(r.id)+'\')">'+(r.on?'停用':'启用')+'</button>'+
-        '</td></tr>';
-    }).join('');
-    if(!ruleRows)ruleRows='<tr><td colspan="8" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚未配置映射规则</td></tr>';
-    /* 映射完整性检查（需求 4.6）：启用要素均有唯一有效映射 / 无悬空规则 / 无重复绑定，实时给出具体原因 */
-    var mi=spMapIssues();
-    var mapCheckItems=[
-      {name:'每个已启用要素都配置了唯一且有效的映射规则',bad:mi.missing,
-       detail:mi.missing.length?'未配置有效映射的要素：'+mi.missing.map(function(el){return el.id+' '+el.name}).join('、'):''},
-      {name:'不存在引用已删除要素的规则',bad:mi.orphan,
-       detail:mi.orphan.length?'规则引用了不存在的要素：'+mi.orphan.map(function(r){return r.id+'（'+r.elementId+'）'}).join('、'):''},
-      {name:'同一要素不存在多条规则',bad:mi.dup,
-       detail:mi.dup.length?'同一要素存在多条规则：'+Array.from(new Set(mi.dup.map(function(r){return r.elementId}))).map(function(id){return id+'（'+_spMapRules.filter(function(r){return r.elementId===id}).map(function(r){return r.id}).join('、')+'）'}).join('、'):''}
-    ].map(function(c){
-      return '<div class="sp-map-check-item" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--color-border)">'+
-        '<span style="flex:1;font-weight:600">'+esc(c.name)+'</span>'+
-        (c.bad.length?badge('不通过','badge-danger'):badge('通过','badge-success'))+
-        '<span style="flex:2.2;color:var(--color-text-muted);white-space:normal">'+(c.bad.length?esc(c.detail):'—')+'</span>'+
-      '</div>';
-    }).join('');
-    return '<div class="sp-cfg-stack">'+
-      '<div class="panel">'+
-        '<div class="panel-header"><span>映射完整性检查<span class="spr-count">三项 · 实时</span></span>'+
-          '<span style="margin-left:auto">'+(mi.ok?badge('全部通过','badge-success'):badge('存在问题','badge-danger'))+'</span></div>'+
-        '<div class="panel-body"><div style="font-size:13px">'+mapCheckItems+'</div></div></div>'+
-      '<div class="panel">'+
-        '<div class="panel-header"><span>画像要素映射规则<span class="spr-count">'+rules.length+' 条</span></span><button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spRuleAdd()">新增规则</button></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table" style="min-width:1160px"><thead><tr><th>规则编号</th><th>所属维度</th><th>关联要素</th><th>系统字段</th><th>取数方式</th><th>转换口径</th><th>状态</th><th>操作</th></tr></thead><tbody>'+ruleRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">规则只服务于所选要素：选择系统字段，必要时填写转换表达式。一个要素对应一条映射规则，需要换字段或口径时编辑原规则。表达式可引用要素编号或注册字段 key，使用 age() / datediff() / count() / ratio() / if() 等白名单函数。</div>'+
-        '</div></div>'+
-      '</div>';
-  }
 
-  /* ---- 页签：维度权重与阈值（权重分配配置 + 校验阈值配置，纵向两段，不分栏） ---- */
-  /* ---- 页签四：维度权重·阈值·评分·风险（同一页配置各维度的权重、校验阈值、智能评分与风险模型） ---- */
+  /* ---- 页签四：阈值·评分·风险配置（智能评分规则、评分警戒与风险分级、画像更新频率） ---- */
   if(_spCfgTab==='qc'){
-    /* 一、维度权重 */
-    var total=spWeightTotal();
-    var totalCls=total===100?'var(--color-success-fg)':'var(--color-danger-fg)';
-    var wRows=_spWeights.map(function(w){
-      var dim=spDimOf(w.dim);
-      return '<tr><td style="font-weight:600">'+esc(w.dim)+(dim&&!dim.on?' <small style="color:var(--color-caution-fg)">已停用</small>':'')+'</td>'+
-        '<td><input id="spw_'+esc(w.dim)+'" type="number" min="0" max="100" step="1" value="'+w.w+'" style="width:90px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"> %</td>'+
-        '<td><div style="display:flex;align-items:center;gap:10px;max-width:320px"><div class="sp-progress" style="flex:1"><i style="width:'+w.w+'%;background:var(--color-primary)"></i></div><span style="font-family:var(--font-num);font-weight:700;color:var(--color-primary);min-width:38px;text-align:right">'+w.w+'%</span></div></td>'+
+    /* 一、智能评分规则：配置评分项（维度内分值） + 按加权达标率实时计算综合分 */
+    /* 评分项配置直接编辑；不在配置页展示试算摘要与维度得分明细 */
+    var scoreView=spPortraitScore();
+    var ruleRows=_spScoreRules.map(function(r){
+      var ready=spScoreRuleReady(r);
+      var targetIds=r.elements||[];
+      var targetCount=targetIds.length;
+      var eachScore=targetCount?(Number(r.base)||0)/targetCount:null;
+      var status=ready?badge('已启用','badge-success'):badge('配置失效','badge-danger');
+      return '<tr><td style="font-family:var(--font-num)">'+esc(r.id)+'</td>'+
+        '<td style="font-weight:600">'+esc(r.name||'—')+'</td>'+
+        '<td>'+esc(r.dim||'—')+'</td>'+
+        '<td style="font-family:var(--font-num);font-weight:700">'+(Number(r.base)>0?Number(r.base):'—')+' 分</td>'+
+        '<td class="sp-score-each" style="font-family:var(--font-num);font-weight:700" title="分值 ÷ 达标判定项数">'+(eachScore===null?'—':eachScore.toFixed(2)+' 分')+'</td>'+
+        '<td>'+status+'</td>'+
         '</tr>';
     }).join('');
-    /* 二、智能评分规则（配置评分项与分值，不做实时计算） */
-    var scoreRuleOn=_spScoreRules.filter(function(r){return r.on}).length;
-    var scoreRuleTotal=spScoreRuleTotal();
-    var scoreRuleRows=_spScoreRules.map(function(r){
-      var dim=spDimOf(r.dim);
-      return '<tr><td style="font-family:var(--font-num)">'+esc(r.id)+'</td>'+
-        '<td style="font-weight:600">'+esc(r.item)+'</td>'+
-        '<td>'+esc(dim?dim.name:(r.dim||'—'))+'</td>'+
-        '<td><input id="srs_'+esc(r.id)+'" type="number" min="0" max="100" step="1" value="'+(Number(r.base)||0)+'" style="width:76px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"> 分</td>'+
-        '<td class="txt" style="white-space:normal;color:var(--color-text-muted)">'+esc(r.standard||'—')+'</td>'+
-        '<td>'+esc(r.miss||'—')+'</td>'+
-        '<td>'+(r.on?badge('已启用','badge-success'):badge('已停用','badge-gray'))+'</td>'+
-        '<td style="white-space:nowrap">'+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spScoreRuleEdit(\''+esc(r.id)+'\')">编辑</button> '+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spScoreRuleToggle(\''+esc(r.id)+'\')">'+(r.on?'停用':'启用')+'</button>'+
-        '</td></tr>';
-    }).join('');
-    if(!scoreRuleRows)scoreRuleRows='<tr><td colspan="8" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚未配置评分规则</td></tr>';
-    /* 三、评分警戒线：只有一个分数，低于它即告警 */
-    var alertScore=Number(_spScoreAlert.score)||0;
-    /* 四、风险评估模型：按综合评分区间分级（此处只配置，不在页面算分） */
+    if(!ruleRows)ruleRows='<tr><td colspan="6" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚未配置评分项</td></tr>';
     var riskOn=_spRiskModels.filter(function(m){return m.on}).length;
-    var riskRows=_spRiskModels.map(function(m){
-      var bands=(m.bands||[]).slice().sort(function(a,b){return a.min-b.min}).map(function(b){
-        return esc(b.min+'–'+b.max+' 分 ⇒ ')+b.level;
-      }).join('<br>');
-      return '<tr><td style="font-family:var(--font-num)">'+esc(m.id)+'</td><td style="font-weight:600">'+esc(m.name)+'</td>'+
-        '<td class="txt" style="white-space:normal">'+(bands||'—')+'</td>'+
-        '<td class="txt" style="white-space:normal;color:var(--color-text-muted)">'+esc(m.desc||'—')+'</td>'+
-        '<td>'+(m.on?badge('已启用','badge-success'):badge('未启用','badge-gray'))+'</td>'+
-        '<td style="white-space:nowrap">'+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spRiskEdit(\''+esc(m.id)+'\')">编辑</button> '+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spRiskToggle(\''+esc(m.id)+'\')">'+(m.on?'停用':'启用')+'</button>'+
-        '</td></tr>';
-    }).join('');
-    if(!riskRows)riskRows='<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚未构建风险评估模型</td></tr>';
+    /* 风险模型以卡片形式展示：默认只读，点卡片上的「编辑」才进入编辑态，不提供新增、删除或启停入口 */
+    var riskCards=_spRiskModels.map(function(m,i){return spRiskCardHtml(m,i)}).join('');
+    if(!riskCards)riskCards='<div style="text-align:center;color:var(--color-text-muted);padding:16px 0">暂无风险评估模型</div>';
     return '<div class="sp-cfg-stack">'+
-      '<div class="panel"><div class="panel-header"><span>① 维度权重分配配置<span class="spr-count">合计 '+total+'%</span></span>'+
-          '<span style="margin-left:auto">'+(total===100?badge('权重完整','badge-success'):badge('合计未达 100%','badge-danger'))+'</span></div>'+
+      '<div class="panel"><div class="panel-header"><span>① 智能评分规则<span class="spr-count">可计分 '+scoreView.readyCount+' 项 · 启用项分值合计 '+scoreView.pointsTotal+' 分 · 维度权重合计 '+scoreView.totalWeight+'%</span></span></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>参与评分的维度<b>'+spDimNames(true).length+' 个</b></span><span>维度权重合计<b style="color:'+totalCls+'">'+total+'%</b></span><span>权重口径<b>按维度要素覆盖率加权</b></span></div>'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:600px"><thead><tr><th style="width:180px">维度构成</th><th style="width:130px">权重值</th><th style="width:320px">占比</th></tr></thead><tbody>'+wRows+'</tbody>'+
-          '<tfoot><tr><td style="font-weight:700">合计</td><td style="font-family:var(--font-num);font-weight:700;color:'+totalCls+'">'+total+'%</td><td></td></tr></tfoot></table></div>'+
-          '<div class="sp-cfg-hint">权重决定下方综合评分中各维度的占比，合计须为 100%；停用维度保留权重但不参与评分。维度本身在「维度定义」页签维护。</div>'+
-          '<div class="sp-cfg-actions"><button class="btn btn-primary" onclick="window._spWeightsSave()">保存权重</button></div>'+
+          '<div class="sp-table-wrap"><table class="data-table" style="min-width:760px"><thead><tr><th style="width:64px">编号</th><th style="width:170px">评分项</th><th style="width:88px">所属维度</th><th style="width:64px">分值</th><th style="width:96px" title="分值 ÷ 达标判定项数，保留两位小数">每项分值</th><th style="width:80px">状态</th></tr></thead><tbody>'+ruleRows+'</tbody></table></div>'+
         '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>② 智能评分规则<span class="spr-count">'+scoreRuleOn+' 条启用 · 分值合计 '+scoreRuleTotal+' 分</span></span>'+
-          '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spScoreRuleAdd()">新增评分项</button></div>'+
+      '<div class="panel"><div class="panel-header"><span>② 风险分级<span class="spr-count">风险模型 '+_spRiskModels.length+' 个（启用 '+riskOn+' 个）</span></span></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>评分项<b>'+_spScoreRules.length+' 项</b></span><span>启用项分值合计<b style="color:'+(scoreRuleTotal===100?'var(--color-success-fg)':'var(--color-caution-fg)')+'">'+scoreRuleTotal+' 分</b></span><span>计分方式<b>按评分项逐项给分</b></span></div>'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:980px"><thead><tr><th style="width:76px">编号</th><th style="width:170px">评分项</th><th style="width:110px">所属维度</th><th style="width:100px">分值</th><th class="txt">评分标准</th><th style="width:110px">未达标处理</th><th style="width:80px">状态</th><th style="width:130px">操作</th></tr></thead><tbody>'+scoreRuleRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">这里只配置评分规则本身：每个评分项给多少分、按什么标准判断达标、未达标如何处理。各维度权重在上方「① 维度权重分配配置」维护；规则启用后参与综合评分。启用项分值合计建议为 100 分。</div>'+
-          '<div class="sp-cfg-actions"><button class="btn btn-primary" onclick="window._spScoreRulesSave()">保存分值</button></div>'+
+          riskCards+
         '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>③ 评分警戒线<span class="spr-count">低于该分数即告警</span></span></div>'+
+      '<div class="panel"><div class="panel-header"><span>③ 画像更新频率<span class="spr-count">'+esc(spUpdateFreqText())+'</span></span></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>告警线<b>'+alertScore+' 分</b></span><span>判定<b>综合评分低于 '+alertScore+' 分即报警</b></span></div>'+
-          '<div style="display:flex;align-items:center;gap:10px;margin:12px 0"><label style="font-size:13px;color:var(--color-text-muted)">综合评分低于</label>'+
-            '<input id="spScoreAlert" type="number" min="0" max="100" step="1" value="'+alertScore+'" style="width:90px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)">'+
-            '<span style="font-size:13px;color:var(--color-text-muted)">分时告警</span></div>'+
-          '<div class="sp-cfg-hint">只保留一个分数作为评分警戒线，低于它即提示告警。</div>'+
-          '<div class="sp-cfg-actions"><button class="btn btn-primary" onclick="window._spScoreAlertSave()">保存警戒线</button></div>'+
-        '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>④ 风险分级<span class="spr-count">'+_spRiskModels.length+' 个 · 启用 '+riskOn+' 个</span></span>'+
-          '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spRiskAdd()">新增模型</button></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>启用模型<b>'+riskOn+' 个</b></span><span>分级方式<b>按综合评分区间</b></span></div>'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:820px"><thead><tr><th style="width:84px">编号</th><th style="width:170px">模型名称</th><th class="txt">分数区间 ⇒ 风险等级</th><th class="txt">说明</th><th style="width:90px">状态</th><th style="width:140px">操作</th></tr></thead><tbody>'+riskRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">风险等级由综合评分落入的分数区间决定（如 80 分以上低危、60–79 中危、60 以下高危）；同一时刻只取一个启用模型的分级结果。</div>'+
-        '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>⑤ 画像更新频率<span class="spr-count">'+esc(spUpdateFreqText())+'</span></span></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>刷新方式<b>'+esc(_spUpdateFreq.freq)+'</b></span><span>执行时点<b>'+esc(_spUpdateFreq.freq==='实时'?'随数据变更':(_spUpdateFreq.freq==='每周'?( _spUpdateFreq.weekday||'周一')+' '+_spUpdateFreq.time:(_spUpdateFreq.freq==='每月'?(Number(_spUpdateFreq.day)||1)+' 日 '+_spUpdateFreq.time:_spUpdateFreq.time)))+'</b></span><span>当前口径<b>'+esc(spUpdateFreqText())+'</b></span></div>'+
+          '<div class="sp-cfg-summary"><span>刷新方式<b>'+esc(_spUpdateFreq.freq)+'</b></span><span>执行时点<b>'+esc(_spUpdateFreq.freq==='每周'?( _spUpdateFreq.weekday||'周一')+' '+_spUpdateFreq.time:(_spUpdateFreq.freq==='每月'?(Number(_spUpdateFreq.day)||1)+' 日 '+_spUpdateFreq.time:_spUpdateFreq.time))+'</b></span><span>当前口径<b>'+esc(spUpdateFreqText())+'</b></span></div>'+
           '<div class="sp-form-grid">'+
             '<div class="sp-form-row"><label>刷新频率</label><select id="spf_upfreq" onchange="window._spUpdateFreqChange(this.value)">'+
               SP_UPDATE_FREQS.map(function(f){return '<option value="'+esc(f)+'"'+(f===_spUpdateFreq.freq?' selected':'')+'>'+esc(f)+'</option>'}).join('')+'</select></div>'+
             '<div class="sp-form-row" id="spf_upweek_row"'+( _spUpdateFreq.freq==='每周'?'':' style="display:none"')+'><label>执行日（每周）</label><select id="spf_upweek">'+
               SP_UPDATE_WEEKS.map(function(w){return '<option value="'+esc(w)+'"'+(w===_spUpdateFreq.weekday?' selected':'')+'>'+esc(w)+'</option>'}).join('')+'</select></div>'+
             '<div class="sp-form-row" id="spf_upday_row"'+(_spUpdateFreq.freq==='每月'?'':' style="display:none"')+'><label>执行日（每月）</label><input id="spf_upday" type="number" min="1" max="28" step="1" value="'+(Number(_spUpdateFreq.day)||1)+'"></div>'+
-            '<div class="sp-form-row" id="spf_uptime_row"'+(_spUpdateFreq.freq==='实时'?' style="display:none"':'')+'><label>执行时点</label><input id="spf_uptime" type="time" value="'+esc(_spUpdateFreq.time||'02:00')+'"></div>'+
+            '<div class="sp-form-row" id="spf_uptime_row"><label>执行时点</label><input id="spf_uptime" type="time" value="'+esc(_spUpdateFreq.time||'02:00')+'"></div>'+
           '</div>'+
-          '<div class="sp-cfg-hint">画像按所选频率整体刷新一次：读取各维度最新记录、重算评分与风险等级。实时表示数据变更即刷新，会明显增加系统压力，一般建议每日或每周。最近一次刷新时间以统计截止日为准。</div>'+
           '<div class="sp-cfg-actions"><button class="btn btn-primary" onclick="window._spUpdateFreqSave()">保存更新频率</button></div>'+
         '</div></div>'+
       '</div>';
@@ -6064,61 +6278,66 @@ function spCfgPanel(){
 
   /* ---- 页签五：数据源配置（接口参数 / 字段映射 / 频率控制 / 异常处理 / 保障支持） ---- */
   if(_spCfgTab==='ds'){
-    var sysRows=SP_DS_SYSTEMS.map(function(s){
+    var sysNames=spDsSystemNames();
+    var sysRows=sysNames.map(function(s){
       var v=_spDsCfg.systems[s];
-      return '<tr><td style="font-weight:700">'+s+'</td>'+
+      return '<tr><td style="font-weight:700">'+esc(s)+'</td>'+
         '<td><input id="spds_url_'+s+'" placeholder="如：http://host:port/api/'+s.toLowerCase()+'/patient" value="'+esc(v.url)+'" style="width:260px"></td>'+
-        '<td><select id="spds_method_'+s+'">'+['GET','POST'].map(function(m){return '<option'+(v.method===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select></td>'+
+        '<td><select id="spds_method_'+s+'">'+['GET','POST'].map(function(m){return '<option value="'+m+'"'+(v.method===m?' selected':'')+'>'+m+'</option>'}).join('')+'</select></td>'+
         '<td><input id="spds_to_'+s+'" type="number" min="1" max="600" step="1" value="'+v.timeout+'" style="width:70px"></td>'+
         '<td><input id="spds_token_'+s+'" placeholder="访问令牌 / 密钥" value="'+esc(v.token)+'" style="width:150px"></td>'+
-        '<td>'+(v.on?badge('已启用','badge-success'):badge('未启用','badge-gray'))+'</td></tr>';
+        '<td>'+(v.on?badge('已启用','badge-success'):badge('未启用','badge-gray'))+'</td>'+
+        '<td><button class="btn btn-ghost btn-xs" onclick="window._spDsSystemDel(\''+s+'\')">删除</button></td></tr>';
     }).join('');
+    if(_spDsNewOpen){
+      sysRows+='<tr id="spds_new_row"><td><input id="spds_name_new" placeholder="如 LIS" aria-label="系统名称" maxlength="24" style="width:80px"></td>'+
+        '<td><input id="spds_url_new" placeholder="如：http://host:port/api/lis/patient" style="width:260px"></td>'+
+        '<td><select id="spds_method_new"><option value="GET" selected>GET</option><option value="POST">POST</option></select></td>'+
+        '<td><input id="spds_to_new" type="number" min="1" max="600" step="1" value="30" style="width:70px"></td>'+
+        '<td><input id="spds_token_new" placeholder="访问令牌 / 密钥" style="width:150px"></td>'+
+        '<td>'+badge('未启用','badge-gray')+'</td>'+
+        '<td><button class="btn btn-ghost btn-xs" onclick="window._spDsSystemCancelNew()">取消</button></td></tr>';
+    }
+    if(!sysRows)sysRows='<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:18px 0">尚未配置数据源接口</td></tr>';
     var mapRows=_spDsCfg.mappings.map(function(m,i){
-      var sysOpts=SP_DS_SYSTEMS.map(function(s){return '<option value="'+s+'"'+(m.source===s?' selected':'')+'>'+s+'</option>'}).join('');
+      var sysOpts=sysNames.map(function(s){return '<option value="'+s+'"'+(m.source===s?' selected':'')+'>'+esc(s)+'</option>'}).join('');
       return '<tr><td><select id="spdm_src_'+i+'">'+sysOpts+'</select></td>'+
         '<td><input id="spdm_sf_'+i+'" value="'+esc(m.srcField)+'" placeholder="外部字段名"></td>'+
         '<td><input id="spdm_df_'+i+'" value="'+esc(m.dstField)+'" placeholder="画像字段名"></td>'+
         '<td><button class="btn btn-ghost btn-xs" onclick="window._spDsMapDel('+i+')">删除</button></td></tr>';
     }).join('');
     if(!mapRows)mapRows='<tr><td colspan="4" style="text-align:center;color:var(--color-text-muted);padding:18px 0">尚未配置字段映射</td></tr>';
-    var sysOn=SP_DS_SYSTEMS.filter(function(s){return _spDsCfg.systems[s].on}).length;
+    var sysOn=sysNames.filter(function(s){return _spDsCfg.systems[s].on}).length;
+    var sysSummary=(sysNames.length?esc(sysNames.join(' / ')):'无')+' · 启用 '+sysOn+' 个';
     return '<div class="sp-cfg-stack">'+
-      '<div class="panel"><div class="panel-header"><span>① 接口参数配置<span class="spr-count">HIS / EMR / PACS · 启用 '+sysOn+' 个</span></span>'+
-        '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spDsSystemsSave()">保存接口参数</button></div>'+
+      '<div class="panel"><div class="panel-header"><span>① 接口参数配置<span class="spr-count">'+sysSummary+'</span></span>'+
+        '<span style="margin-left:auto;display:flex;gap:8px"><button class="btn btn-ghost btn-sm" onclick="window._spDsSystemAdd()">'+(_spDsNewOpen?'收起新增':'新增系统')+'</button>'+
+        '<button class="btn btn-primary btn-sm" onclick="window._spDsSystemsSave()">保存接口参数</button></span></div>'+
         '<div class="panel-body">'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:860px"><thead><tr><th style="width:70px">系统</th><th>接口地址</th><th style="width:80px">方法</th><th style="width:80px">超时(秒)</th><th style="width:170px">访问凭证</th><th style="width:80px">状态</th></tr></thead><tbody>'+sysRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">配置从 HIS / EMR / PACS 动态获取临床数据的接口参数。地址非空且保存后即视为启用；凭证仅保存在本机配置中。</div>'+
+          '<div class="sp-table-wrap"><table class="data-table" style="min-width:900px"><thead><tr><th style="width:90px">系统</th><th>接口地址</th><th style="width:80px">方法</th><th style="width:80px">超时(秒)</th><th style="width:170px">访问凭证</th><th style="width:80px">状态</th><th style="width:80px">操作</th></tr></thead><tbody>'+sysRows+'</tbody></table></div>'+
         '</div></div>'+
       '<div class="panel"><div class="panel-header"><span>② 动态数据源字段映射<span class="spr-count">'+_spDsCfg.mappings.length+' 条</span></span>'+
         '<span style="margin-left:auto;display:flex;gap:8px"><button class="btn btn-primary btn-sm" onclick="window._spDsMapSave()">保存映射</button>'+
         '<button class="btn btn-ghost btn-sm" onclick="window._spDsMapAdd()">新增映射</button></span></div>'+
         '<div class="panel-body">'+
           '<div class="sp-table-wrap"><table class="data-table" style="min-width:640px"><thead><tr><th style="width:90px">来源系统</th><th>外部字段</th><th>画像字段</th><th style="width:70px">操作</th></tr></thead><tbody>'+mapRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">定义外部数据源字段与患者画像字段的对应关系。离开页签前请保存。</div>'+
         '</div></div>'+
       '<div class="panel"><div class="panel-header"><span>③ 频率控制<span class="spr-count">'+esc(_spDsCfg.freq.mode)+'</span></span>'+
         '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spDsFreqSave()">保存频率</button></div>'+
         '<div class="panel-body"><div class="sp-form-grid">'+
           '<div class="sp-form-row"><label>采集频率模式</label><select id="spds_freq_mode">'+SP_DS_FREQ_MODES.map(function(f){return '<option'+(_spDsCfg.freq.mode===f?' selected':'')+'>'+esc(f)+'</option>'}).join('')+'</select></div>'+
-          '<div class="sp-form-row"><label>最小间隔（小时）</label><input id="spds_freq_iv" type="number" min="1" max="168" step="1" value="'+_spDsCfg.freq.interval+'"></div>'+
+          '<div class="sp-form-row"><label>最小间隔（小时，不少于 24）</label><input id="spds_freq_iv" type="number" min="'+SP_DS_FREQ_MIN_HOURS+'" max="'+SP_DS_FREQ_MAX_HOURS+'" step="1" value="'+_spDsCfg.freq.interval+'"></div>'+
         '</div>'+
-        '<div class="sp-cfg-hint">两次采集之间的最小间隔，避免高频请求压垮业务系统；实时模式表示数据变更即采集。</div></div></div>'+
+        '</div></div>'+
       '<div class="panel"><div class="panel-header"><span>④ 异常处理策略<span class="spr-count">'+esc(_spDsCfg.err.strategy)+'</span></span>'+
         '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spDsErrSave()">保存策略</button></div>'+
         '<div class="panel-body"><div class="sp-form-grid">'+
           '<div class="sp-form-row"><label>处理策略</label><select id="spds_err_mode">'+SP_DS_ERR_MODES.map(function(e){return '<option'+(_spDsCfg.err.strategy===e?' selected':'')+'>'+esc(e)+'</option>'}).join('')+'</select></div>'+
           '<div class="sp-form-row"><label>重试次数</label><input id="spds_err_retry" type="number" min="0" max="10" step="1" value="'+_spDsCfg.err.retry+'"></div>'+
         '</div>'+
-        '<div class="sp-cfg-hint">接口失败或数据异常时：重试——按次数重试后仍失败则记录日志；跳过——本次放弃并记录日志，等待下次采集。</div></div></div>'+
-      '<div class="panel"><div class="panel-header"><span>⑤ 保障支持</span>'+
-        '<button class="btn btn-primary btn-sm" style="margin-left:auto" onclick="window._spDsGuaranteeSave()">保存保障开关</button></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>数据实时性保障<b>'+(_spDsCfg.realtime?'已开启':'未开启')+'</b></span><span>数据可靠性保障<b>'+(_spDsCfg.reliable?'已开启':'未开启')+'</b></span></div>'+
-          '<div class="sp-form-grid">'+
-            '<div class="sp-form-row"><label>数据实时性保障</label><select id="spds_rt">'+['开启','关闭'].map(function(o){return '<option'+((o==='开启')===_spDsCfg.realtime?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div>'+
-            '<div class="sp-form-row"><label>数据可靠性保障</label><select id="spds_rb">'+['开启','关闭'].map(function(o){return '<option'+((o==='开启')===(!!_spDsCfg.reliable)?' selected':'')+'>'+o+'</option>'}).join('')+'</select></div>'+
-          '</div>'+
-          '<div class="sp-cfg-hint">实时性保障：优先走实时接口，超时自动回落到批量采集；可靠性保障：采集结果先落库校验再进入画像，失败自动补偿重跑。</div></div></div>'+
+        '</div></div>'+
+      '<div class="panel"><div class="panel-header"><span>⑤ 同步历史记录<span class="spr-count">共 '+_spDsCfg.syncHistory.length+' 条</span></span></div>'+
+        '<div class="panel-body">'+spDsSyncHistoryHtml()+'</div></div>'+
       '</div>';
   }
   /* ---- 页签：事中核验规则库（工具栏 + 规则表 + 行操作弹窗） ---- */
@@ -6127,109 +6346,75 @@ function spCfgPanel(){
     var filtered=_spVerifyRules.filter(function(r){
       if(vf.type&&r.type!==vf.type)return false;
       if(vf.level&&r.level!==vf.level)return false;
-      if(vf.template&&(r.template||'')!==vf.template)return false;
       if(vf.status&&(vf.status==='启用')!==!!r.on)return false;
       var q=String(vf.q||'').toLowerCase();
-      if(q&&(r.id+' '+r.name+' '+r.message+' '+spVerifyExprOf(r)+' '+(r.template||'')).toLowerCase().indexOf(q)<0)return false;
+      if(q&&(r.id+' '+r.name+' '+r.scene+' '+r.message+' '+r.srcId+' '+spVerifyConditionText(r)+' '+spVerifyObjectText(r)).toLowerCase().indexOf(q)<0)return false;
       return true;
     });
     var enabledN=_spVerifyRules.filter(function(r){return r.on}).length;
     var blockN=_spVerifyRules.filter(function(r){return r.on&&r.block&&r.level==='严重'}).length;
-    /* 当前范围各规则触发次数：同一瘤例同一规则只计一次，停用规则不参与运行 */
-    var scopeHits=spVerifyRun(_spVerifyRules,spScopeEvents(_spScope));
-    var hitCountMap={},hitSeen={};
-    scopeHits.forEach(function(h){
-      var k=h.ruleId+'#'+h.eventId;
-      if(hitSeen[k])return;
-      hitSeen[k]=true;
-      hitCountMap[h.ruleId]=(hitCountMap[h.ruleId]||0)+1;
-    });
+    /* 命中记录数：用启用规则在当前瘤例集上扫一轮，统计触发每条规则的记录条数 */
+    var verifyHitN={};
+    spVerifyRun(_spVerifyRules,tumorEvents).forEach(function(h){verifyHitN[h.ruleId]=(verifyHitN[h.ruleId]||0)+1});
     var ruleRows=filtered.map(function(r){
       var lv=r.level==='严重'?'badge-danger':r.level==='警告'?'badge-warning':'badge-info';
-      return '<tr><td class="code">'+esc(r.id)+'<small style="display:block;font-weight:400;color:var(--color-text-muted)">v'+(Number(r.ver)||1)+'</small></td>'+
-        '<td class="txt">'+esc(r.name)+'</td>'+
-        '<td class="txt">'+esc(spVerifyExprOf(r))+'</td>'+
-        '<td class="txt">'+esc(spVerifySceneText(r))+'</td>'+
-        '<td class="txt">'+esc(r.template||'—')+'</td>'+
-        '<td style="font-family:var(--font-num);text-align:center">'+(hitCountMap[r.id]||0)+'</td>'+
-        '<td>'+badge(r.level,lv)+(r.block&&r.level==='严重'?'<small style="display:block;color:var(--color-danger);font-size:11px">自动拦截</small>':'')+'</td>'+
+      var isRange=r.type==='range',isExpr=r.type==='expr';
+      var typeLabel=isRange?'数值范围':(isExpr?'自定义表达式':'逻辑校验');
+      var typeCls=isRange?'badge-info':(isExpr?'badge-warning':'badge-accent');
+      /* 来源标记：srcId 是「质控规则与模板优化配置」里的规则编号（RULE-01…），
+         有它说明这条是从优化模板弹窗一键配置进来的，没有就是手工新增 */
+      var hit=verifyHitN[r.id]||0;
+      var hitHtml=r.on
+        ? '<b title="当前瘤例扫描：'+hit+' 条记录触发该规则" style="font-family:var(--font-num);color:'+(hit?'var(--color-text)':'var(--color-text-muted)')+'">'+hit+'</b><small style="display:block;color:var(--color-text-muted);font-size:11px">条记录</small>'
+        : '<span class="sp-field-missing" title="规则已停用，不参与命中扫描">—</span>';
+      var srcHtml=r.srcId
+        ? '<span title="来自「质控规则与模板优化配置」：'+esc(r.srcId)+'">'+badge('优化模板','badge-info')+
+          '<small style="display:block;color:var(--color-text-muted);font-size:11px;margin-top:2px">'+esc(r.srcId)+'</small></span>'
+        : '<span style="color:var(--color-text-muted)">手工新增</span>';
+      return '<tr><td class="code">'+esc(r.id)+'</td>'+
+        '<td class="txt" style="white-space:normal;word-break:break-word">'+esc(r.name)+'</td>'+
+        '<td>'+badge(r.scene||'事中','badge-gray')+'</td>'+
+        '<td class="txt" style="white-space:normal;word-break:break-word">'+esc(spVerifyObjectText(r))+'</td>'+
+        '<td>'+badge(typeLabel,typeCls)+'</td>'+
+        '<td class="txt"><code style="font-family:var(--font-num);font-size:12px;white-space:normal;word-break:break-word">'+esc(spVerifyConditionText(r))+'</code></td>'+
+        '<td>'+hitHtml+'</td>'+
+        '<td>'+srcHtml+'</td>'+
+        '<td>'+badge(r.level,lv)+'</td>'+
+        '<td>'+(r.block&&r.level==='严重'?badge('拦截','badge-danger'):'<span class="sp-field-missing">—</span>')+'</td>'+
         '<td>'+(r.on?badge('启用','badge-success'):badge('停用','badge-gray'))+'</td>'+
         '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spVerifyEdit(\''+esc(r.id)+'\')">编辑</button>'+
-          '<button class="btn btn-ghost btn-xs" onclick="window._spVerifyHistory(\''+esc(r.id)+'\')">版本</button>'+
           '<button class="btn btn-ghost btn-xs" onclick="window._spVerifyToggle(\''+esc(r.id)+'\')">'+(r.on?'停用':'启用')+'</button></td></tr>';
     }).join('');
-    if(!ruleRows)ruleRows='<tr><td colspan="9"><div class="sp-chart-empty">'+(vf.type||vf.level||vf.status||vf.template||vf.q?'无匹配规则，请调整筛选条件':'尚未配置核验规则，点右上角「新增规则」开始')+'</div></td></tr>';
+    if(!ruleRows)ruleRows='<tr><td colspan="12"><div class="sp-chart-empty">'+(vf.type||vf.level||vf.status||vf.q?'无匹配规则，请调整筛选条件':'尚未配置质控规则')+'</div></td></tr>';
     var bar='<div class="sp-filter-bar">'+
+      '<div class="form-group"><label>类型</label><select id="spvf_type" onchange="window._spVerifyFilterSet()"><option value="">全部</option>'+SP_VERIFY_TYPES.map(function(x){return '<option value="'+esc(x.v)+'"'+(vf.type===x.v?' selected':'')+'>'+esc(x.label)+'</option>'}).join('')+'</select></div>'+
       '<div class="form-group"><label>告警级别</label><select id="spvf_level" onchange="window._spVerifyFilterSet()"><option value="">全部</option>'+SP_VERIFY_LEVELS.map(function(x){return '<option value="'+esc(x.v)+'"'+(vf.level===x.v?' selected':'')+'>'+esc(x.v)+'</option>'}).join('')+'</select></div>'+
-      '<div class="form-group"><label>质控模板</label><select id="spvf_tplf" onchange="window._spVerifyFilterSet()"><option value="">全部</option>'+SP_VERIFY_TEMPLATES.map(function(x){return '<option value="'+esc(x)+'"'+(vf.template===x?' selected':'')+'>'+esc(x)+'</option>'}).join('')+'</select></div>'+
       '<div class="form-group"><label>状态</label><select id="spvf_status" onchange="window._spVerifyFilterSet()"><option value="">全部</option>'+['启用','停用'].map(function(x){return '<option value="'+x+'"'+(vf.status===x?' selected':'')+'>'+x+'</option>'}).join('')+'</select></div>'+
-      '<div class="form-group wide"><label>关键字</label><input id="spvf_q" value="'+esc(vf.q)+'" placeholder="规则编号 / 名称 / 表达式 / 提示信息" onchange="window._spVerifyFilterSet()"></div>'+
+      '<div class="form-group wide"><label>关键字</label><input id="spvf_q" value="'+esc(vf.q)+'" placeholder="规则编号 / 名称 / 场景 / 条件 / 修改建议" onchange="window._spVerifyFilterSet()"></div>'+
       '<div class="sp-filter-actions"><button class="btn btn-ghost" onclick="window._spVerifyFilterReset()">重置</button></div>'+
     '</div>';
-    var table='<div class="panel"><div class="panel-header"><span>核验规则<span class="spr-count">共 '+filtered.length+' 条 · 启用 '+enabledN+' 条 · 自动拦截 '+blockN+' 条</span></span>'+
+    /* 报告入口：规则与模板的优化配置要和规则清单同屏，故挂在规则库面板头部；
+       报告本体在 qc-center-archive.js（读 QCC.db.rules 的版本链），动作名不变。 */
+    var optBtn=(window.QCC&&QCC.actions&&typeof QCC.actions.arcReportOptimize==='function')
+      ?'<button class="btn btn-ghost btn-sm" data-qcc="arcReportOptimize">质控规则与模板优化配置</button>':'';
+    var table='<div class="panel"><div class="panel-header"><span>质控规则<span class="spr-count">共 '+filtered.length+' 条 · 启用 '+enabledN+' 条 · 自动拦截 '+blockN+' 条</span></span>'+
         '<div style="margin-left:auto;display:flex;gap:8px">'+
           '<button class="btn btn-ghost btn-sm" data-qcc="evSlaCfg">时限与升级设置</button>'+
-          '<button class="btn btn-outline btn-sm" onclick="window._spVerifyGenEvents()">生成偏差事件</button>'+
+          optBtn+
           '<button class="btn btn-outline btn-sm" onclick="window._spVerifyTrial()">试运行</button>'+
           '<button class="btn btn-primary btn-sm" onclick="window._spVerifyAdd()">新增规则</button>'+
         '</div></div>'+
       '<div class="panel-body">'+bar+
-        '<div class="sp-table-wrap"><table class="data-table" style="min-width:860px"><thead><tr>'+
-          '<th style="width:92px">规则编号</th><th style="width:126px">规则名称</th><th class="txt">规则表达式</th>'+
-          '<th style="width:104px">适用场景</th><th style="width:104px">质控模板</th><th style="width:62px">触发次数</th>'+
-          '<th style="width:74px">级别</th><th style="width:58px">状态</th><th style="width:156px">操作</th>'+
+        '<div class="sp-table-wrap"><table class="data-table" style="min-width:1040px;table-layout:fixed"><thead><tr>'+
+          '<th style="width:76px">规则编号</th><th style="width:162px">规则名称</th><th style="width:66px">使用场景</th><th style="width:104px">校验字段</th>'+
+          '<th style="width:100px">类型</th><th class="txt">条件</th>'+
+          '<th style="width:78px">命中记录</th>'+
+          '<th style="width:84px">来源</th>'+
+          '<th style="width:54px">级别</th><th style="width:62px">自动拦截</th><th style="width:52px">状态</th><th style="width:96px">操作</th>'+
         '</tr></thead><tbody>'+ruleRows+'</tbody></table></div>'+
-        '<div class="sp-cfg-hint">规则命中后点「生成偏差事件」把命中转成偏差单；级别映射为 严重→严重、警告→重要、提示→一般，事件按户籍地自动分派到登记处。</div>'+
       '</div></div>';
     return table;
   }
-  /* ---- 页签：版本与归档（画像版本记录 / 归档快照 / 患者画像快照三段） ---- */
-  if(_spCfgTab==='ver'){
-    var curVer=SP_VERSIONS.filter(function(v){return v.cur})[0]||SP_VERSIONS[0];
-    var verRows=SP_VERSIONS.map(function(v){
-      return '<tr><td style="font-weight:700">'+esc(v.v)+(v.cur?' '+badge('当前','badge-success'):'')+'</td><td style="white-space:nowrap">'+esc(v.time)+'</td><td>'+esc(v.by)+'</td>'+
-        '<td style="font-family:var(--font-num);color:var(--color-text-muted)">'+(v.changes?v.changes.length:0)+' 项</td>'+
-        '<td class="txt" style="white-space:normal">'+esc(v.desc)+'</td>'+
-        '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spVerView(\''+esc(v.v)+'\')">查看</button></td></tr>';
-    }).join('');
-    var arcEvents=SP_ARCHIVES.reduce(function(s,a){return s+(Number(a.events)||0)},0);
-    var arcRows=SP_ARCHIVES.map(function(a){
-      var s=a.stats||{};
-      return '<tr><td style="font-family:var(--font-num);font-weight:700">'+esc(a.id)+'</td><td class="txt">'+esc(a.range)+'</td><td style="font-family:var(--font-num)">'+a.events+' 例</td>'+
-        '<td style="font-family:var(--font-num);color:var(--color-text-muted)">'+(s.fuRate!=null?s.fuRate+'%':'—')+'</td>'+
-        '<td style="font-family:var(--font-num);color:var(--color-text-muted)">'+(s.score!=null?s.score+'%':'—')+'</td>'+
-        '<td class="txt" style="white-space:normal">'+esc(a.note)+'</td>'+
-        '<td style="white-space:nowrap"><button class="btn btn-ghost btn-xs" onclick="window._spArcView(\''+esc(a.id)+'\')">查看</button> <button class="btn btn-ghost btn-xs" onclick="window._spArcDownload(\''+esc(a.id)+'\')">下载</button></td></tr>';
-    }).join('');
-    if(!arcRows)arcRows='<tr><td colspan="7" style="text-align:center;color:var(--color-text-muted);padding:24px 0">尚无归档快照</td></tr>';
-    var snapShots=window._spSnapshots||[];
-    var snapRows=snapShots.slice().reverse().map(function(s){
-      return '<tr><td style="font-family:var(--font-num);font-weight:700">'+esc(s.id)+'</td><td class="txt">'+esc(s.name||s.patient)+spSnapStageTag(s)+'<small style="display:block;color:var(--color-text-muted)">'+esc(s.mplId)+'</small></td><td style="font-family:var(--font-num)">V'+s.ver+'</td><td style="white-space:nowrap">'+esc(s.at)+'</td><td>'+esc(s.purpose)+'</td><td>'+s.completeness+'%<small style="display:block;color:var(--color-text-muted)">'+esc(s.completenessDetail)+'</small></td><td>'+s.tumorCount+'</td>'+
-        '<td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spSnapView(\''+esc(s.id)+'\')">查看</button> <button class="btn btn-ghost btn-xs" onclick="window._spSnapExport(\''+esc(s.id)+'\')">导出</button>'+(s.ver>1?' <button class="btn btn-ghost btn-xs" onclick="window._spSnapCompare(\''+esc(s.pid)+'\')">版本对比</button>':'')+'</td></tr>';
-    }).join('');
-    return '<div class="sp-cfg-stack">'+
-      '<div class="panel"><div class="panel-header"><span>画像版本<span class="spr-count">'+SP_VERSIONS.length+' 个版本</span></span>'+
-          '<span style="margin-left:auto">'+badge('当前 '+esc(curVer.v),'badge-success')+'</span></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>当前版本<b>'+esc(curVer.v)+'</b></span><span>更新时间<b>'+esc(curVer.time)+'</b></span><span>更新人<b>'+esc(curVer.by)+'</b></span><span>版本总数<b>'+SP_VERSIONS.length+' 个</b></span></div>'+
-          '<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table" style="min-width:780px"><thead><tr><th style="width:110px">版本</th><th style="width:140px">更新时间</th><th style="width:100px">更新人</th><th style="width:100px">变更项</th><th class="txt">变更摘要</th><th style="width:80px">操作</th></tr></thead><tbody>'+verRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">每次配置变更记录一个版本，含变更明细；点「查看」可回溯该版本的配置口径与改动项。</div>'+
-        '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>画像归档<span class="spr-count">'+SP_ARCHIVES.length+' 份 · 累计 '+arcEvents+' 例</span></span>'+
-          '<button class="btn btn-outline btn-sm" style="margin-left:auto" onclick="window._spDoArchive()">执行归档</button></div>'+
-        '<div class="panel-body">'+
-          '<div class="sp-cfg-summary"><span>归档批次<b>'+SP_ARCHIVES.length+' 份</b></span><span>累计画像<b>'+arcEvents+' 例</b></span><span>最近归档<b>'+esc(SP_ARCHIVES.length?SP_ARCHIVES[0].range:'—')+'</b></span></div>'+
-          '<div class="sp-table-wrap"><table class="data-table" style="min-width:780px"><thead><tr><th style="width:130px">归档编号</th><th class="txt">归档范围</th><th style="width:100px">画像数</th><th style="width:110px">随访覆盖率</th><th style="width:110px">质量分</th><th class="txt">说明</th><th style="width:140px">操作</th></tr></thead><tbody>'+arcRows+'</tbody></table></div>'+
-          '<div class="sp-cfg-hint">归档按范围封存当期画像统计量，下载包内含画像数、覆盖地市与病种、随访覆盖率与归档质量分。</div>'+
-        '</div></div>'+
-      '<div class="panel"><div class="panel-header"><span>患者画像快照<span class="spr-count">'+snapShots.length+' 个</span></span></div>'+
-        '<div class="panel-body">'+
-          (snapShots.length?'<div class="sp-table-wrap sp-cfg-scroll"><table class="data-table" style="min-width:800px"><thead><tr><th style="width:140px">快照编号</th><th class="txt">名称 / 患者 / MPL_ID</th><th style="width:70px">版本</th><th style="width:150px">生成时间</th><th style="width:110px">用途</th><th style="width:110px">完整度</th><th style="width:70px">瘤例</th><th style="width:190px">操作</th></tr></thead><tbody>'+snapRows+'</tbody></table></div>':'<div class="sp-chart-empty">暂无快照。在患者专科画像详情页点「📷 生成画像快照」按钮即可生成。</div>')+
-          '<div class="sp-cfg-hint">快照在患者详情页点「📷 生成画像快照」产生，支持查看、版本对比、历史回溯与导出。</div>'+
-        '</div></div>'+
-      '</div>';
-  }
-
   /* ---- 页签：NLP 记录（原始素材 + 结构化结果查询 / 导出 CSV） ---- */
   if(_spCfgTab==='nlp'){
     var nf=_spNlpFilter;
@@ -6257,7 +6442,6 @@ function spCfgPanel(){
           '<th class="txt">原始素材（非结构化文本）</th><th class="txt">结构化提取结果</th>'+
           '<th style="width:90px">操作</th>'+
         '</tr></thead><tbody>'+nlpRows+'</tbody></table></div>'+
-        '<div class="sp-cfg-hint">留存非结构化文本经 NLP 解析后的原始素材与结构化结果，可按关键字查询并导出当前结果为 CSV（带 UTF-8 BOM，Excel/WPS 可直接打开）。</div>'+
       '</div></div>'+
     '</div>';
   }
@@ -6271,9 +6455,9 @@ function spMetaSave(){
   var st=spCfgStore();if(!st)return;
   try{
     st.setItem(SP_CFG_KEY,JSON.stringify({
-      schemaVersion:2,dims:_spDims,elements:_spElements,mapRules:_spMapRules,
+      schemaVersion:3,dims:_spDims,elements:_spElements,mapRules:_spMapRules,
       legacyDimensionRules:_spLegacyDimRules,legacyElementRules:_spLegacyElementRules,
-      weights:_spWeights,scoreAlert:_spScoreAlert,scoreRules:_spScoreRules,updateFreq:_spUpdateFreq,riskModels:_spRiskModels,
+      weights:_spWeights,scoreRules:_spScoreRules,scoreAlert:_spScoreAlert,updateFreq:_spUpdateFreq,riskModels:_spRiskModels,
       legacyRiskModels:_spLegacyRiskModels,dsCfg:_spDsCfg,verifyRules:_spVerifyRules
     }));
   }catch(e){}
@@ -6286,18 +6470,38 @@ function spElemNormalize(){
     if(e.domain===undefined||e.domain===null)e.domain=spElemDomainOf(fkey);
     if(e.codes===undefined||e.codes===null)e.codes=spElemCodesOf(fkey);
     if(typeof e.req!=='boolean')e.req=!!SP_ELEM_REQ_MAP[fkey];
-    if(typeof e.uniq!=='boolean')e.uniq=false;
+    /* 约束条件已简化为必填 / 非必填：旧存档中的唯一约束一并废弃 */
+    e.uniq=false;
   });
 }
+/* 已下线的画像字段：旧存档中的要素、映射与评分引用在加载时一并清理，避免残留失效配置 */
+var SP_RETIRED_FIELDS={screenadvice:1};
 /* 配置 V2：旧要素的 fkey 迁为要素级规则；来源不再残留在要素对象上。 */
 function spMetaMigrate(raw){
   var oldRules=Array.isArray(raw.mapRules)?raw.mapRules:[];
+  var retired={};
+  _spElements.forEach(function(el){if(el&&el.id&&SP_RETIRED_FIELDS[el.fkey])retired[el.id]=true});
+  oldRules.forEach(function(r){if(r&&r.elementId&&SP_RETIRED_FIELDS[r.fieldKey||r.fkey])retired[r.elementId]=true});
+  if(Object.keys(retired).length){
+    _spElements=_spElements.filter(function(el){return el&&el.id&&!retired[el.id]});
+    oldRules=oldRules.filter(function(r){return !(r&&(SP_RETIRED_FIELDS[r.fieldKey||r.fkey]||(r.elementId&&retired[r.elementId])))});
+    raw.mapRules=oldRules;
+    if(Array.isArray(raw.scoreRules))raw.scoreRules=raw.scoreRules.filter(function(r){
+      if(!r||!Array.isArray(r.elements))return true;
+      var kept=r.elements.filter(function(id){return !retired[id]});
+      if(kept.length===r.elements.length)return true;
+      if(r.id==='SR04')r.name='筛查结果完整';
+      if(!kept.length)return false;
+      r.elements=kept;
+      return true;
+    });
+  }
   if(Array.isArray(raw.legacyDimensionRules))_spLegacyDimRules=raw.legacyDimensionRules.filter(function(r){return r&&r.dim}).map(function(r){return {dim:r.dim,expr:r.expr||'',on:r.on!==false}});
   var legacy=oldRules.filter(function(r){return r&&r.dim&&!r.elementId});
   legacy.forEach(function(r){
     if(!_spLegacyDimRules.some(function(x){return x.dim===r.dim&&x.expr===(r.expr||'')}))_spLegacyDimRules.push({dim:r.dim,expr:r.expr||'',on:r.on!==false});
   });
-  if(Array.isArray(raw.legacyElementRules))_spLegacyElementRules=raw.legacyElementRules.filter(function(r){return r&&r.elementId}).map(function(r){return Object.assign({},r)});
+  if(Array.isArray(raw.legacyElementRules))_spLegacyElementRules=raw.legacyElementRules.filter(function(r){return r&&r.elementId&&!retired[r.elementId]&&!SP_RETIRED_FIELDS[r.fieldKey||r.fkey]}).map(function(r){return Object.assign({},r)});
   var saved=oldRules.filter(function(r){return r&&r.elementId});
   var seen={};
   _spMapRules=saved.filter(function(r){
@@ -6346,17 +6550,32 @@ function spMetaLoad(){
   /* 权重按维度名称对齐，不再按数组长度整组丢弃：维度增减后仍有意义的权重应保留 */
   if(Array.isArray(raw.weights)&&raw.weights.length)_spWeights=raw.weights.filter(function(w){return w&&w.dim}).map(function(w){return {dim:w.dim,w:Number(w.w)||0}});
   if(raw.scoreAlert&&Number.isFinite(Number(raw.scoreAlert.score)))_spScoreAlert={score:Number(raw.scoreAlert.score)};
-  if(raw.updateFreq&&SP_UPDATE_FREQS.indexOf(raw.updateFreq.freq)>=0)_spUpdateFreq={freq:raw.updateFreq.freq,time:raw.updateFreq.time||'02:00',weekday:raw.updateFreq.weekday||'周一',day:Number(raw.updateFreq.day)||1};
-  if(Array.isArray(raw.scoreRules)&&raw.scoreRules.length)_spScoreRules=raw.scoreRules.filter(function(r){return r&&r.id}).map(function(r){
-    return {id:r.id,item:r.item||'',dim:r.dim||'',base:Number(r.base)||0,standard:r.standard||'',miss:r.miss||'未达标扣分',on:r.on!==false};
-  });
+  /* 评分规则随配置保存；旧版只有名称/分值/文字标准、无法计算的存档，按维度改用默认可计算判定要素。 */
+  if(Array.isArray(raw.scoreRules)){
+    var legacyScoreTargets={};
+    spScoreDefaultRules().forEach(function(r){
+      if(!legacyScoreTargets[r.dim])legacyScoreTargets[r.dim]=[];
+      r.elements.forEach(function(id){if(legacyScoreTargets[r.dim].indexOf(id)<0)legacyScoreTargets[r.dim].push(id)});
+    });
+    _spScoreRules=raw.scoreRules.filter(function(r){return r&&r.id}).map(function(r,i){
+      var els=Array.isArray(r.elements)?r.elements.filter(function(id){return typeof id==='string'&&id}):(legacyScoreTargets[r.dim]||[]).slice();
+      return {id:String(r.id),dim:r.dim||'',name:r.name||r.item||('评分项 '+(i+1)),elements:els,base:Number(r.base)||0,on:true};
+    });
+  }
+  /* 画像刷新最低每日一次：旧存档的实时 / 每小时归并为每日，保留合法时点 */
+  if(raw.updateFreq&&typeof raw.updateFreq==='object'){
+    var _uf=raw.updateFreq,_ufFreq=_uf.freq;
+    if(_ufFreq==='实时'||_ufFreq==='每小时')_ufFreq='每日';
+    if(SP_UPDATE_FREQS.indexOf(_ufFreq)>=0)_spUpdateFreq={freq:_ufFreq,time:/^([01]\d|2[0-3]):[0-5]\d$/.test(_uf.time||'')?_uf.time:'02:00',weekday:SP_UPDATE_WEEKS.indexOf(_uf.weekday)>=0?_uf.weekday:'周一',day:Number.isInteger(Number(_uf.day))&&Number(_uf.day)>=1&&Number(_uf.day)<=28?Number(_uf.day):1};
+  }
   if(Array.isArray(raw.legacyRiskModels))_spLegacyRiskModels=raw.legacyRiskModels.filter(function(m){return m&&m.id}).map(function(m){return Object.assign({},m)});
   /* 风险模型已改为「按综合评分区间分级」：旧存档里的字段规则模型不再适用，
      统一迁移为默认的分数分级模型，避免页面出现无区间的空模型。 */
   if(Array.isArray(raw.riskModels)&&raw.riskModels.some(function(m){return m&&Array.isArray(m.bands)&&m.bands.length})){
     _spRiskModels=raw.riskModels.filter(function(m){return m&&Array.isArray(m.bands)&&m.bands.length}).map(function(m){
       return {id:m.id,name:m.name,desc:m.desc||'',on:m.on!==false,
-        bands:m.bands.map(function(b){return {min:Number(b.min),max:Number(b.max),level:b.level}})};
+        /* 旧存档只保证不重叠，可能有缺口；按行顺序重推最低分，使其成为从 0 起首尾相接的连续区间；历史自定义等级归一到固定三档 */
+        bands:spRiskBandsDerive(m.bands.map(function(b){return {max:Number(b.max),level:spRiskLevelCanon(b.level)}}))};
     });
   }else if(Array.isArray(raw.riskModels)&&raw.riskModels.length){
     _spLegacyRiskModels=raw.riskModels.map(function(m){return {id:m.id,name:m.name,desc:m.desc||'',on:m.on!==false,rules:m.rules||'',levels:m.levels||[]}});
@@ -6453,11 +6672,11 @@ window._spMetricPatients=function(id){
 };
 window._spWbQuery=function(){
   var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():''};
-  _wbFilters={q:g('spWbQ'),site:g('spWbSite'),city:g('spWbCity'),hospital:g('spWbHospital'),fu:g('spWbFu'),mp:g('spWbMp')};
+  _wbFilters={q:g('spWbQ'),site:g('spWbSite'),city:g('spWbCity'),fu:g('spWbFu'),mp:g('spWbMp')};
   spRefresh();
 };
 window._spWbReset=function(){
-  _wbFilters={q:'',site:'',city:'',hospital:'',fu:'',mp:''};spRefresh();
+  _wbFilters={q:'',site:'',city:'',fu:'',mp:''};spRefresh();
 };
 window._spOpenDetail=function(id){
   _spSnapDetailId=null;_wbDetail=id;spRefresh();
@@ -6465,43 +6684,7 @@ window._spOpenDetail=function(id){
   if(sc&&sc.scrollIntoView)sc.scrollIntoView({block:'start'});
 };
 window._spBackList=function(){
-  _spSnapDetailId=null;_wbDetail=null;_spEditEventId=null;spRefresh();
-};
-/* 画像详情就地编辑：进入后四块字段换成输入控件；保存写入覆盖层并记操作日志 */
-window._spEditStart=function(id){
-  var e=spQcEventById(id)||tumorEvents.filter(function(x){return x.id===id})[0];
-  if(!e)return;
-  _spEditEventId=id;spRefresh();
-};
-window._spEditCancel=function(){
-  _spEditEventId=null;spRefresh();
-};
-window._spEditSave=function(){
-  var e=spQcEventById(_spEditEventId)||tumorEvents.filter(function(x){return x.id===_spEditEventId})[0];
-  if(!e)return;
-  var inputs=document.querySelectorAll('[data-sp-qc-edit]'),changed=0,errors=[];
-  Array.prototype.forEach.call(inputs,function(el){
-    var key=el.getAttribute('data-sp-qc-edit');
-    var val=String(el.value||'').trim();
-    if(val==='')return; /* 留空代表不修改，避免把未填字段清掉 */
-    var err=spQcValidate(key,val);
-    if(err){errors.push(spProfileField(key).label+'：'+err);return}
-    var r=spProfileRead(e,key),before=spQcSuppOf(e,key)?spQcSuppOf(e,key).value:r.text;
-    /* 按数据值比较，而不是显示文本：数值字段显示带单位，不能据此判定“改了” */
-    var same=r.state==='valid'&&String(r.value)===val;
-    if(same)return;
-    spQcSuppSet(e,key,val);
-    spQcLogPush({action:'人工补录',patient:e.patient,eventId:e.id,tumor:spReportCardNo(e),field:spProfileField(key).label,
-      before:before,after:val,note:'画像详情就地编辑'});
-    changed++;
-  });
-  if(errors.length){
-    if(typeof toast==='function')toast('有字段未保存：'+errors.slice(0,3).join('；'),'error');
-    return;
-  }
-  _spEditEventId=null;
-  spRefresh();
-  if(typeof toast==='function')toast(changed?('已保存 '+changed+' 项修改并更新画像'):'没有需要保存的修改');
+  _spSnapDetailId=null;_wbDetail=null;spRefresh();
 };
 /* 多原发瘤例切换：只换当前查看的瘤例 id，页内上下文（总览队列/筛选）保持不变 */
 window._spSwitchTumor=function(id){
@@ -6531,6 +6714,8 @@ function spModal(title,bodyHtml,foot,width){
   return mask;
 }
 window._spCfgTabSwitch=function(t){
+  /* 映射规则已并入画像要素页签：旧书签或外部链接传 rule 时落到合并页 */
+  if(t==='rule')t='elem';
   /* 采集 / 建模两个页签已移除：旧书签或外部链接传进来时回落到第一步，避免空白面板 */
   if(!SP_CFG_TABS.some(function(x){return x.key===t}))t='dim';
   /* 从画像要素跨页返回采集核验时恢复上下文 */
@@ -6543,14 +6728,16 @@ window._spCfgTabSwitch=function(t){
     _spVerifyRun=Object.assign(_spVerifyRun,_spVerifyReturn.run||{});
     _spVerifyReturn=null;
   }
-  _spCfgTab=t;spRefresh();
+  _spCfgTab=t;
+  _spRiskEditingId=null;
+  spRefresh();
 };
 window._spOpenVerifyRules=function(){
   _spSub='config';_spCfgTab='check';
   if(typeof window.setActiveMenu==='function')window.setActiveMenu('sp-config');
   var box=document.getElementById('pageContainer');
   if(box)box.innerHTML=render('config');
-  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-config','事中核验规则库');
+  if(typeof window.updateBreadcrumb==='function')window.updateBreadcrumb('sp-config','质控规则配置');
   if(typeof window.scrollTo==='function')window.scrollTo(0,0);
 };
 /* ---- 采集核验交互 ---- */
@@ -6558,105 +6745,137 @@ function spVerifyReadDraft(){
   var g=spFormValue;
   var d=_spVerifyDraft||spVerifyNewDraft();
   d.name=g('spvf_name')||d.name;
+  d.scene=g('spvf_scene')||d.scene||'事中';
+  d.type=g('spvf_type2')||d.type;
   d.level=g('spvf_level2')||d.level;
   d.block=d.level==='严重'&&g('spvf_block')==='1';
   d.message=g('spvf_message')||d.message;
-  d.expr=g('spvf_expr')||d.expr;
+  d.field=g('spvf_field')||d.field;
+  if(d.type==='range'){d.min=g('spvf_min');d.max=g('spvf_max')}
   _spVerifyDraft=d;return d;
 }
 function spVerifyValidateDraft(d){
   if(!d.name)return '请填写规则名称';
-  if(!d.message)return '请填写提示信息';
-  if(!d.expr)return '请填写规则表达式';
-  var p=spVerifyParseExpr(d.expr);
-  if(!p)return '表达式读不懂，请按「字段 未记录」「字段 不在 0~120」的写法填，字段用下拉里的中文名';
-  if((p.op==='不在'||p.op==='在')&&!(Number(p.max)>Number(p.min)))return '区间要填数字，且最大值大于最小值';
+  if(!d.message)return '请填写修改建议';
+  if(d.type==='expr'||d.type==='empty'){
+    if(!d.expr||!String(d.expr).trim())return '请填写表达式';
+    var c=spVerifyExprCompile(d.expr);
+    if(c.err)return c.err;
+    return '';
+  }
+  var keys=spVerifyFieldsOf(d);
+  if(!keys.length)return '请选择校验字段';
+  if(d.type==='range'){
+    if(keys.length>1)return '数值范围只能选一个字段';
+    if(!spVerifyIsNumeric(keys[0]))return '该字段不是数值，选不了数值范围';
+    if(d.min===''||d.max===''||d.min==null||d.max==null)return '请填写最小值和最大值';
+    var min=Number(d.min),max=Number(d.max);
+    if(!Number.isFinite(min)||!Number.isFinite(max)||!(max>min))return '范围要填数字，且最大值大于最小值';
+  }
   return '';
 }
-/* 规则表单：弹窗承载（与质控规则配置同构），只返回栅格内的行，外面由 spVerifyFormWrap 包一层
-   条件只有一个来源——规则表达式；适用场景限定生效范围，质控模板用于归类查询。 */
+/* 规则表单：弹窗承载（与质控规则配置同构），只返回栅格内的行，外面由 spVerifyFormWrap 包一层。
+   三种类型：逻辑校验（自写表达式，点字段把 key 插入表达式）、数值范围（有值且在范围外命中）、
+   自定义表达式（兼容报告导入的 SQL 写法，纯文本框写条件，成立即命中）。 */
 function spVerifyFormBody(d){
   d = d || spVerifyNewDraft();
+  var isRange=d.type==='range';
+  var isExpr=d.type==='expr';
+  var isLogic=!isRange&&!isExpr;
+  var picked=spVerifyFieldsOf(d);
+  var field=d.field;
+  if(isRange&&(!field||!spVerifyIsNumeric(field)))field=spVerifyNumericDefault();
+  /* 数值范围必须有一个选中项，否则下拉看着有选项、读出来却是空 */
+  if(isRange&&!picked.length)picked=[field];
+  if(isRange&&!field)field=picked[0];
+  var curType=isRange?'range':(isExpr?'expr':'empty');
+  var typeOpts=SP_VERIFY_TYPES.map(function(x){return '<option value="'+x.v+'"'+(curType===x.v?' selected':'')+'>'+x.label+'</option>'}).join('');
+  var curScene=SP_VERIFY_SCENES.some(function(x){return x.v===d.scene})?d.scene:'事中';
+  var sceneOpts=SP_VERIFY_SCENES.map(function(x){return '<option value="'+esc(x.v)+'"'+(curScene===x.v?' selected':'')+'>'+esc(x.label)+'</option>'}).join('');
   var levelOpts=SP_VERIFY_LEVELS.map(function(x){return '<option'+(d.level===x.v?' selected':'')+'>'+x.v+'</option>'}).join('');
-  var sc=d.scenes||{};
-  /* 场景取值直接来自现有瘤例，避免写死一套和真实数据对不上的枚举 */
-  var siteList=[];
-  (typeof tumorEvents!=='undefined'?tumorEvents:[]).forEach(function(e){
-    var s=String((e&&e.site)||'').trim();
-    if(s&&siteList.indexOf(s)<0)siteList.push(s);
-  });
-  var siteOpts='<option value="">全部瘤种</option>'+siteList.map(function(x){
-    return '<option value="'+esc(x)+'"'+(sc.site===x?' selected':'')+'>'+esc(x)+'</option>'}).join('');
-  var stageList=['I期','II期','III期','IV期'];
-  var stageOpts='<option value="">全部分期</option>'+stageList.map(function(x){
-    return '<option value="'+x+'"'+(sc.stage===x?' selected':'')+'>'+x+'</option>'}).join('');
-  var tplOpts='<option value="">未归类</option>'+SP_VERIFY_TEMPLATES.map(function(x){
-    return '<option value="'+esc(x)+'"'+(d.template===x?' selected':'')+'>'+esc(x)+'</option>'}).join('');
-  var fieldOpts=SP_PROFILE_FIELDS.map(function(f){
-    return '<option value="'+esc(f.key)+'">'+esc(f.label)+'</option>'}).join('');
+  var exprText=esc(d.expr||'');
+  var logicFields='<div class="sp-form-row" style="grid-column:1 / -1"><label>校验字段（点击插入表达式）</label>'+spVerifyFieldsPicker(d.expr||'')+'</div>';
+  var exprRow=isExpr
+    ? '<div class="sp-form-row" style="grid-column:1 / -1"><label>表达式</label><textarea id="spvf_expr" rows="4" spellcheck="false" placeholder="例如：deathDate && !lastFu 或 age > 120 或 sex === \'男\' && site === \'宫颈\'">'+exprText+'</textarea></div>'
+    : '<div class="sp-form-row" style="grid-column:1 / -1"><label>校验表达式</label><textarea id="spvf_expr" rows="3" spellcheck="false" oninput="window._spVerifyExprMark()" placeholder="点击下方字段插入，再自行补充运算符和值，例如：lastfu === null 或 age > 120">'+exprText+'</textarea></div>'+logicFields;
+  var rangeRows='<div class="sp-form-row"><label>校验字段</label><select id="spvf_field">'+spVerifyObjectOptions(field,true)+'</select></div>'+
+    '<div class="sp-form-row"><label>数值范围</label><div style="display:flex;align-items:center;gap:8px"><input id="spvf_min" type="number" step="any" value="'+esc(d.min==null?'':d.min)+'" placeholder="最小值" style="flex:1"><span style="color:var(--color-text-muted)">–</span><input id="spvf_max" type="number" step="any" value="'+esc(d.max==null?'':d.max)+'" placeholder="最大值" style="flex:1"></div></div>';
   return '<div class="sp-form-row"><label>规则编号</label><input value="'+esc(d.id)+'" disabled></div>'+
-    '<div class="sp-form-row"><label>规则名称</label><input id="spvf_name" value="'+esc(d.name)+'" placeholder="如：末次随访日期未记录"></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>规则表达式</label>'+
-      '<div style="display:flex;gap:8px"><input id="spvf_expr" value="'+esc(spVerifyExprOf(d))+'" placeholder="末次随访日期 未记录" style="flex:1">'+
-      '<select id="spvf_exprfield" style="width:190px">'+fieldOpts+'</select>'+
-      '<button class="btn btn-ghost" onclick="window._spVerifyExprInsert()">插入字段</button></div>'+
-      '<small class="sp-form-hint">写法：<b>字段 未记录</b>（缺值命中）、<b>字段 不在 0~120</b>（有值且在区间外命中）、<b>字段 在 0~120</b>、<b>字段 &gt;= 18</b>。字段用下拉里的中文名。</small></div>'+
-    '<div class="sp-form-row"><label>适用瘤种</label><select id="spvf_scene_site">'+siteOpts+'</select></div>'+
-    '<div class="sp-form-row"><label>适用分期</label><select id="spvf_scene_stage">'+stageOpts+'</select></div>'+
-    '<div class="sp-form-row"><label>质控模板</label><select id="spvf_tplsel">'+tplOpts+'</select><small class="sp-form-hint">模板只用于归类和查询，不改变规则执行</small></div>'+
+    '<div class="sp-form-row"><label>规则名称</label><input id="spvf_name" maxlength="30" value="'+esc(d.name)+'" placeholder="如：末次随访日期未记录"></div>'+
+    '<div class="sp-form-row"><label>使用场景</label><select id="spvf_scene" title="仅作场景标记，不影响规则执行">'+sceneOpts+'</select></div>'+
+    '<div class="sp-form-row"><label>规则类型</label><select id="spvf_type2" onchange="window._spVerifyFormType(this.value)">'+typeOpts+'</select></div>'+
     '<div class="sp-form-row"><label>告警级别</label><select id="spvf_level2" onchange="window._spVerifyFormLevel(this.value)">'+levelOpts+'</select></div>'+
-    '<div class="sp-form-row"><label>自动拦截</label><select id="spvf_block"'+(d.level==='严重'?'':' disabled')+'><option value="0"'+(d.block?'':' selected')+'>关闭</option><option value="1"'+(d.block?' selected':'')+'>开启</option></select><small class="sp-form-hint">仅「严重」级别可开启</small></div>'+
+    (isRange?rangeRows:exprRow)+
+    '<div class="sp-form-row"><label>自动拦截</label><select id="spvf_block"'+(d.level==='严重'?'':' disabled')+'><option value="0"'+(d.block?'':' selected')+'>关闭</option><option value="1"'+(d.block?' selected':'')+'>开启</option></select></div>'+
     '<div class="sp-form-row"><label>状态</label><select id="spvf_status2"><option value="0"'+(!d.on?' selected':'')+'>停用</option><option value="1"'+(d.on?' selected':'')+'>启用</option></select></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>提示信息</label><textarea id="spvf_message" rows="3" placeholder="命中时展示给采集人员的说明">'+esc(d.message)+'</textarea></div>'+
-    (d.id&&_spVerifyRules.some(function(r){return r.id===d.id})
-      ? '<div class="sp-form-row" style="grid-column:1 / -1"><label>本次调整说明</label><input id="spvf_note" value="" placeholder="写清为什么改，会记入版本历史"><small class="sp-form-hint">保存后版本号 +1，历史版本与说明保留可查</small></div>'
-      : '');
+    '<div class="sp-form-row" style="grid-column:1 / -1"><label>修改建议</label><textarea id="spvf_message" rows="3" placeholder="命中时展示给采集人员的修改建议">'+esc(d.message)+'</textarea></div>';
 }
 function spVerifyFormWrap(d){return '<div class="sp-form-grid">'+spVerifyFormBody(d)+'</div>'}
 function spVerifyFormRead(){
   var g=spFormValue;
   var d=Object.assign({},window._spVerifyFormState||spVerifyNewDraft());
   if(!document.getElementById('spvf_name'))return d;
-  d.name=g('spvf_name');d.level=g('spvf_level2')||d.level;
+  d.name=g('spvf_name');
+  d.scene=g('spvf_scene')||d.scene||'事中';
+  d.type=g('spvf_type2')==='range'?'range':(g('spvf_type2')==='expr'?'expr':'empty');
+  d.level=g('spvf_level2')||d.level;
   d.block=d.level==='严重'&&g('spvf_block')==='1';
+  if(d.type==='range'){
+    d.expr='';
+    d.field=g('spvf_field');
+    d.fields=d.field?[d.field]:[];
+    d.min=g('spvf_min');
+    d.max=g('spvf_max');
+  }else{
+    /* 逻辑校验与自定义表达式：保存用户写的表达式，归属字段从表达式里的字段名解析 */
+    d.expr=g('spvf_expr');
+    d.fields=spVerifyExprFields(d.expr);
+    d.field=d.fields[0]||'';
+    d.min='';d.max='';
+  }
   d.message=g('spvf_message');
   d.on=g('spvf_status2')==='1';
-  d.expr=g('spvf_expr');
-  d.template=g('spvf_tplsel');
-  d.scenes={site:g('spvf_scene_site'),stage:g('spvf_scene_stage')};
-  var noteEl=document.getElementById('spvf_note');
-  if(noteEl)d._note=String(noteEl.value||'').trim();
-  var p=spVerifyParseExpr(d.expr);
-  if(p)spVerifyApplyExpr(d,p);
   window._spVerifyFormState=d;
   return d;
 }
-/* 插入字段：把下拉里的中文名填进表达式，用户接着写操作符 */
-window._spVerifyExprInsert=function(){
-  var sel=document.getElementById('spvf_exprfield');
-  var box=document.getElementById('spvf_expr');
-  if(!sel||!box)return;
-  var opt=Array.prototype.slice.call(sel.options||[]).filter(function(o){return o.selected})[0];
-  var label=opt?String(opt.textContent||'').trim():'';
-  if(!label)return;
-  var cur=String(box.value||'').trim();
-  box.value=cur?(cur.replace(/\s+$/,'')+' '+label):(label+' ');
-  box.focus();
-};
 function spVerifyOpenForm(d,isEdit){
   window._spVerifyFormState=Object.assign({},d);
-  spModal(isEdit?'编辑核验规则 · '+d.id:'新增核验规则',spVerifyFormWrap(d),
+  spModal(isEdit?'编辑质控规则 · '+d.id:'新增质控规则',spVerifyFormWrap(d),
     '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spVerifyFormSave('+(isEdit?1:0)+')">保存</button>');
 }
 window._spVerifyAdd=function(){ spVerifyOpenForm(spVerifyNewDraft(),false); };
+/* ---- 从「质控规则与模板优化配置」报告把规则配置进事中核验规则库 ---- */
+window.spVerifyImportStateOf=function(srcId){
+  var hit=_spVerifyRules.filter(function(r){return r&&r.srcId===srcId})[0];
+  return hit?{id:hit.id,on:!!hit.on}:null;
+};
+window.spVerifyImportFromOptimize=function(opt){
+  opt=opt||{};
+  var src=String(opt.srcId||'');
+  if(!src)return {ok:false,msg:'缺少来源规则编号，无法配置'};
+  var exist=window.spVerifyImportStateOf(src);
+  if(exist)return {ok:false,dup:true,id:exist.id,msg:'该规则已在规则列表（'+exist.id+'），无需重复配置'};
+  var rec={
+    id:spVerifyNextId(),name:String(opt.name||src),expr:String(opt.expr||''),
+    /* 报告带过来的就是一段表达式文本：直接落成「自定义表达式」规则，能执行也能再编辑 */
+    type:String(opt.expr||'')?'expr':'empty',field:'',min:'',max:'',scene:'事中',
+    level:'警告',block:false,on:opt.enabled!==false,tested:false,
+    /* 修改建议是保存时的必填项，报告里没带就补一句兜底，否则导入的规则一编辑就存不回去 */
+    message:String(opt.note||('来自「质控规则与模板优化配置」'+src+'：'+String(opt.name||src)+' 条件成立，请核对原始记录')),
+    srcId:src
+  };
+  _spVerifyRules.push(rec);
+  spMetaSave();
+  if(typeof spRefresh==='function')spRefresh();
+  return {ok:true,id:rec.id};
+};
 window._spVerifyEdit=function(id){
   var r=_spVerifyRules.filter(function(x){return x.id===id})[0];if(!r)return;
   spVerifyOpenForm(Object.assign({},r),true);
 };
-/* 类型切换已由表达式取代；保留函数名给旧测试与调用方，改为按表达式写回类型 */
 window._spVerifyFormRefresh=function(){
   var d=spVerifyFormRead();
-  var box=document.getElementById('spvf_expr');
+  var box=document.getElementById('spvf_type2');
   if(!box)return;
   var grid=box.closest('.sp-form-grid');
   if(!grid)return;
@@ -6665,10 +6884,9 @@ window._spVerifyFormRefresh=function(){
 };
 window._spVerifyFormType=function(type){
   var d=spVerifyFormRead();
-  var label=spVerifyFieldLabel(d.field);
-  d.expr=type==='range'?(label+' 不在 0~120'):(label+' 未记录');
-  var p=spVerifyParseExpr(d.expr);if(p)spVerifyApplyExpr(d,p);
-  var box=document.getElementById('spvf_expr');
+  d.type=type==='range'?'range':(type==='expr'?'expr':'empty');
+  if(d.type==='range'&&(!d.field||!spVerifyIsNumeric(d.field)))d.field=spVerifyNumericDefault();
+  var box=document.getElementById('spvf_type2');
   if(!box)return;
   var grid=box.closest('.sp-form-grid');
   if(!grid)return;
@@ -6692,43 +6910,17 @@ window._spVerifyFormSave=function(isEdit){
   var d=spVerifyFormRead();
   var err=spVerifyValidateDraft(d);if(err){toast(err,'error');return;}
   var hit=_spVerifyRules.filter(function(r){return r.id===d.id})[0];
-  var note=String(d._note||'').trim();delete d._note;
-  if(hit){
-    /* 保存即迭代：旧值进版本历史，说明写清这次为什么改，供后续查询和回溯对比 */
-    hit.versions=Array.isArray(hit.versions)?hit.versions:[];
-    hit.versions.push({ver:Number(hit.ver)||1,at:spToday(),note:note||'（未填写说明）',
-      name:hit.name,expr:spVerifyExprOf(hit),scenes:Object.assign({},hit.scenes||{}),
-      template:hit.template||'',level:hit.level,block:!!hit.block,message:hit.message,on:!!hit.on});
-    Object.keys(d).forEach(function(k){hit[k]=d[k]});
-    hit.ver=(Number(hit.ver)||1)+1;
-  }else{
-    var rec=Object.assign({},d);rec.ver=1;rec.versions=[];_spVerifyRules.push(rec);
-  }
+  if(hit)Object.keys(d).forEach(function(k){hit[k]=d[k]});
+  else _spVerifyRules.push(Object.assign({},d));
   spMetaSave();
   document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   spRefresh();
-  toast(isEdit?('规则 '+d.id+' 已更新到 v'+((hit&&hit.ver)||1)):('新增规则 '+d.id+' 成功'));
-};
-/* 版本历史：只读展示每个版本的说明与表达式，可把任一版本装回表单再保存为新版本 */
-window._spVerifyHistory=function(id){
-  var r=_spVerifyRules.filter(function(x){return x.id===id})[0];if(!r)return;
-  var vers=(r.versions||[]).slice().reverse();
-  var cur='<tr><td>v'+(Number(r.ver)||1)+'</td><td>'+esc(spToday())+'</td><td class="txt">当前</td>'+
-    '<td class="txt">'+esc(spVerifyExprOf(r))+'</td><td class="txt">'+esc(spVerifySceneText(r))+'</td><td class="txt">'+esc(r.template||'未归类')+'</td></tr>';
-  var old=vers.map(function(v){
-    return '<tr><td>v'+esc(v.ver)+'</td><td>'+esc(v.at||'')+'</td><td class="txt">'+esc(v.note||'')+'</td>'+
-      '<td class="txt">'+esc(v.expr||'')+'</td><td class="txt">'+esc(spVerifySceneText(v))+'</td><td class="txt">'+esc(v.template||'未归类')+'</td></tr>';
-  }).join('');
-  var body='<div class="sp-cfg-summary"><span>规则<b>'+esc(r.id)+' '+esc(r.name)+'</b></span><span>当前版本<b>v'+(Number(r.ver)||1)+'</b></span><span>历史<b>'+vers.length+' 个</b></span></div>'+
-    '<div class="sp-table-wrap"><table class="data-table" style="min-width:780px"><thead><tr><th style="width:60px">版本</th><th style="width:100px">保存日期</th><th class="txt">本次调整说明</th><th class="txt">规则表达式</th><th style="width:110px">适用场景</th><th style="width:110px">质控模板</th></tr></thead><tbody>'+cur+old+'</tbody></table></div>'+
-    '<div class="sp-cfg-hint">每次保存都会把修改前的内容记入历史，说明用于追溯为什么改；历史版本只读。</div>';
-  spModal('版本历史 · '+r.id,body,'<button class="btn btn-ghost" data-sp-close>关闭</button>',880);
+  toast(isEdit?('规则 '+d.id+' 已更新'):('新增规则 '+d.id+' 成功'));
 };
 /* 试运行：弹窗承载命中清单，不在列表页常驻 */
 window._spVerifyTrial=function(){
   var total=_spVerifyRules.filter(function(r){return r.on}).length;
   var body='<div class="sp-cfg-summary"><span>运行范围<b>'+esc(spScopeLabel())+'</b></span><span>参与规则<b>'+total+' 条启用规则</b></span></div>'+
-    '<div style="font-size:12px;color:var(--color-text-muted);margin-bottom:12px">在当前画像数据上执行启用规则，确认规则能否命中预期记录；结果仅用于验证。</div>'+
     '<div id="spvf_trial_out"><div class="sp-chart-empty">点下方「开始核验」查看结果</div></div>';
   spModal('试运行核验规则',body,
     '<button class="btn btn-ghost" data-sp-close>关闭</button><button class="btn btn-primary" onclick="window._spVerifyTrialRun()">开始核验</button>',960);
@@ -6751,10 +6943,10 @@ window._spVerifyTrialRun=function(){
 };
 window._spVerifyFilterSet=function(){
   var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():''};
-  _spVerifyFilter={type:g('spvf_type'),level:g('spvf_level'),status:g('spvf_status'),template:g('spvf_tplf'),q:g('spvf_q')};
+  _spVerifyFilter={type:g('spvf_type'),level:g('spvf_level'),status:g('spvf_status'),q:g('spvf_q')};
   spRefresh();
 };
-window._spVerifyFilterReset=function(){_spVerifyFilter={type:'',level:'',status:'',template:'',q:''};spRefresh()};
+window._spVerifyFilterReset=function(){_spVerifyFilter={type:'',level:'',status:'',q:''};spRefresh()};
 
 /* ---- NLP 记录：关键字查询 / 明细 / 导出 CSV ---- */
 function spNlpCsv(v){v=String(v==null?'':v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}
@@ -6799,7 +6991,7 @@ window._spVerifyView=function(id){
     spKv('规则编号',r.id)+spKv('规则名称',r.name)+spKv('类型',r.type==='range'?'数值范围':'逻辑校验')+
     spKv('核验对象',spVerifyObjectText(r))+spKv('条件',spVerifyConditionText(r))+spKv('告警级别',r.level)+
     spKv('触发次数',viewCount+' 例')+spKv('自动拦截',r.block&&r.level==='严重'?'开':'关')+spKv('状态',r.on?'启用':'停用')+
-    '</div><div style="margin-top:12px"><b>提示信息</b><div>'+esc(r.message||'—')+'</div></div>';
+    '</div><div style="margin-top:12px"><b>修改建议</b><div>'+esc(r.message||'—')+'</div></div>';
   spModal('核验规则 · '+r.id,body,'<button class="btn btn-ghost" data-sp-close>关闭</button>');
 };
 window._spVerifyGoElement=function(id){
@@ -6825,24 +7017,45 @@ function spVerifyDoRun(rules,set){
 }
 window._spVerifyRun=function(){ window._spVerifyTrial(); };
 /* ---- 数据源配置：接口参数 / 字段映射 / 频率 / 异常策略 / 保障开关 ---- */
+window._spDsSystemAdd=function(){_spDsNewOpen=!_spDsNewOpen;spRefresh();};
+window._spDsSystemCancelNew=function(){_spDsNewOpen=false;spRefresh();};
+window._spDsSystemDel=function(s){
+  if(!Object.prototype.hasOwnProperty.call(_spDsCfg.systems,s))return;
+  var used=_spDsCfg.mappings.filter(function(m){return m.source===s}).length;
+  if(used){toast('系统「'+s+'」已被 '+used+' 条字段映射引用，不能删除；请先调整或删除相关映射','error');return;}
+  delete _spDsCfg.systems[s];
+  spRefresh();spMetaSave();toast('系统 '+s+' 已删除');
+};
 window._spDsSystemsSave=function(){
-  SP_DS_SYSTEMS.forEach(function(s){
-    var v=_spDsCfg.systems[s];
-    v.url=spDsInputVal('spds_url_'+s);
-    v.method=spDsInputVal('spds_method_'+s)==='POST'?'POST':'GET';
+  var names=spDsSystemNames(),updates={};
+  names.forEach(function(s){
+    var url=spDsInputVal('spds_url_'+s);
     var to=Number(spDsInputVal('spds_to_'+s));
-    v.timeout=Number.isFinite(to)&&to>=1&&to<=600?to:30;
-    v.token=spDsInputVal('spds_token_'+s);
-    v.on=!!v.url;
+    updates[s]={url:url,method:spDsInputVal('spds_method_'+s)==='POST'?'POST':'GET',
+      timeout:Number.isFinite(to)&&to>=1&&to<=600?to:30,token:spDsInputVal('spds_token_'+s),on:!!url};
   });
-  var on=SP_DS_SYSTEMS.filter(function(s){return _spDsCfg.systems[s].on}).map(function(s){return s}).join('、')||'无';
+  var newName='';
+  if(_spDsNewOpen){
+    newName=spDsInputVal('spds_name_new').toUpperCase();
+    if(!newName){toast('请填写系统名称','error');return;}
+    if(!SP_DS_NAME_RE.test(newName)){toast('系统名称须以大写英文字母开头，2–24 位，仅含大写字母、数字、下划线','error');return;}
+    if(Object.prototype.hasOwnProperty.call(_spDsCfg.systems,newName)){toast('系统「'+newName+'」已存在','error');return;}
+    var nurl=spDsInputVal('spds_url_new');
+    var nto=Number(spDsInputVal('spds_to_new'));
+    updates[newName]={url:nurl,method:spDsInputVal('spds_method_new')==='POST'?'POST':'GET',
+      timeout:Number.isFinite(nto)&&nto>=1&&nto<=600?nto:30,token:spDsInputVal('spds_token_new'),on:!!nurl};
+  }
+  names.forEach(function(s){_spDsCfg.systems[s]=updates[s]});
+  if(_spDsNewOpen)_spDsCfg.systems[newName]=updates[newName];
+  _spDsNewOpen=false;
+  var on=spDsSystemNames().filter(function(s){return _spDsCfg.systems[s].on}).join('、')||'无';
   spRefresh();toast('接口参数已保存，启用：'+on);spMetaSave();
 };
 window._spDsMapSave=function(){
-  var rows=[],ok=true;
+  var rows=[],ok=true,systems=spDsSystemNames();
   _spDsCfg.mappings.forEach(function(m,i){
     var src=spDsInputVal('spdm_src_'+i),sf=spDsInputVal('spdm_sf_'+i),df=spDsInputVal('spdm_df_'+i);
-    if(!sf||!df){ok=false;return;}
+    if(!sf||!df||systems.indexOf(src)<0){ok=false;return;}
     if(rows.some(function(r){return r.srcField===sf&&r.dstField===df})){ok=false;return;}
     rows.push({source:src,srcField:sf,dstField:df});
   });
@@ -6851,8 +7064,10 @@ window._spDsMapSave=function(){
   spRefresh();toast('字段映射已保存（'+rows.length+' 条）');spMetaSave();
 };
 window._spDsMapAdd=function(){
+  var names=spDsSystemNames();
+  if(!names.length){toast('请先新增数据源系统','error');return;}
   if(_spDsCfg.mappings.length>=50){toast('字段映射最多 50 条','error');return;}
-  _spDsCfg.mappings.push({source:'HIS',srcField:'',dstField:''});
+  _spDsCfg.mappings.push({source:names[0],srcField:'',dstField:''});
   spRefresh();
 };
 window._spDsMapDel=function(i){
@@ -6860,9 +7075,11 @@ window._spDsMapDel=function(i){
 };
 window._spDsFreqSave=function(){
   var mode=spDsInputVal('spds_freq_mode');
-  if(SP_DS_FREQ_MODES.indexOf(mode)<0){toast('请选择采集频率','error');return;}
+  if(SP_DS_FREQ_MODES.indexOf(mode)<0){toast('采集频率最低为每日一次，不支持实时或每小时','error');return;}
+  var ivRaw=spDsInputVal('spds_freq_iv'),iv=Number(ivRaw);
+  if(!ivRaw||!Number.isInteger(iv)||iv<SP_DS_FREQ_MIN_HOURS||iv>SP_DS_FREQ_MAX_HOURS){toast('最小间隔须为 24–168 之间的整数（最低每日一次）','error');return;}
   _spDsCfg.freq.mode=mode;
-  _spDsCfg.freq.interval=spDsNumVal('spds_freq_iv',24);
+  _spDsCfg.freq.interval=iv;
   spRefresh();toast('采集频率已保存：'+mode);spMetaSave();
 };
 window._spDsErrSave=function(){
@@ -6878,203 +7095,322 @@ window._spDsGuaranteeSave=function(){
   _spDsCfg.reliable=spDsInputVal('spds_rb')==='开启';
   spRefresh();toast('保障开关已保存');spMetaSave();
 };
-window._spWeightsSave=function(){
-  var ok=true;
-  _spWeights.forEach(function(w){
-    var el=document.getElementById('spw_'+w.dim);if(!el)return;
-    var v=Number(el.value);if(isNaN(v)||v<0||v>100){ok=false;return;}
-    w.w=v;
-  });
-  if(!ok){toast('权重须为 0–100 之间的整数','error');return;}
-  var total=spWeightTotal();
-  if(total!==100){toast('各维度权重合计须为 100%，当前为 '+total+'%','error');return;}
-  spRefresh();toast('维度权重已保存（合计 100%）');spMetaSave();
-};
-/* ---- 智能评分规则 CRUD ---- */
-window._spScoreRulesSave=function(){
-  var ok=true;
-  _spScoreRules.forEach(function(r){
-    var el=document.getElementById('srs_'+r.id);if(!el)return;
-    var v=Number(String(el.value||'').trim());
-    if(!Number.isFinite(v)||v<0||v>100){ok=false;return;}
-    r.base=v;
-  });
-  if(!ok){toast('分值须为 0–100 之间的整数','error');return;}
-  spRefresh();toast('评分规则分值已保存');spMetaSave();
-};
+/* 权重不再单独保存：随维度定义的新增 / 编辑 / 停用 / 启用一并配置并校验（见 spDimWeightDraft）。 */
+function spScoreRuleNextId(){
+  var n=1;
+  _spScoreRules.forEach(function(r){var m=/(\d+)$/.exec(r.id||'');if(m)n=Math.max(n,parseInt(m[1],10)+1)});
+  return 'SR'+String(n).padStart(2,'0');
+}
+/* ---- 智能评分规则 CRUD：评分项只决定所属维度内的达标得分，维度权重在「维度定义」中配置 ---- */
 function spScoreRuleFormBody(r){
-  var dimOpts='<option value="">— 不指定 —</option>'+spDimNames(false).map(function(d){
-    return '<option value="'+esc(d)+'"'+(r&&r.dim===d?' selected':'')+'>'+esc(d)+'</option>';
+  var dims=spDimNames(true);r=r||{};
+  if(!dims.length)return '<div style="padding:8px 0;color:var(--color-text-muted)">暂无启用维度</div>';
+  var dim=r.dim&&dims.indexOf(r.dim)>=0?r.dim:dims[0],selected=r.elements||[];
+  var opts=dims.map(function(d){return '<option value="'+esc(d)+'"'+(d===dim?' selected':'')+'>'+esc(d)+'</option>'}).join('');
+  var groups=dims.map(function(d){
+    var els=_spElements.filter(function(el){return el.dim===d&&el.on&&spElemFieldKey(el)});
+    var checks=els.length?els.map(function(el){
+      return '<label style="display:inline-flex;align-items:center;gap:6px;margin:0 18px 8px 0;font-weight:500;cursor:pointer"><input type="checkbox" class="spf-srel" data-dim="'+esc(d)+'" value="'+esc(el.id)+'"'+(selected.indexOf(el.id)>=0?' checked':'')+'> '+esc(el.name)+'</label>';
+    }).join(''):'<span style="color:var(--color-text-muted)">该维度暂无启用且已配置有效映射的画像要素</span>';
+    return '<div class="spf-srgroup" data-dim="'+esc(d)+'" style="'+(d===dim?'':'display:none')+'">'+checks+'</div>';
   }).join('');
-  var missOpts=SP_SCORE_RULE_LEVELS.map(function(l){return '<option'+(r&&r.miss===l?' selected':'')+'>'+esc(l)+'</option>'}).join('');
   return '<div class="sp-form-grid">'+
-    '<div class="sp-form-row"><label>评分项</label><input id="spf_sritem" placeholder="如：患者基础信息完整" value="'+(r?esc(r.item||''):'')+'"></div>'+
-    '<div class="sp-form-row"><label>所属维度</label><select id="spf_srdim">'+dimOpts+'</select></div>'+
-    '<div class="sp-form-row"><label>分值</label><input id="spf_srbase" type="number" min="0" max="100" step="1" placeholder="如：20" value="'+(r?(Number(r.base)||0):'')+'"></div>'+
-    '<div class="sp-form-row"><label>未达标处理</label><select id="spf_srmiss">'+missOpts+'</select></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>评分标准</label><input id="spf_srstandard" placeholder="如：性别、年龄、户籍、医保均有效记录" value="'+(r?esc(r.standard||''):'')+'"></div>'+
-  '</div>';
+    '<div class="sp-form-row"><label>评分项编号</label><input id="spf_srid" placeholder="如：SR18（留空自动生成）" value="'+(r.id?esc(r.id):'')+'"'+(r.id?' disabled':'')+'></div>'+
+    '<div class="sp-form-row"><label>评分项名称</label><input id="spf_srname" placeholder="如：首次治疗日期有效" value="'+(r.name?esc(r.name):'')+'"></div>'+
+    '<div class="sp-form-row"><label>所属维度</label><select id="spf_srdim" onchange="window._spScoreRuleDimChange()">'+opts+'</select></div>'+
+    '<div class="sp-form-row"><label>评分项分值</label><input id="spf_srbase" type="number" min="1" max="100" step="1" placeholder="维度内相对分值" value="'+(Number(r.base)>0?Number(r.base):'')+'"></div>'+
+    '<div class="sp-form-row" style="grid-column:1 / -1"><label>判定要素</label>'+groups+'</div>'+
+    '</div>';
 }
 window._spScoreRuleAdd=function(){
-  spModal('新增评分项',spScoreRuleFormBody(null),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spScoreRuleSubmit()">保存</button>');
+  spModal('新增评分项',spScoreRuleFormBody(null),'<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spScoreRuleSubmit()">保存</button>');
 };
-window._spScoreRuleEdit=function(id){
-  var r=_spScoreRules.filter(function(x){return x.id===id})[0];if(!r)return;
-  spModal('编辑评分项 · '+id,spScoreRuleFormBody(r),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spScoreRuleSubmit(\''+esc(id)+'\')">保存</button>');
+window._spScoreRuleDimChange=function(){
+  var sel=document.getElementById('spf_srdim'),dim=sel?spSelectText('spf_srdim'):'';
+  if(!dim&&sel)dim=String(sel.value||'');
+  document.querySelectorAll('.spf-srgroup').forEach(function(g){g.style.display=g.getAttribute('data-dim')===dim?'':'none'});
 };
-window._spScoreRuleSubmit=function(id){
+window._spScoreRuleSubmit=function(){
   var g=function(x){var el=document.getElementById(x);return el?String(el.value||'').trim():''};
-  var item=g('spf_sritem'),base=Number(g('spf_srbase'));
-  if(!item){toast('请填写评分项名称','error');return;}
-  if(!Number.isFinite(base)||base<0||base>100){toast('分值须为 0–100 之间的整数','error');return;}
-  var rec={item:item,dim:g('spf_srdim'),base:base,standard:g('spf_srstandard'),miss:g('spf_srmiss')||'未达标扣分'};
-  if(id){
-    var r=_spScoreRules.filter(function(x){return x.id===id})[0];if(!r)return;
-    Object.keys(rec).forEach(function(k){r[k]=rec[k]});
-    toast('评分项 '+id+' 已更新');
-  }else{
-    var n=1;_spScoreRules.forEach(function(x){var m=/(\d+)$/.exec(x.id||'');if(m)n=Math.max(n,parseInt(m[1],10)+1)});
-    var nid='SR'+String(n).padStart(2,'0');
-    _spScoreRules.push(Object.assign({id:nid,on:true},rec));
-    toast('新增评分项 '+nid+' 成功');
-  }
+  var rid=g('spf_srid')||spScoreRuleNextId();
+  if(!/^[A-Za-z0-9_-]{2,24}$/.test(rid)){toast('评分项编号须为 2–24 位字母、数字、下划线或短横线','error');return;}
+  if(_spScoreRules.some(function(r){return r.id===rid})){toast('评分项编号已存在','error');return;}
+  var name=g('spf_srname');if(!name){toast('请填写评分项名称','error');return;}
+  var dim=g('spf_srdim');var d=spDimOf(dim);if(!d||!d.on){toast('请选择已启用的所属维度','error');return;}
+  var base=Number(g('spf_srbase'));
+  if(!Number.isInteger(base)||base<1||base>100){toast('评分项分值须为 1–100 的整数','error');return;}
+  var targets=Array.from(document.querySelectorAll('.spf-srel')).filter(function(b){return b.checked&&b.getAttribute('data-dim')===dim}).map(function(b){return b.value});
+  if(!targets.length){toast('请至少选择一个判定要素','error');return;}
+  var bad=targets.filter(function(eid){var el=spElemById(eid);return !(el&&el.on&&el.dim===dim&&spElemFieldKey(el))});
+  if(bad.length){toast('所选判定要素已停用或缺少有效映射，请重新选择','error');return;}
+  _spScoreRules.push({id:rid,dim:dim,name:name,base:base,elements:targets,on:true});
+  toast('新增评分项 '+rid+' 成功');
   document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   spRefresh();spMetaSave();
 };
-window._spScoreRuleToggle=function(id){
-  var r=_spScoreRules.filter(function(x){return x.id===id})[0];if(!r)return;
-  r.on=!r.on;spRefresh();toast('评分项 '+id+' 已'+(r.on?'启用':'停用'));spMetaSave();
-};
-/* 切换频率时只显示相关的执行日 / 时点控件（不改配置，保存才生效） */
+/* 切换频率时只显示相关的执行日控件（全部频率均执行时点；不改配置，保存才生效） */
 window._spUpdateFreqChange=function(v){
-  var week=document.getElementById('spf_upweek_row'),day=document.getElementById('spf_upday_row'),time=document.getElementById('spf_uptime_row');
+  var week=document.getElementById('spf_upweek_row'),day=document.getElementById('spf_upday_row');
   if(week)week.style.display=v==='每周'?'':'none';
   if(day)day.style.display=v==='每月'?'':'none';
-  if(time)time.style.display=v==='实时'?'none':'';
 };
-/* 读下拉：优先取选中项文本，避免不同 DOM 实现下 .value 为空 */
+/* 读下拉：优先读取浏览器当前选中项，不能把已失效的 selected 属性当成选中状态 */
 function spSelectText(id){
   var el=document.getElementById(id);if(!el)return '';
   if(el.tagName==='SELECT'){
-    var opt=Array.prototype.slice.call(el.options||[]).filter(function(o){return o.selected||o.hasAttribute('selected')})[0];
+    var opts=Array.prototype.slice.call(el.options||[]);
+    var opt=(typeof el.selectedIndex==='number'&&el.selectedIndex>=0&&el.options[el.selectedIndex])||opts.filter(function(o){return o.selected})[0]||opts.filter(function(o){return o.hasAttribute&&o.hasAttribute('selected')})[0];
     if(opt)return String(opt.textContent||'').trim();
     return String(el.value||'').trim();
   }
   return String(el.value||'').trim();
 }
 window._spUpdateFreqSave=function(){
-  var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():''};
-  g=spSelectText;
+  var g=spSelectText;
   var freq=g('spf_upfreq');
-  if(SP_UPDATE_FREQS.indexOf(freq)<0){toast('请选择刷新频率','error');return;}
+  if(SP_UPDATE_FREQS.indexOf(freq)<0){toast('刷新频率最低为每日一次，不支持实时','error');return;}
   var time=g('spf_uptime')||'02:00';
-  if(freq!=='实时'&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){toast('执行时点格式须为 HH:MM','error');return;}
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){toast('执行时点格式须为 HH:MM','error');return;}
   var day=Number(g('spf_upday'))||1;
   if(freq==='每月'&&(day<1||day>28)){toast('每月执行日须在 1–28 之间','error');return;}
   _spUpdateFreq={freq:freq,time:time,weekday:g('spf_upweek')||'周一',day:day};
   spRefresh();toast('画像更新频率已保存：'+spUpdateFreqText());spMetaSave();
 };
-window._spScoreAlertSave=function(){
-  var el=document.getElementById('spScoreAlert');
-  var v=el?Number(String(el.value||'').trim()):NaN;
-  if(!Number.isFinite(v)||v<0||v>100){toast('警戒线须为 0–100 之间的分数','error');return;}
-  _spScoreAlert.score=v;
-  spRefresh();toast('评分警戒线已保存：低于 '+v+' 分告警');spMetaSave();
-};
-/* ---- 风险评估模型 CRUD ---- */
-function spRiskFormBody(m){
-  var bands=(m&&m.bands?m.bands.slice():[]).sort(function(a,b){return a.min-b.min});
-  if(!bands.length)bands=[{min:0,max:59.9,level:'高危'},{min:60,max:79.9,level:'中危'},{min:80,max:100,level:'低危'}];
-  var lvlOpts=function(cur){return SP_RISK_LEVELS.map(function(l){return '<option'+(cur===l?' selected':'')+'>'+esc(l)+'</option>'}).join('')};
-  var rows=bands.map(function(b,i){
-    return '<tr data-band="'+i+'">'+
-      '<td><input class="rm-min" type="number" min="0" max="100" step="0.1" value="'+b.min+'" style="width:84px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"></td>'+
-      '<td><input class="rm-max" type="number" min="0" max="100" step="0.1" value="'+b.max+'" style="width:84px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"></td>'+
-      '<td><select class="rm-level" style="height:34px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px">'+lvlOpts(b.level)+'</select></td>'+
-      '<td><button type="button" class="btn btn-ghost btn-xs" onclick="window._spRiskBandDel('+i+')">删除</button></td></tr>';
-  }).join('');
-  return '<div class="sp-form-grid">'+
-    '<div class="sp-form-row"><label>模型编号</label><input id="spf_rmid" placeholder="如：RM-BASE" value="'+(m?esc(m.id):'')+'"'+(m?' disabled':'')+'></div>'+
-    '<div class="sp-form-row"><label>模型名称</label><input id="spf_rmname" placeholder="如：画像完整度风险" value="'+(m?esc(m.name):'')+'"></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>模型说明</label><input id="spf_rmdesc" placeholder="如：按综合评分分级" value="'+(m?esc(m.desc||''):'')+'"></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>分数区间 ⇒ 风险等级<small style="color:var(--color-text-muted);font-weight:400">（按综合评分落入的区间取等级，区间不得重叠）</small></label>'+
-      '<div class="sp-table-wrap"><table class="data-table" style="min-width:420px"><thead><tr><th style="width:110px">最低分</th><th style="width:110px">最高分</th><th style="width:130px">等级</th><th style="width:80px">操作</th></tr></thead>'+
-      '<tbody id="spf_rmbands">'+rows+'</tbody></table></div>'+
-      '<div style="margin-top:8px"><button type="button" class="btn btn-outline btn-sm" onclick="window._spRiskBandAdd()">增加区间</button></div></div>'+
-    '</div>';
+/* ---- 风险评估模型：已有卡片默认只读，点「编辑」后解锁区间与等级，用「保存 / 取消」返回只读；不提供新增、删除区间或启停入口 ---- */
+/* 一行一个完整的分数区间 [起始分 ～ 结束分]：只读态展示文本与等级徽标，编辑态才渲染输入框和等级下拉 */
+function spRiskBandRow(b,tid,editing){
+  var t=esc(tid||'new');
+  var mnText=(typeof b.min==='number'&&isFinite(b.min))?esc(spRiskFmt(b.min)):'—';
+  var mxText=(typeof b.max==='number'&&isFinite(b.max))?esc(spRiskFmt(b.max)):'—';
+  if(!editing){
+    return '<tr><td><span class="rm-view-range" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-family:var(--font-num);font-weight:600">'+mnText+' ～ '+mxText+' 分</span></td>'+
+      '<td>'+spRiskLevelBadge(b.level)+'</td></tr>';
+  }
+  var inputStyle='width:86px;height:34px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px;font-family:var(--font-num);text-align:center';
+  var handler=' oninput="window._spRiskBandsSync(\''+t+'\')"';
+  return '<tr>'+
+    '<td><span class="rm-range" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap">'+
+      '<input type="number" class="rm-min" aria-label="分数区间起始分" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off" title="本风险等级分数区间的起始分（含本分），须与上一行结束分 +0.1 分首尾相接" value="'+mnText+'"'+handler+' style="'+inputStyle+'">'+
+      '<span style="color:var(--color-text-muted)">～</span>'+
+      '<input type="number" class="rm-max" aria-label="分数区间结束分" min="0" max="100" step="0.1" inputmode="decimal" autocomplete="off" title="本风险等级分数区间的结束分（含本分），须与下一行起始分 −0.1 分首尾相接" value="'+mxText+'"'+handler+' style="'+inputStyle+'">'+
+      '<span style="font-size:12px;color:var(--color-text-muted)">分</span>'+
+    '</span></td>'+
+    '<td><select class="rm-level" aria-label="风险等级" style="height:34px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px">'+SP_RISK_LEVELS.map(function(l){return '<option'+(b.level===l?' selected':'')+'>'+esc(l)+'</option>'}).join('')+'</select></td></tr>';
 }
-function spRiskBandRows(){return Array.prototype.slice.call(document.querySelectorAll('#spf_rmbands tr')).map(function(tr){
-  return {min:Number(tr.querySelector('.rm-min').value),max:Number(tr.querySelector('.rm-max').value),level:tr.querySelector('.rm-level').value};
-})}
-window._spRiskBandAdd=function(){
-  var tr=document.createElement('tr');
-  tr.innerHTML='<td><input class="rm-min" type="number" min="0" max="100" step="0.1" value="0" style="width:84px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"></td>'+
-    '<td><input class="rm-max" type="number" min="0" max="100" step="0.1" value="100" style="width:84px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"></td>'+
-    '<td><select class="rm-level" style="height:34px;padding:0 8px;border:1px solid var(--color-border);border-radius:6px;font-size:13px">'+SP_RISK_LEVELS.map(function(l){return '<option>'+esc(l)+'</option>'}).join('')+'</select></td>'+
-    '<td><button type="button" class="btn btn-ghost btn-xs" onclick="this.closest(\'tr\').remove()">删除</button></td>';
-  document.getElementById('spf_rmbands').appendChild(tr);
+function spRiskStatusHtml(tid,bands){
+  var chk=spRiskBandsCheck(bands);
+  return '<div class="sp-risk-msg'+(chk.ok?' ok':'')+'" id="spf_rmmsg_'+esc(tid)+'">'+(chk.ok?'✓ 分数区间从 0 到 100 首尾相接，无缺分、无重叠':esc(chk.msg))+'</div>';
+}
+/* 已有模型内联卡片：默认只读；点「编辑」进入编辑态后才出现区间输入、等级下拉和保存/取消；tid 为模型索引 */
+function spRiskCardHtml(m,i){
+  var tid=String(i);
+  var editing=_spRiskEditingId===String(m.id);
+  var head='<span style="font-family:var(--font-num);font-weight:700">'+esc(m.id)+'</span>'+(m.on?badge('已启用','badge-success'):badge('未启用','badge-gray'));
+  var headBtns=editing
+    ?'<button type="button" class="btn btn-ghost btn-sm" onclick="window._spRiskCancel(\''+esc(m.id)+'\')">取消</button><button type="button" class="btn btn-primary btn-sm" onclick="window._spRiskSave(\''+esc(m.id)+'\')">保存</button>'
+    :'<button type="button" class="btn btn-primary btn-sm" onclick="window._spRiskEdit(\''+esc(m.id)+'\')">编辑</button>';
+  var viewBands=spRiskBandsDerive((m&&m.bands&&m.bands.length)?m.bands:spRiskDefaultBands());
+  var hint=editing?'<div style="margin-top:6px;font-size:12px;color:var(--color-text-muted)">每行选择一个分数区间（含起止分）。同一分数只能属于一个风险等级：已选区间不能重复，也不能被其他行包含或部分重叠；全部区间必须从 0 到 100 首尾相接，不缺分。输入时实时校验，有错误会标红并禁止保存。</div>':'';
+  return '<div data-risk-model="'+esc(m.id)+'" data-risk-editing="'+(editing?'1':'0')+'" style="border:1px solid var(--color-border);border-radius:10px;padding:14px 16px;margin-bottom:12px;min-width:0">'+
+    '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">'+head+
+      '<span style="margin-left:auto;display:flex;gap:8px">'+headBtns+'</span></div>'+
+    '<div class="sp-form-grid">'+
+      '<div class="sp-form-row" style="grid-column:1 / -1"><label>分数区间 ⇒ 风险等级</label>'+
+        '<div class="sp-table-wrap"><table class="data-table" style="min-width:520px"><thead><tr><th style="width:300px">分数区间</th><th style="width:130px">风险等级</th></tr></thead>'+
+        '<tbody id="spf_rmbands_'+tid+'">'+viewBands.map(function(b){return spRiskBandRow(b,tid,editing)}).join('')+'</tbody></table></div>'+
+        spRiskStatusHtml(tid,viewBands)+hint+'</div>'+
+    '</div></div>';
+}
+/* 读取每行当前输入的两个边界（起始分与结束分都是独立可编辑字段），返回纯 Array（兼容 linkedom） */
+function spRiskReadBound(tr,cls){
+  var inp=tr?tr.querySelector(cls):null;
+  var raw=inp?String(inp.value==null?'':inp.value).trim():'';
+  return raw===''?NaN:Number(raw);
+}
+function spRiskBandRows(tid){
+  var trs=document.querySelectorAll('#spf_rmbands_'+tid+' tr'),out=[];
+  Array.prototype.forEach.call(trs,function(tr){
+    var sel=tr.querySelector('.rm-level'),level='';
+    /* 等级 option 不带 value 属性：按当前选中项文本读 */
+    if(sel)level=spRiskSelectedVal(sel);
+    out.push({min:spRiskReadBound(tr,'.rm-min'),max:spRiskReadBound(tr,'.rm-max'),level:level});
+  });
+  return out;
+}
+/* 输入即时校验：数值 → 交叉/重复占用 → 连续性，错误行两个边界标红并在下方显示第一条具体原因 */
+window._spRiskBandsSync=function(tid){
+  tid=tid||'new';
+  var box=document.getElementById('spf_rmbands_'+tid);
+  if(!box)return;
+  var trs=Array.prototype.slice.call(box.querySelectorAll('tr'));
+  trs.forEach(function(tr){
+    Array.prototype.forEach.call(tr.querySelectorAll('.rm-min,.rm-max'),function(inp){inp.classList.remove('sp-risk-err');});
+  });
+  var bands=spRiskBandRows(tid);
+  var chk=spRiskBandsCheck(bands);
+  if(!chk.ok){
+    [chk.index,chk.other].forEach(function(i){
+      if(typeof i==='number'&&i>=0&&trs[i]){
+        Array.prototype.forEach.call(trs[i].querySelectorAll('.rm-min,.rm-max'),function(inp){inp.classList.add('sp-risk-err');});
+      }
+    });
+  }
+  var msg=document.getElementById('spf_rmmsg_'+tid);
+  if(msg){
+    msg.textContent=chk.ok?'✓ 分数区间从 0 到 100 首尾相接，无缺分、无重叠':chk.msg;
+    msg.className='sp-risk-msg'+(chk.ok?' ok':'');
+  }
 };
-window._spRiskBandDel=function(i){
-  var tr=document.querySelector('#spf_rmbands tr[data-band="'+i+'"]');
-  if(tr)tr.remove();else window._spRiskBandAdd&&0;
-};
-window._spRiskAdd=function(){
-  spModal('新增风险评估模型',spRiskFormBody(null),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spRiskSave()">保存</button>');
-};
+/* 只有点「编辑」才进入编辑态；未保存的输入只存在于 DOM，取消或离开页签即丢弃 */
 window._spRiskEdit=function(id){
   var m=_spRiskModels.filter(function(x){return x.id===id})[0];if(!m)return;
-  spModal('编辑风险评估模型 · '+id,spRiskFormBody(m),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spRiskSave(\''+id+'\')">保存</button>');
+  _spRiskEditingId=String(id);
+  spRefresh();
+};
+window._spRiskCancel=function(id){
+  var m=_spRiskModels.filter(function(x){return x.id===id})[0];if(!m||_spRiskEditingId!==String(id))return;
+  _spRiskEditingId=null;
+  spRefresh();
 };
 window._spRiskSave=function(id){
-  var g=function(x){var el=document.getElementById(x);return el?String(el.value||'').trim():''};
-  var name=g('spf_rmname');
-  if(!name){toast('请填写模型名称');return;}
-  var bands=spRiskBandRows();
+  var m=_spRiskModels.filter(function(x){return x.id===id})[0];
+  if(!m||_spRiskEditingId!==String(id))return;
+  var tid=String(_spRiskModels.indexOf(m));
+  /* 严格校验落库：数值/单行倒挂/任意两行交叉重复/缺分/首尾边界任何一项不过都禁止保存，绝不静默改写用户输入 */
+  var bands=spRiskBandRows(tid);
   var chk=spRiskBandsCheck(bands);
-  if(!chk.ok){toast('分数区间不合法：'+chk.msg,'error');return;}
-  bands=bands.slice().sort(function(a,b){return a.min-b.min});
-  if(id){
-    var m=_spRiskModels.filter(function(x){return x.id===id})[0];
-    if(m){m.name=name;m.desc=g('spf_rmdesc');m.bands=bands;}
-    toast('模型 '+id+' 已更新');
-  }else{
-    var mid=g('spf_rmid')||('RM-'+String(_spRiskModels.length+1).padStart(2,'0'));
-    if(_spRiskModels.some(function(x){return x.id===mid})){toast('模型编号已存在','error');return;}
-    _spRiskModels.push({id:mid,name:name,desc:g('spf_rmdesc'),bands:bands,on:true});
-    toast('新增模型 '+mid+' 成功');
+  if(!chk.ok){
+    window._spRiskBandsSync(tid);
+    toast('分数区间校验未通过，本次不保存：'+chk.msg,'error');
+    var msg=document.getElementById('spf_rmmsg_'+tid);
+    if(msg){msg.textContent='校验未通过，禁止保存：'+chk.msg;msg.className='sp-risk-msg';}
+    return;
   }
-  document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
-  spRefresh();spMetaSave();
+  bands=bands.slice().sort(function(a,b){return a.min-b.min});
+  /* 名称、说明与启用状态不在页面维护：保存区间时保留存档原值 */
+  m.bands=bands;
+  _spRiskEditingId=null;
+  spMetaSave();spRefresh();
+  toast('模型 '+id+' 已更新');
 };
-window._spRiskToggle=function(id){
-  var m=_spRiskModels.filter(function(x){return x.id===id})[0];if(!m)return;
-  m.on=!m.on;
-  /* 同一时刻仅采用一个启用模型的分级结果：启用一个即停用其余 */
-  if(m.on)_spRiskModels.forEach(function(x){if(x.id!==id)x.on=false});
-  spRefresh();spMetaSave();
-  toast('模型 '+id+' 已'+(m.on?'启用（其余模型已停用）':'停用'));
+/* ---- 维度定义 CRUD（配置第一步）：新增 / 编辑 / 停用 / 启用都在弹窗内一并配置并校验权重 ---- */
+function spDimWeightOfName(name){var r=_spWeights.filter(function(x){return x.dim===name})[0];return r?(Number(r.w)||0):0;}
+/* 权重分配区：列出「本次变更生效后」参与评分的全部启用维度；新增时多一行新维度权重。 */
+function spDimWeightHtml(rows){
+  var sum=rows.reduce(function(s,r){return s+(Number(r.w)||0)},0);
+  var trs=rows.map(function(r){
+    var inpId=r.isNew?'spf_wnew':(r.target?'spf_wtarget':('spf_w_'+r.i));
+    var attrs=r.isNew?' data-new="1"':' data-code="'+esc(r.code)+'"';
+    var label=r.isNew?'<span id="spf_wnew_label">'+esc(r.label)+'</span> <small style="color:var(--color-caution-fg)">本次新增</small>'
+      :'<span'+(r.target?' id="spf_wlabel_target"':'')+'>'+esc(r.label)+'</span>'+(r.tag?' <small style="color:var(--color-caution-fg)">'+esc(r.tag)+'</small>':'');
+    return '<tr><td>'+label+'</td>'+
+      '<td><input class="sp-dimw-in" id="'+inpId+'"'+attrs+' data-label="'+esc(r.isNew?'新维度':r.label)+'" type="number" min="0" max="100" step="1" value="'+(Number(r.w)||0)+'" onkeydown="return window._spDimWeightKey(event)" oninput="window._spDimWeightInput(this)" style="width:96px;padding:6px 8px;border:1px solid var(--color-border);border-radius:6px;font-family:var(--font-num)"> %</td></tr>';
+  }).join('');
+  return '<div id="spf_wbox" style="margin-top:14px;border-top:1px dashed var(--color-border);padding-top:12px;min-width:0">'+
+    '<div style="font-weight:700;margin-bottom:6px">权重分配</div>'+
+    '<table class="sp-dimw-table"><thead><tr><th>维度</th><th>权重</th></tr></thead><tbody>'+trs+'</tbody></table>'+
+    '<div style="margin-top:8px;font-family:var(--font-num);font-weight:700">当前合计：<span id="spf_wtotal" style="color:'+(sum===100?'var(--color-success-fg)':'var(--color-danger-fg)')+'">'+sum+'%</span></div>'+
+    '<div id="spf_werr" style="display:none;margin-top:6px;color:var(--color-danger-fg);font-weight:600"></div>'+
+    '</div>';
+}
+function spDimWeightRows(d,mode){
+  var rows=[],i=0;
+  /* 停用一个启用维度时，它不再出现在分配区；启用一个已停用维度时，它要回到分配区并预填停用前保留的权重。 */
+  var toggling=!!(mode==='toggle'&&d);
+  var onDims=spDimSorted().filter(function(x){return x.on&&!(toggling&&x.code===d.code)});
+  if(toggling&&!d.on)onDims=onDims.concat([d]);
+  onDims.forEach(function(x){
+    var isTarget=!!d&&x.code===d.code;
+    rows.push({i:i++,code:x.code,label:x.name,w:spDimWeightOfName(x.name),target:isTarget,
+      tag:(mode==='toggle'&&isTarget)?'本次启用':''});
+  });
+  if(mode==='add')rows.push({i:i++,isNew:true,label:'新维度',w:0});
+  return rows;
+}
+window._spDimNameInput=function(v){
+  var name=String(v||'').trim();
+  var a=document.getElementById('spf_wnew_label');if(a)a.textContent=name||'新维度';
+  var b=document.getElementById('spf_wlabel_target');if(b)b.textContent=name||'—';
+  var n=document.getElementById('spf_wnew');if(n)n.setAttribute('data-label',name||'新维度');
+  var t=document.getElementById('spf_wtarget');if(t)t.setAttribute('data-label',name||'维度');
 };
-/* ---- 维度定义 CRUD（配置第一步） ---- */
-function spDimFormBody(d){
+/* 权重只接受非负整数：键入时拦截负号、正号、小数点、科学计数法等非数字字符；
+   粘贴等绕过按键的输入在 input 事件里去掉开头的正负号，再走实时合计校验。 */
+window._spDimWeightKey=function(e){
+  e=e||window.event||{};
+  if(e.ctrlKey||e.metaKey||e.altKey)return true;
+  var k=e.key;
+  if(typeof k==='string'&&k.length===1&&!/^\d$/.test(k)){
+    if(typeof e.preventDefault==='function')e.preventDefault();
+    return false;
+  }
+  return true;
+};
+window._spDimWeightInput=function(el){
+  if(!el)return;
+  var raw=String(el.value==null?'':el.value).trim();
+  var clean=raw.replace(/^[+-]+/,'');
+  if(clean!==raw)el.value=clean;
+  window._spDimWeightChanged();
+};
+window._spDimWeightChanged=function(){
+  var sum=0,bad=false;
+  Array.prototype.forEach.call(document.querySelectorAll('#spf_wbox .sp-dimw-in'),function(el){
+    var v=String(el.value==null?'':el.value).trim();
+    if(/^\d+$/.test(v))sum+=Number(v);else bad=true;
+  });
+  var t=document.getElementById('spf_wtotal');
+  if(t){t.textContent=bad?'—':(sum+'%');t.style.color=(!bad&&sum===100)?'var(--color-success-fg)':'var(--color-danger-fg)';}
+  var e=document.getElementById('spf_werr');if(e)e.style.display='none';
+};
+/* 提交前统一校验：每项为 0–100 的整数，启用维度合计必须恰好 100。只读不改状态。 */
+function spDimWeightDraft(){
+  var fail=function(msg){
+    var e=document.getElementById('spf_werr');if(e){e.textContent=msg;e.style.display='block';}
+    toast(msg,'error');return null;
+  };
+  var ins=Array.prototype.slice.call(document.querySelectorAll('#spf_wbox .sp-dimw-in'));
+  if(!ins.length)return fail('至少保留一个启用维度并为其分配权重');
+  var out=[],sum=0;
+  for(var i=0;i<ins.length;i++){
+    var el=ins[i],raw=String(el.value==null?'':el.value).trim(),label=el.getAttribute('data-label')||'维度';
+    if(!/^\d{1,3}$/.test(raw)||Number(raw)>100)return fail('「'+label+'」权重须为 0–100 的整数');
+    var w=Number(raw);sum+=w;
+    out.push({key:el.getAttribute('data-new')==='1'?'NEW':el.getAttribute('data-code'),w:w});
+  }
+  if(sum!==100)return fail('启用维度权重合计须为 100%，当前为 '+sum+'%'+(sum<100?'，还差 '+(100-sum)+'%':'，超出 '+(sum-100)+'%'));
+  return out;
+}
+/* 校验通过后写入权重：按维度编码定位记录（改名不丢），新维度按名称写入。 */
+function spDimApplyWeights(ws,newName,newW){
+  ws.forEach(function(it){
+    if(it.key==='NEW')return;
+    var dm=spDimByCode(it.key);if(!dm)return;
+    var rec=_spWeights.filter(function(x){return x.dim===dm.name})[0];
+    if(!rec){rec={dim:dm.name,w:0};_spWeights.push(rec);}
+    rec.w=it.w;
+  });
+  if(newName!=null){
+    var rec2=_spWeights.filter(function(x){return x.dim===newName})[0];
+    if(!rec2){rec2={dim:newName,w:0};_spWeights.push(rec2);}
+    rec2.w=newW;
+  }
+}
+function spDimFormBody(d,mode){
   return '<div class="sp-form-grid">'+
-    '<div class="sp-form-row"><label>维度编码</label><input id="spf_dcode" placeholder="如：PATIENT" value="'+(d?esc(d.code):'')+'"'+(d?' disabled':'')+' style="font-family:var(--font-num);text-transform:uppercase">'+
-      '<small class="sp-form-hint">大写英文标识，2–24 位，保存后不可修改，用于接口与模型导出</small></div>'+
-    '<div class="sp-form-row"><label>维度名称</label><input id="spf_dname" placeholder="如：病理诊断" value="'+(d?esc(d.name):'')+'">'+
-      '<small class="sp-form-hint">画像要素按此名称绑定维度；映射规则关联要素编号，不随维度名称变化</small></div>'+
+    '<div class="sp-form-row"><label>维度编码</label><input id="spf_dcode" placeholder="如：PATIENT" value="'+(d?esc(d.code):'')+'"'+(d?' disabled':'')+' style="font-family:var(--font-num);text-transform:uppercase"></div>'+
+    '<div class="sp-form-row"><label>维度名称</label><input id="spf_dname" placeholder="如：病理诊断" value="'+(d?esc(d.name):'')+'" oninput="window._spDimNameInput(this.value)"></div>'+
     '<div class="sp-form-row" style="grid-column:1 / -1"><label>维度说明</label><input id="spf_ddesc" placeholder="该维度收纳哪一类画像信息" value="'+(d?esc(d.desc||''):'')+'"></div>'+
+    '<div style="grid-column:1 / -1;min-width:0">'+spDimWeightHtml(spDimWeightRows(d,mode))+'</div>'+
   '</div>';
 }
 window._spDimAdd=function(){
-  spModal('新增维度',spDimFormBody(null),
+  spModal('新增维度',spDimFormBody(null,'add'),
     '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spDimSave()">保存</button>');
 };
 window._spDimEdit=function(code){
   var d=spDimByCode(code);if(!d)return;
-  spModal('编辑维度 · '+d.code,spDimFormBody(d),
+  spModal('编辑维度 · '+d.code,spDimFormBody(d,'edit'),
     '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spDimSave(\''+esc(d.code)+'\')">保存</button>');
 };
 window._spDimSave=function(code){
@@ -7083,31 +7419,53 @@ window._spDimSave=function(code){
   if(!name){toast('请填写维度名称','error');return;}
   var dup=_spDims.filter(function(x){return x.name===name&&x.code!==code})[0];
   if(dup){toast('维度名称「'+name+'」已被 '+dup.code+' 使用','error');return;}
+  var dc='';
+  if(code){
+    if(!spDimByCode(code)){toast('维度不存在','error');return;}
+  }else{
+    dc=g('spf_dcode').toUpperCase();
+    if(!/^[A-Z][A-Z0-9_]{1,23}$/.test(dc)){toast('维度编码须为大写英文开头、2–24 位字母数字下划线','error');return;}
+    if(spDimByCode(dc)){toast('维度编码 '+dc+' 已存在','error');return;}
+  }
+  /* 先校验权重，不通过则弹窗保留、维度与权重均不改动。 */
+  var ws=spDimWeightDraft();if(!ws)return;
   if(code){
     var d=spDimByCode(code);
-    if(!d){toast('维度不存在','error');return;}
     var oldName=d.name;
     d.name=name;d.desc=desc;
     spDimRename(oldName,name);
-    toast('维度 '+code+' 已更新'+(oldName!==name?'，要素 / 权重已同步改名':''));
+    spDimApplyWeights(ws);
+    spDimSyncWeights();
+    toast('维度 '+code+' 已更新，权重合计 100%'+(oldName!==name?'（要素 / 权重已同步改名）':''));
   }else{
-    var dc=g('spf_dcode').toUpperCase();
-    if(!/^[A-Z][A-Z0-9_]{1,23}$/.test(dc)){toast('维度编码须为大写英文开头、2–24 位字母数字下划线','error');return;}
-    if(spDimByCode(dc)){toast('维度编码 '+dc+' 已存在','error');return;}
     var maxOrder=_spDims.reduce(function(s,x){return Math.max(s,x.order||0)},0);
     _spDims.push({code:dc,name:name,desc:desc,on:true,order:maxOrder+1});
+    var nw=ws.filter(function(it){return it.key==='NEW'})[0];
+    spDimApplyWeights(ws,name,nw?nw.w:0);
+    spDimSyncWeights();
     /* 新维度只建立分类；其要素及映射分别在后续两个模块维护。 */
-    toast('新增维度 '+dc+' · '+name+' 成功，权重表已补 0%');
+    toast('新增维度 '+dc+' · '+name+' 成功，权重合计 100%');
   }
-  spDimSyncWeights();
   document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   spRefresh();spMetaSave();
 };
 window._spDimToggle=function(code){
   var d=spDimByCode(code);if(!d)return;
-  d.on=!d.on;
+  var next=!d.on;
+  var body='<div class="sp-form-grid"><div class="sp-form-row" style="grid-column:1 / -1;min-width:0">'+spDimWeightHtml(spDimWeightRows(d,'toggle'))+'</div></div>';
+  spModal((next?'启用':'停用')+'维度 · '+d.name,body,
+    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spDimToggleSave(\''+esc(d.code)+'\')">'+(next?'启用':'停用')+'并保存</button>');
+};
+window._spDimToggleSave=function(code){
+  var d=spDimByCode(code);if(!d)return;
+  var ws=spDimWeightDraft();if(!ws)return;
+  var next=!d.on;
+  d.on=next;
+  spDimApplyWeights(ws);
+  spDimSyncWeights();
+  document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   spRefresh();spMetaSave();
-  toast('维度 '+d.name+' 已'+(d.on?'启用':'停用')+(d.on?'':'，其下画像要素不再参与评分'));
+  toast('维度 '+d.name+' 已'+(next?'启用':'停用')+(next?'':'，其下画像要素不再参与评分')+'，权重合计 100%');
 };
 window._spDimDel=function(code){
   var d=spDimByCode(code);if(!d)return;
@@ -7121,15 +7479,12 @@ window._spDimDel=function(code){
   toast('维度 '+code+' 已删除，权重记录已同步移除');
 };
 /* ---- 要素 CRUD ---- */
-window._spMetaFilterSet=function(){
-  var g=function(id){var el=document.getElementById(id);return el?String(el.value||'').trim():''};
-  _spMetaFilter={q:g('spMetaQ'),dim:g('spMetaDim')};spRefresh();
-};
-window._spMetaReset=function(){_spMetaFilter={q:'',dim:''};spRefresh();};
-
+/* 合并列表以“启用/停用”统一展示和控制要素及其映射：有规则时两者同步切换。 */
 window._spElemToggle=function(id){
   var el=_spElements.filter(function(x){return x.id===id})[0];if(!el)return;
-  el.on=!el.on;spRefresh();toast('画像要素 '+id+' 已'+(el.on?'启用':'停用'));spMetaSave();
+  var r=spElemRuleOf(el),on=!(el.on&&(!r||r.on));
+  el.on=on;if(r)r.on=on;
+  spRefresh();toast((r?'要素与映射规则 ':'画像要素 ')+id+' 已'+(on?'启用':'停用'));spMetaSave();
 };
 /* 系统字段下拉只属于映射规则；未知历史键保留并明确标为未注册。 */
 function spRuleFieldOptions(rule){
@@ -7147,8 +7502,8 @@ function spRuleFieldOptions(rule){
   if(cur&&!spProfileField(cur))out+='<option value="'+esc(cur)+'" selected>'+esc(cur)+'（历史字段未注册）</option>';
   return out;
 }
-/* 要素表单只描述业务元数据：所属维度 / 要素名称 / 约束条件 / 关联编码体系；
-   字段类型由映射规则派生只读展示，取值范围随编码体系与映射字段在数据层生效，不再手工维护。 */
+/* 画像要素与取数映射统一表单：业务元数据 + 绑定的映射规则一次保存；
+   字段类型由所选系统字段派生只读展示，取值范围随编码体系与映射字段在数据层生效。 */
 function spElemFormBody(el){
   var curDim=el?el.dim:'';
   var liveDims=spDimList(true);
@@ -7157,28 +7512,42 @@ function spElemFormBody(el){
   if(curDim&&!liveDims.some(function(d){return d.name===curDim}))dimOpts+='<option value="'+esc(curDim)+'" selected>'+esc(curDim)+'（已停用）</option>';
   var cons=spElemConsValue(el);
   var consOpts=SP_ELEM_CONSTRAINTS.map(function(c){return '<option value="'+c.v+'"'+(cons===c.v?' selected':'')+'>'+esc(c.label)+'</option>'}).join('');
-  /* 字段类型不可手选：由该要素映射规则里的系统字段派生（表单只读反显） */
-  var derivedType=el?spElemTypeOf(spElemFieldKey(el)):'';
+  var r=el?spElemRuleOf(el):null;
+  var ruleField=r&&r.fieldKey?r.fieldKey:'';
+  var kind=r&&r.kind==='derived'?'derived':'registry';
+  var typeKey=(r&&spProfileField(ruleField))?ruleField:(el?spElemFieldKey(el):'');
+  var derivedType=typeKey?spElemTypeOf(typeKey):'';
   var curCodes=(el&&el.codes)||'';
   var codeOpts='<option value="" selected>— 不关联 —</option>'+SP_CODE_SYSTEMS.map(function(c){return '<option value="'+esc(c.id)+'"'+(curCodes===c.id?' selected':'')+'>'+esc(c.name)+'</option>'}).join('');
+  var fOpts='<option value="">— 请选择系统字段 —</option>'+spRuleFieldOptions(r);
   return '<div class="sp-form-grid">'+
     '<div class="sp-form-row"><label>所属维度</label><select id="spf_dim">'+dimOpts+'</select></div>'+
     '<div class="sp-form-row"><label>要素名称</label><input id="spf_name" placeholder="如：治疗不良反应" value="'+(el?esc(el.name):'')+'"></div>'+
-    '<div class="sp-form-row"><label>字段类型</label><div class="sp-form-ro'+(derivedType?'':' empty')+'" id="spf_type">'+esc(derivedType||(el?'未派生':'配置映射后自动带出'))+'</div>'+
-      '<small class="sp-form-hint">类型随映射规则中的系统字段自动派生，不可手工选择</small></div>'+
     '<div class="sp-form-row"><label>约束条件</label><select id="spf_cons">'+consOpts+'</select></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>关联编码体系</label><select id="spf_codes">'+codeOpts+'</select>'+
-      '<small class="sp-form-hint">要素只定义业务含义与取值约束；请在「映射规则」中配置该要素的来源系统、来源字段与转换口径</small></div>'+
+    '<div class="sp-form-row" style="grid-column:1 / -1"><label>关联编码体系</label><select id="spf_codes">'+codeOpts+'</select></div>'+
+    '<div class="sp-form-sep">映射规则</div>'+
+    '<div class="sp-form-row"><label>系统字段</label><select id="spf_rfield" onchange="window._spElemFieldChange(this.value)">'+fOpts+'</select></div>'+
+    '<div class="sp-form-row"><label>取数方式</label><select id="spf_rkind"><option value="registry"'+(kind==='registry'?' selected':'')+'>字段读取</option><option value="derived"'+(kind==='derived'?' selected':'')+'>转换 / 派生</option></select></div>'+
+    '<div class="sp-form-row"><label>字段类型</label><div class="sp-form-ro'+(derivedType?'':' empty')+'" id="spf_type">'+esc(derivedType||'未派生')+'</div></div>'+
+    '<div class="sp-form-row" style="grid-column:1 / -1"><label>转换口径</label>'+
+      '<textarea id="spf_rexpr" rows="4" style="width:100%;font-family:var(--font-num);font-size:13px;padding:8px 10px;border:1px solid var(--color-border);border-radius:8px;resize:vertical" placeholder="例：datediff($DE03$, $TR04$)">'+esc(r?r.expr||'':'')+'</textarea></div>'+
   '</div>';
 }
+/* 选系统字段后立即反显派生的字段类型；未选或历史未注册字段显示未派生 */
+window._spElemFieldChange=function(fieldKey){
+  var box=document.getElementById('spf_type');if(!box)return;
+  var t=fieldKey&&spProfileField(fieldKey)?spElemTypeOf(fieldKey):'';
+  box.textContent=t||'未派生';
+  box.className='sp-form-ro'+(t?'':' empty');
+};
 window._spElemAdd=function(){
   spModal('新增画像要素',spElemFormBody(null),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spElemSave()">保存</button>');
+    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spElemSave()">保存</button>',760);
 };
 window._spElemEdit=function(id){
   var el=spElemById(id);if(!el)return;
   spModal('编辑画像要素 · '+id,spElemFormBody(el),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spElemSave(\''+id+'\')">保存</button>');
+    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spElemSave(\''+id+'\')">保存</button>',760);
 };
 /* 读取控件值：select 优先取选中 option 的 value，没有 value 属性时取文本。
    原生 DOM 两种都正确；linkedom 里无 value 属性的 option 其 select.value 恒为空，
@@ -7205,23 +7574,46 @@ window._spElemSave=function(id){
   if(dup){toast('维度「'+dim+'」下已有同名要素 '+dup.id,'error');return;}
   var cons=g('spf_cons')||'none';
   var codes=g('spf_codes');
-  /* 字段类型不落库：始终按该要素映射的系统字段实时派生（未配置映射时显示未派生）；
-     取值范围不再由表单维护，编辑时保留既有口径，新增时无该字段（由加载与映射派生补齐） */
+  /* 字段类型不落库：始终按映射的系统字段实时派生；取值范围继续跟随编码体系与映射字段生效 */
   var rec={dim:dim,name:name,
-    req:cons==='req'||cons==='req+uniq',uniq:cons==='uniq'||cons==='req+uniq',
+    /* 约束条件只有 必填 / 非必填：req 由下拉决定，uniq 恒为 false */
+    req:cons==='req',uniq:false,
     codes:codes};
-  if(id){
-    var el=spElemById(id);
-    if(!el)return;
+  var el=id?spElemById(id):null;
+  if(id&&!el)return;
+  var target=el?spElemRuleOf(el.id):null;
+  var fieldKey=g('spf_rfield'),kind=g('spf_rkind')==='derived'?'derived':'registry',expr=g('spf_rexpr');
+  /* 可以暂不配置映射；但只要选/填了任一映射内容，或该要素已有规则，就一次性校验并同步 */
+  var hasRule=!!target||!!fieldKey||kind==='derived'||!!expr;
+  if(hasRule){
+    if(!fieldKey||!spProfileField(fieldKey)){toast(target?'映射规则必须关联已注册的系统字段':'配置映射时请选择已注册的系统字段','error');return;}
+    if(kind==='derived'&&!expr){toast('转换 / 派生规则须填写转换口径','error');return;}
+    var chk=spExprCheck(expr);
+    if(!chk.ok){toast('转换表达式不合法：'+chk.msg,'error');return;}
+  }
+  /* 全部校验通过后再同时写要素与绑定规则，避免只保存一半 */
+  var rid=target?target.id:'';
+  if(el){
     Object.keys(rec).forEach(function(k){el[k]=rec[k]});
     if('type' in el)delete el.type;
-    toast('要素 '+id+' 已更新；映射规则保持不变');
   }else{
     var n=1;_spElements.forEach(function(x){var m=/\d+$/.exec(x.id);if(m)n=Math.max(n,parseInt(m[0],10)+1)});
     var nid='PE'+String(n).padStart(2,'0');
-    _spElements.push(Object.assign({id:nid,on:true},rec));
-    toast('新增要素 '+nid+' 成功，请到「映射规则」配置取数');
+    el=Object.assign({id:nid,on:true},rec);
+    _spElements.push(el);
   }
+  if(hasRule){
+    /* 来源由字段注册表派生，字段未登记来源时保留空串而不是编造 */
+    var source=spElemRuleSource(fieldKey);
+    if(target){
+      target.source=source;target.fieldKey=fieldKey;target.kind=kind;target.expr=expr;
+    }else{
+      rid=spElemRuleNextId();
+      _spMapRules.push({id:rid,elementId:el.id,source:source,fieldKey:fieldKey,kind:kind,expr:expr,legacyExpr:'',on:true});
+    }
+  }
+  if(id)toast('要素 '+el.id+' 已更新'+(rid?'，映射规则 '+rid+' 已同步':'，暂未配置映射'));
+  else toast('新增要素 '+el.id+' 成功'+(rid?'，映射规则 '+rid+' 已配置':'，暂未配置映射'));
   document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
   spRefresh();spMetaSave();
 };
@@ -7240,18 +7632,12 @@ window._spElemView=function(id){
     spKv('关联编码体系',cs?(cs.dictId?cs.dictId+' · '+cs.dictName:cs.name):'未关联')+
     spKv('映射配置状态',fkey?'已配置':'未配置有效映射')+spKv('状态',el.on?'已启用':'已停用')+
     '</div>'+
-    '<div class="sp-cfg-hint">本页只查看要素业务定义。来源系统、系统字段及转换口径请在「映射规则」中维护。</div>'+
     (fkey?'<div style="margin-top:14px"><div style="font-weight:700;margin-bottom:8px">该要素缺失记录（'+miss.length+' 例 · 覆盖率 '+cov+'%）</div>'+
     (miss.length?'<div class="sp-table-wrap"><table class="data-table" style="min-width:620px"><thead><tr><th class="txt">姓名</th><th class="txt">医院</th><th class="txt">地区</th><th class="ops">操作</th></tr></thead><tbody>'+
       miss.map(function(e){return '<tr><td class="txt">'+esc(e.patient)+'</td><td class="txt">'+esc(e.hospital)+'</td><td class="txt">'+esc(e.city)+'</td><td class="ops"><button class="btn btn-ghost btn-xs" onclick="window._spGoPatient(\''+e.id+'\')">打开画像</button></td></tr>'}).join('')+
       '</tbody></table></div>':'<div style="color:var(--color-success-fg);font-size:13px">全部患者均已覆盖</div>')+'</div>':'');
   spModal('画像要素明细 · '+el.id,body,'<button class="btn btn-ghost" data-sp-close>关闭</button>');
 };
-window._spRuleFilterSet=function(){
-  var dim=spFormValue('spRuleDim'),elementText=spFormValue('spRuleElement');
-  _spRuleFilter={dim:dim,elementId:elementText.split(' · ')[0]};spRefresh();
-};
-window._spRuleFilterReset=function(){_spRuleFilter={dim:'',elementId:''};spRefresh()};
 /* 映射规则按稳定规则编号定位，不受当前筛选影响。 */
 window._spToggleRule=function(id){
   var r=_spMapRules.filter(function(x){return x.id===id})[0];if(!r)return;
@@ -7281,107 +7667,6 @@ function spExprCheck(expr){
   }
   return {ok:true,msg:''};
 }
-/* 规则表单：维度筛选 + 关联要素 + 系统字段 + 取数方式；来源系统由所选字段的注册来源派生，不再手填。
-   关联要素两级选择：先选维度过滤要素范围，再选要素；一个要素只有一条规则，选中已配置的要素 = 编辑那条规则。 */
-function spRuleElementOptions(dim,cur){
-  var list=_spElements.filter(function(el){return !dim||el.dim===dim});
-  return list.map(function(el){
-    var taken=!!_spMapRules.filter(function(x){return x.elementId===el.id})[0];
-    return '<option value="'+esc(el.id)+'"'+(cur===el.id?' selected':'')+'>'+esc(el.id+' · '+el.name)+(taken?'（已配置）':'')+'</option>';
-  }).join('');
-}
-function spRuleFormBody(r){
-  var cur=r?r.elementId:'';
-  var curEl=cur?spElemById(cur):null;
-  var dimVal=curEl?curEl.dim:'';
-  var dimOpts='<option value="">全部维度</option>'+spDimNames(false).map(function(d){return '<option value="'+esc(d)+'"'+(dimVal===d?' selected':'')+'>'+esc(d)+'</option>'}).join('');
-  var kind=r&&r.kind==='derived'?'derived':'registry';
-  var fOpts='<option value="">— 请选择系统字段 —</option>'+spRuleFieldOptions(r);
-  return '<div class="sp-form-grid">'+
-    '<div class="sp-form-row"><label>所属维度</label><select id="spf_rdim" onchange="window._spRuleDimChange(this.value)">'+dimOpts+'</select>'+
-      '<small class="sp-form-hint">先按维度过滤要素范围；选「全部维度」可跨维度选择</small></div>'+
-    '<div class="sp-form-row"><label>关联画像要素</label><select id="spf_relement" onchange="window._spRuleElementChange(this.value)">'+(r?'':'<option value="">— 请选择画像要素 —</option>')+spRuleElementOptions(dimVal,cur)+'</select>'+
-      '<small class="sp-form-hint" id="spf_relement_tip">要素决定业务含义与所属维度；一个要素只有一条规则，选择已配置的要素会接着编辑那条规则</small></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>系统字段</label><select id="spf_rfield" onchange="window._spRuleFieldChange(this.value)">'+fOpts+'</select>'+
-      '<small class="sp-form-hint">选择已注册的系统字段（中文字段名 · 英文 key）；实际取值由该字段的注册读取器执行，来源系统随字段自带</small></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>取数方式</label><select id="spf_rkind"><option value="registry"'+(kind==='registry'?' selected':'')+'>字段读取</option><option value="derived"'+(kind==='derived'?' selected':'')+'>转换 / 派生</option></select></div>'+
-    '<div class="sp-form-row" style="grid-column:1 / -1"><label>转换口径<small style="color:var(--color-text-muted);font-weight:400">（字段读取可留空；转换 / 派生必填）</small></label>'+
-      '<textarea id="spf_rexpr" rows="4" style="width:100%;font-family:var(--font-num);font-size:13px;padding:8px 10px;border:1px solid var(--color-border);border-radius:8px;resize:vertical" placeholder="例：datediff($DE03$, $TR04$)">'+esc(r?r.expr||'':'')+'</textarea>'+
-      '<small class="sp-form-hint">以 $要素编号$ 或 $注册字段key$ 引用，可用 age() / datediff() / count() / ratio() / if() 等白名单函数。表达式用于说明转换口径，实际读取仍由注册读取器执行。</small></div>'+
-  '</div>';
-}
-/* 维度筛选联动：重绘要素下拉，只保留该维度的要素（全部维度时列出全部） */
-window._spRuleDimChange=function(dim){
-  var box=document.getElementById('spf_relement');if(!box)return;
-  box.innerHTML='<option value="">— 请选择画像要素 —</option>'+spRuleElementOptions(dim,'');
-  var tip=document.getElementById('spf_relement_tip');
-  if(tip)tip.textContent='要素决定业务含义与所属维度；一个要素只有一条规则，选择已配置的要素会接着编辑那条规则';
-};
-/* 选择要素后：已有规则的要素直接载入其字段与口径（等于从新增进入编辑），避免「已有规则就无路可走」 */
-window._spRuleElementChange=function(elementId){
-  var el=spElemById(elementId);
-  if(!el)return;
-  var r=spElemRuleOf(elementId);
-  var field=document.getElementById('spf_rfield');
-  if(field&&r&&r.fieldKey){
-    var opt=Array.from(field.options).find(function(o){return o.value===r.fieldKey});
-    if(opt){
-      Array.from(field.options).forEach(function(o){o.removeAttribute('selected');o.selected=false});
-      opt.selected=true;opt.setAttribute('selected','');
-    }
-  }
-  var kindBox=document.getElementById('spf_rkind');
-  if(kindBox&&r){
-    var kind=r.kind==='derived'?'derived':'registry';
-    Array.from(kindBox.options||[]).forEach(function(o){
-      var hit=o.value===kind;
-      if(hit)o.setAttribute('selected','');else o.removeAttribute('selected');
-      o.selected=hit;
-    });
-  }
-  var exprBox=document.getElementById('spf_rexpr');
-  if(exprBox){exprBox.value=r?r.expr||'':'';
-    exprBox.placeholder=r?'该要素已有规则，可直接修改后保存':'例：datediff($DE03$, $TR04$)';}
-  var tip=document.getElementById('spf_relement_tip');
-  if(tip)tip.textContent=r?'该要素已有规则 '+r.id+'，保存将更新这条规则':'该要素尚未配置规则，保存将新建一条规则';
-};
-/* 选字段后不改其他控件：来源不再手填，也不再展示英文取数键冒充「来源系统」 */
-window._spRuleFieldChange=function(){};
-
-window._spRuleAdd=function(){
-  spModal('新增要素映射规则',spRuleFormBody(null),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spRuleSave()">保存</button>');
-};
-window._spRuleEdit=function(id){
-  var r=_spMapRules.filter(function(x){return x.id===id})[0];if(!r)return;
-  var el=spElemById(r.elementId);
-  spModal('编辑要素映射规则 · '+(el?el.name:r.elementId),spRuleFormBody(r),
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spRuleSave(\''+esc(id)+'\')">保存</button>');
-};
-window._spRuleSave=function(id){
-  var g=spFormValue,existing=id?_spMapRules.filter(function(x){return x.id===id})[0]:null;
-  var elementId=existing?existing.elementId:g('spf_relement'),fieldKey=g('spf_rfield'),kind=g('spf_rkind'),expr=g('spf_rexpr');
-  var el=spElemById(elementId);
-  if(!el){toast('请选择已定义的画像要素','error');return;}
-  if(!fieldKey||!spProfileField(fieldKey)){toast('请选择已注册的系统字段','error');return;}
-  /* 来源由字段注册表派生，新增时无需手填；字段未登记来源时保留空串而不是编造 */
-  var source=spElemRuleSource(fieldKey);
-  if(kind==='derived'&&!expr){toast('转换 / 派生规则须填写转换口径','error');return;}
-  var chk=spExprCheck(expr);
-  if(!chk.ok){toast('转换表达式不合法：'+chk.msg,'error');return;}
-  /* 新增时选中已有规则的要素 = 更新那条规则（一个要素只允许一条） */
-  var target=existing||_spMapRules.filter(function(x){return x.elementId===elementId})[0]||null;
-  if(target){
-    target.elementId=elementId;target.source=source;target.fieldKey=fieldKey;target.kind=kind;target.expr=expr;
-    toast('要素「'+el.name+'」的映射规则 '+target.id+' 已更新');
-  }else{
-    var rid=spElemRuleNextId();
-    _spMapRules.push({id:rid,elementId:elementId,source:source,fieldKey:fieldKey,kind:kind,expr:expr,legacyExpr:'',on:true});
-    toast('已为要素「'+el.name+'」新增映射规则 '+rid);
-  }
-  document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
-  spRefresh();spMetaSave();
-};
 /* ---- NLP 提取：已迁至 sp-nlp（portrait-ingest.js），此处不再保留处理入口 ---- */
 /* ---- 校验与报告 ---- */
 window._spCheckView=function(id){
@@ -7415,49 +7700,6 @@ function spDownload(name,text){
   var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href)},4000);
 }
-/* ---- 指标明细表导出 ---- */
-window._spVerView=function(v){
-  var ver=SP_VERSIONS.filter(function(x){return x.v===v})[0];if(!ver)return;
-  var body='<div class="sp-kv-grid" style="grid-template-columns:repeat(2,1fr)">'+
-    spKv('版本号',ver.v)+spKv('更新时间',ver.time)+spKv('更新人',ver.by)+spKv('变更摘要',ver.desc)+
-    '</div>'+
-    '<div style="margin-top:14px"><div style="font-weight:700;margin-bottom:8px">变更明细</div><ul style="margin:0;padding-left:20px">'+
-    (ver.changes||[]).map(function(c){return '<li style="font-size:13px;color:var(--color-text-body);padding:3px 0">'+esc(c)+'</li>'}).join('')+'</ul></div>';
-  spModal('画像版本 · '+ver.v,body,'<button class="btn btn-ghost" data-sp-close>关闭</button>');
-};
-window._spArcView=function(id){
-  var a=SP_ARCHIVES.filter(function(x){return x.id===id})[0];if(!a)return;
-  var s=a.stats||{};
-  var body='<div class="sp-kv-grid" style="grid-template-columns:repeat(2,1fr)">'+
-    spKv('归档编号',a.id)+spKv('归档范围',a.range)+spKv('画像数',a.events+' 例')+spKv('说明',a.note)+
-    spKv('覆盖地市',(s.cities||11)+' 个')+spKv('覆盖病种',(s.sites||7)+' 种')+
-    spKv('随访覆盖率',(s.fuRate!=null?s.fuRate+'%':'—'))+spKv('早期占比',(s.earlyRate!=null?s.earlyRate+'%':'—'))+
-    spKv('归档质量分',(s.score!=null?s.score+'%':'—'))+
-    '</div>';
-  spModal('画像归档 · '+a.id,body,'<button class="btn btn-ghost" data-sp-close>关闭</button><button class="btn btn-primary" onclick="window._spArcDownload(\''+id+'\')">下载归档包</button>');
-};
-window._spArcDownload=function(id){
-  var a=SP_ARCHIVES.filter(function(x){return x.id===id})[0];if(!a)return;
-  var s=a.stats||{};
-  spDownload(id+'.txt','江西省肿瘤专科画像归档\n归档编号：'+a.id+'\n归档范围：'+a.range+'\n画像数：'+a.events+' 例\n覆盖地市：'+(s.cities||11)+' 个\n覆盖病种：'+(s.sites||7)+' 种\n随访覆盖率：'+(s.fuRate!=null?s.fuRate+'%':'—')+'\n早期占比：'+(s.earlyRate!=null?s.earlyRate+'%':'—')+'\n归档质量分：'+(s.score!=null?s.score+'%':'—')+'\n—— 江西省肿瘤防治中心');
-  toast('归档包 '+id+' 已下载');
-};
-window._spDoArchive=function(){
-  var scopeSel='<select id="spf_arcScope"><option>全省 · 2026-09</option><option>南昌市</option><option>赣州市</option><option>九江市</option></select>';
-  spModal('执行画像归档','<div class="sp-form-grid"><div class="sp-form-row"><label>归档范围</label>'+scopeSel+'</div></div><div style="margin-top:10px;font-size:13px;color:var(--color-text-muted)">归档将按当前数据实时计算统计量并封存快照。</div>',
-    '<button class="btn btn-ghost" data-sp-close>取消</button><button class="btn btn-primary" onclick="window._spArchiveConfirm()">确认归档</button>');
-};
-window._spArchiveConfirm=function(){
-  var el=document.getElementById('spf_arcScope');
-  var scope=el?el.value:'全省 · 2026-09';
-  var list=scope.indexOf('全省')>=0?tumorEvents:tumorEvents.filter(function(e){return e.city===scope});
-  var a=spAgg(list);
-  var ym='2026-09';
-  SP_ARCHIVES.unshift({id:'AR-'+ym+'-'+scope.slice(0,2),range:scope+' 实时归档',events:a.total,note:'刚刚执行 · 实时画像封存',stats:{cities:scope.indexOf('全省')>=0?11:1,sites:7,fuRate:a.fuRate,earlyRate:a.earlyRate,score:Math.round((a.fuRate*0.4+a.earlyRate*0.3+95*0.3)*10)/10}});
-  document.querySelectorAll('[data-sp-close]').forEach(function(b){b.click()});
-  spRefresh();
-  toast('画像归档完成：共 '+SP_ARCHIVES.length+' 份归档快照');
-};
 function spCsvCell(v){
   v=String(v==null?'':v);
   return /[",\r\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;
@@ -7465,17 +7707,16 @@ function spCsvCell(v){
 /* ---- 主入口 ---- */
 var _spSub='workbench';
 function render(sub){
-  /* 带子页参数 = 从左侧菜单/面包屑重新进入：退出快照只读详情，回到该子页本身 */
+  /* 带子页参数 = 从左侧菜单/面包屑重新进入：退出快照只读详情，回到该子页本身；重新进入配置页时退出风险卡片编辑态 */
   if(sub&&_spSnapDetailId)window._spSnapExit();
   if(sub)_spSub=sub;
-  /* 只有三个子页；旧链接（如已删除的 overview）回落到患者画像，避免空白页 */
-  if(['workbench','config','dashboard'].indexOf(_spSub)<0)_spSub='workbench';
+  if(sub==='config')_spRiskEditingId=null;
+  /* 只有两个子页；旧链接（如已删除的 overview / dashboard）回落到患者画像，避免空白页 */
+  if(['workbench','config'].indexOf(_spSub)<0)_spSub='workbench';
   window._spBindMap();
   var content='';
   if(_spSub==='workbench')content=renderWorkbench();
   else if(_spSub==='config')content=renderConfig();
-  /* 画像总览（二级菜单）：页面在 specialty-overview.js，只做汇总呈现，统计经 SP_OVERVIEW_DATA 取自本文件 */
-  else if(_spSub==='dashboard')content=typeof window.renderSpecialtyOverview==='function'?window.renderSpecialtyOverview():renderOverviewUnavailable();
   return '<div style="padding:0"><div id="spMainContent">'+content+'</div></div>';
 }
 window.renderSpecialtyPortrait=render;
@@ -7611,7 +7852,7 @@ window.SP_QC_API = {
   /* ---- 回写 ---- */
   /* 标为已核对：problem 形如 {kind:'abnormal'|'verify', key:'QC-05'}；
      缺失字段的「已核对」由补录动作本身完成，不走这里。 */
-  confirmReviewed: function (eventId, kind, key) {
+  confirmReviewed: function (eventId, kind, key, opts) {
     var e = spQcEventById(eventId);
     if (!e) return { ok: false, msg: '瘤例不存在' };
     if (kind === 'missing') return { ok: false, msg: '缺失字段请通过补录确认，不用核对标记' };
@@ -7625,10 +7866,12 @@ window.SP_QC_API = {
       if (!known) return { ok: false, msg: '异常规则不存在' };
     }
     spQcIgnoreSet(e, ruleId);
-    spQcLogPush({
+    var log = spQcLogPush({
       action: '核对确认', patient: e.patient, eventId: e.id, tumor: spReportCardNo(e),
       field: ruleId, note: '来源：数据质控中心 · 偏差事件处理'
     });
+    /* 提交修正时画像已由 _spAutoSnapForRecord 留档一次，来源层可跳过这次重复留档 */
+    if (!(opts && opts.skipAutoSnapshot)) spAutoSnapshotForChange(e, log);
     return { ok: true };
   },
 
@@ -7637,10 +7880,11 @@ window.SP_QC_API = {
     var e = spQcEventById(eventId);
     if (!e) return { ok: false, msg: '瘤例不存在' };
     spQcIgnoreClear(e, key);
-    spQcLogPush({
+    var log = spQcLogPush({
       action: '撤销核对', patient: e.patient, eventId: e.id, tumor: spReportCardNo(e),
       field: key, note: '来源：数据质控中心 · 审核不通过退回'
     });
+    spAutoSnapshotForChange(e, log);
     return { ok: true };
   },
 
@@ -7700,10 +7944,11 @@ window.SP_QC_API = {
       });
       if (errors.length) return { ok: false, msg: errors.join('；') };
       if (!filled) return { ok: false, msg: '请至少填写一项治疗方式' };
-      spQcLogPush({
+      var modeLog = spQcLogPush({
         action: '人工补录', patient: e.patient, eventId: e.id, tumor: spReportCardNo(e),
         field: '治疗方式（六类）', note: '来源：数据质控中心 · 偏差事件修正（逐项登记）'
       });
+      spAutoSnapshotForChange(e, modeLog);
       var left = SP_MODES.filter(function (m, i) { return spProfileRead(e, 'mode' + i).state === 'missing'; });
       return {
         ok: true,
@@ -7718,10 +7963,11 @@ window.SP_QC_API = {
       return { ok: false, msg: '该字段为派生值（' + SP_QC_DERIVED[fieldKey] + '），请到对应源字段修正后重新校验' };
     }
     spQcSuppSet(e, fieldKey, value, meta);
-    spQcLogPush({
+    var log = spQcLogPush({
       action: '人工补录', patient: e.patient, eventId: e.id, tumor: spReportCardNo(e),
       field: fieldKey, note: '来源：数据质控中心 · 偏差事件修正'
     });
+    spAutoSnapshotForChange(e, log);
     var after = spProfileRead(e, fieldKey);
     return { ok: true, state: after.state, text: after.text };
   },
@@ -7737,10 +7983,11 @@ window.SP_QC_API = {
     } else {
       spQcSuppClear(e, fieldKey);
     }
-    spQcLogPush({
+    var log = spQcLogPush({
       action: '撤销补录', patient: e.patient, eventId: e.id, tumor: spReportCardNo(e),
       field: fieldKey, note: '来源：数据质控中心 · 审核不通过退回'
     });
+    spAutoSnapshotForChange(e, log);
     return { ok: true };
   },
 
@@ -7755,108 +8002,50 @@ window.SP_QC_API = {
       type: spQcFieldType(fieldKey, f),
       options: SP_QC_SELECTS[fieldKey] || null
     };
-  }
-};
-/* ===================== 画像总览只读数据接口 =====================
-   「画像总览」页（二级菜单，页面在 specialty-overview.js）只负责呈现，统计口径全部在这里取自既有函数。
-   model(scope) 取数期间把 _spScope 换成总览页的范围，并给 _spOverviewScope 赋值：
-   spAgg 的期内确诊区间、spCutoff 的截止日以及所有经过 spProfileRead 的字段随之按总览范围生效；
-   finally 里一并还原，取数中途抛异常也不会改变「画像指标汇总」页的范围状态。
-   性能：spAgg 只调用一次；分瘤种、分地市、就医流向、机构变化方向都用一次遍历直接计数，
-   不走 spSiteRows / spCityRows（它们对每个分组各跑一遍 spAgg）。 */
-var SP_OVERVIEW_FIELDS=['sex','age','insurance','stage','diag_to_treat','vital','survival'];
-/* 瘤例层面的「是否曾在市外治疗」：只用于按户籍地市、按瘤种拆解转出治疗，
-   每个瘤例取患者级判定（spTreatOutClass）的结果；去向由患者级判定给出。 */
-function spOverviewTreatClass(e){return spTreatOutClass(e)}
-function renderOverviewUnavailable(){
-  return '<div class="panel"><div class="panel-body" style="padding:18px;color:var(--color-text-muted)">总览模块未加载</div></div>';
-}
-function spOverviewModel(sc){
-  var list=spScopeEvents(sc),agg=spAgg(list),persons=spPersons(list),fields={},modes=[],cities={},homeMap={},
-    checks=[],cost=null,grouped={city:{},site:{}},
-    /* out：患者级转出治疗判定（spTreatOutClass）的汇总，与登记指标 treatOut / treatCrossCity / treatCrossProvince 同源 */
-    out={judged:0,local:0,crossCity:0,crossProvince:0,out:0,unknown:0,nohome:0,none:0,unmapped:0,partial:0,dest:{},destProvince:{},home:{}};
-  function groupedRow(key,label,flag){
-    var k=spKnown(label)?String(label):'未记录',r=grouped[key][k]=grouped[key][k]||{label:k,n:0,out:0};
-    r.n++;if(flag)r.out++
-  }
-  SP_OVERVIEW_FIELDS.forEach(function(k){fields[k]=spFieldSummary(list,k)});
-  SP_MODES.forEach(function(name,i){
-    var s=spFieldSummary(list,'mode'+i),c={yes:0,no:0,missing:0,conflict:0,na:0};
-    s.buckets.forEach(function(b){c[b.state==='valid'?(b.label==='有'?'yes':b.label==='明确无'?'no':'other'):b.state]+=b.count});
-    modes.push({name:name,total:s.total,yes:c.yes,no:c.no,missing:c.missing,conflict:c.conflict,na:c.na});
-  });
-  /* 患者级转出治疗：每个人判一次，三项登记指标与下面的构成、去向、来源地共用同一份判定 */
-  persons.forEach(function(p){
-    var c=spTreatOutClass(p),home=spKnown(p.city)?String(p.city):'未记录';
-    homeMap[home]=homeMap[home]||{city:home,n:0,out:0};homeMap[home].n++;
-    if(c.state==='unknown'){out.unknown++;out[c.reason]++;return}
-    out.judged++;
-    if(c.partial)out.partial++;
-    if(c.state==='local'){out.local++;return}
-    out[c.state]++;out.out++;
-    out.dest[c.dest]=(out.dest[c.dest]||0)+1;
-    if(c.state==='crossProvince')out.destProvince[c.dest]=1;
-    out.home[home]=(out.home[home]||0)+1;
-  });
-  list.forEach(function(e){
-    var c=spOverviewTreatClass(e),isOut=c.state==='crossCity'||c.state==='crossProvince';
-    if(spKnown(e.city))cities[e.city]=1;
-    groupedRow('city',e.city,isOut);groupedRow('site',e.site,isOut);
-    if(!checks.length)checks=spCoreChecks(e).map(function(c){return {name:c.name,ok:0,total:0}});
-    spCoreChecks(e).forEach(function(c,i){checks[i].total++;if(c.ok)checks[i].ok++});
-  });
-  /* 费用模块未加载或取数出错时记为 null，不让它中断整页取数 */
-  if(window.SPCost&&typeof window.SPCost.populationModel==='function'){
-    try{cost=window.SPCost.populationModel(spCostContext(list))}catch(err){cost=null}
-  }
-  return {scope:Object.assign({},sc),cutoff:spCutoff(),today:spToday(),empty:!list.length,tumorCount:list.length,cityCount:Object.keys(cities).length,
-    agg:{metrics:agg.metrics,total:agg.total,tumorTotal:agg.tumorTotal},fields:fields,modes:modes,
-    /* byCity / bySite：各组的纳入瘤例数 n 与其中转出治疗的瘤例数 out */
-    cityRows:Object.keys(homeMap).map(function(k){return homeMap[k]}),
-    byCity:Object.keys(grouped.city).map(function(k){return grouped.city[k]}),bySite:Object.keys(grouped.site).map(function(k){return grouped.site[k]}),
-    out:out,checks:checks,cost:cost};
-}
-window.SP_OVERVIEW_DATA={
-  today:spToday,
-  /* 数值字段的分段边界，页面画分段柱时补齐数量为 0 的段 */
-  bands:function(key){return spFieldBands(key)},
-  defaults:function(){return {city:'',site:'',hospital:'',from:'',to:'',cutoff:spToday()}},
-  options:function(){
-    var known=function(pick){return tumorEvents.map(pick).filter(spKnown)};
-    return {cities:Array.from(new Set(SP_CITIES.concat(known(function(e){return e.city})))),sites:Array.from(new Set(SP_SITES.concat(known(function(e){return e.site}))))};
   },
-  /* 日期规则：按时间顺序且不晚于统计截止日；返回错误文案，空串表示通过 */
-  validate:function(next){
-    var bad=(next.from&&!spDate(next.from))||(next.to&&!spDate(next.to))||!spDate(next.cutoff)||next.cutoff>spToday()||
-      (next.from&&next.to&&next.from>next.to)||(next.from&&next.from>next.cutoff)||(next.to&&next.to>next.cutoff);
-    return bad?'确诊日期区间须按时间顺序，且不晚于统计截止日':'';
-  },
-  model:function(scope){
-    var sc=Object.assign({city:'',site:'',hospital:'',from:'',to:''},scope||{});
-    if(!spDate(sc.cutoff))sc.cutoff=spToday();
-    var prevScope=_spScope,prevOverview=_spOverviewScope,out;
-    _spScope=sc;_spOverviewScope=sc;
-    try{out=spOverviewModel(sc)}
-    finally{_spScope=prevScope;_spOverviewScope=prevOverview}
-    return out;
-  },
-  refresh:spRefresh
+  /* 偏差修正的下拉选项：字段 → 画像要素的映射/编码体系 → 字典项。
+     要素配了关联编码体系时按字典维护的启用项给值；体系暂无字典项（如 B1/B2 专页维护）
+     时回退到画像分类选项，避免给出空下拉。返回 [] 表示该字段没有可枚举的修正值。 */
+  fieldFixOptions: function (fieldKey) {
+    if (!fieldKey) return [];
+    var el = spElemByFieldKey(fieldKey);
+    var codeId = (el && el.codes) || spElemCodesOf(fieldKey) || '';
+    if (codeId) {
+      var cs = SP_CODE_SYSTEMS.filter(function (x) { return x.id === codeId; })[0];
+      var dicts = cs ? (cs.dictIds || []).map(spDictCatalog).filter(Boolean) : [];
+      var seen = {}, out = [];
+      dicts.forEach(function (d) {
+        (d.items || []).forEach(function (it) {
+          if (!it || it.status === '禁用' || it.mergeStatus === '已撤并') return;
+          var label = String(it.name || it.code || '').trim();
+          if (!label || seen[label]) return;
+          seen[label] = 1; out.push(label);
+        });
+      });
+      if (out.length) return out;
+    }
+    return (SP_QC_SELECTS[fieldKey] || []).slice();
+  }
 };
 /* 调试导出：仅供本地回归测试读取内部状态，不影响业务逻辑 */
-if(window.__SP_TEST__){window.__SP_TEST__={spCoreChecks:spCoreChecks,scope:function(){return Object.assign({},_spScope)},cutoff:spCutoff,spGeoClass:spGeoClass,spPersons:spPersons,spTreatmentRows:spTreatmentRows,spOverviewTreatClass:spOverviewTreatClass,spTreatOutClass:spTreatOutClass,spHospPlace:spHospPlace,SP_HOSP_CITY:function(){return SP_HOSP_CITY},SP_HOSP_PROVINCE:function(){return SP_HOSP_PROVINCE},SP_PROFILE_SECTIONS:function(){return SP_PROFILE_SECTIONS},tumorEvents:function(){return tumorEvents},spDetailPage:function(e){return spDetailPage(e)},spSnapshot:spSnapshot,spSnapshotDetailPage:spSnapshotDetailPage,spProfileCompleteness:function(e){return spProfileCompleteness(e)},spDiagBasisType:function(e){return spDiagBasisType(e)},spGradeText:function(e){return spGradeText(e)},_spDims:function(){return _spDims},spDimNames:function(o){return spDimNames(o)},spDimSyncWeights:spDimSyncWeights,spDimRename:spDimRename,_spElements:function(){return _spElements},spElemRuleOf:spElemRuleOf,spElemFieldKey:spElemFieldKey,spElemTypeOf:spElemTypeOf,spElemRead:spElemRead,spElemById:spElemById,spElemIssues:spElemIssues,spElemIssueTotal:spElemIssueTotal,spCodeSystemInfo:spCodeSystemInfo,spDomainList:spDomainList,spCompletenessByDim:spCompletenessByDim,spPortraitScore:spPortraitScore,spExprCheck:spExprCheck,_spMapRules:function(){return _spMapRules},_spLegacyDimRules:function(){return _spLegacyDimRules},_spLegacyElementRules:function(){return _spLegacyElementRules},spMapIssues:spMapIssues,spMapBlocked:spMapBlocked,spElemValidateValue:spElemValidateValue,_spWeights:function(){return _spWeights},_spThresholds:function(){return _spThresholds},spMetaSave:spMetaSave,SP_CODE_SYSTEMS:function(){return SP_CODE_SYSTEMS},SP_ELEM_CHECK:function(){return SP_ELEM_CHECK},SP_ELEM_FIELD_MAP:function(){return SP_ELEM_FIELD_MAP},spFieldFn:function(k){return spFieldFn(k)},spCheck:function(id){return spCheck(id)},spKpiJudge:function(id,m){return spKpiJudge(id,m)},SP_METRIC_KPI:function(){return SP_METRIC_KPI},spStage:function(e){return spStage(e)},spAgg:function(l){return spAgg(l)},spScopeEvents:function(sc){return spScopeEvents(sc||{})},SP_PORTRAIT_FIELDS:function(){return SP_PORTRAIT_FIELDS},SP_METRIC_FIELD:function(){return SP_METRIC_FIELD},SP_GAP_FIELDS:function(){return SP_GAP_FIELDS},spModeFlags:function(e){return spModeFlags(e)},spOtherModes:function(e){return spOtherModes(e)},spInstitutionChanges:spInstitutionChanges,spReferralState:spReferralState,spRefTable:spRefTable,spTimeline:spTimeline,spPatientKey:spPatientKey,spProfileFields:function(){return SP_PROFILE_FIELDS},spProfileRead:spProfileRead,spFieldSummary:spFieldSummary,spFirstTreat:spFirstTreat,spModeState:spModeState,spCostContext:spCostContext,_spRiskModels:function(){return _spRiskModels},spRiskLevelOfScore:spRiskLevelOfScore,spRiskBandsCheck:spRiskBandsCheck,_spScoreAlert:function(){return _spScoreAlert},_spScoreRules:function(){return _spScoreRules},spScoreRuleTotal:spScoreRuleTotal,_spUpdateFreq:function(){return _spUpdateFreq},spUpdateFreqText:spUpdateFreqText,_spLegacyRiskModels:function(){return _spLegacyRiskModels},SP_RISK_LEVELS:function(){return SP_RISK_LEVELS},_spDsCfg:function(){return _spDsCfg},spDsNormalize:spDsNormalize,
+if(window.__SP_TEST__){window.__SP_TEST__={spCoreChecks:spCoreChecks,scope:function(){return Object.assign({},_spScope)},cutoff:spCutoff,spGeoClass:spGeoClass,spPersons:spPersons,spTreatmentRows:spTreatmentRows,spTreatOutClass:spTreatOutClass,spHospPlace:spHospPlace,SP_HOSP_CITY:function(){return SP_HOSP_CITY},SP_HOSP_PROVINCE:function(){return SP_HOSP_PROVINCE},SP_PROFILE_SECTIONS:function(){return SP_PROFILE_SECTIONS},tumorEvents:function(){return tumorEvents},spDetailPage:function(e){return spDetailPage(e)},spSnapshot:spSnapshot,spSnapshotDetailPage:spSnapshotDetailPage,spProfileCompleteness:function(e){return spProfileCompleteness(e)},spDiagBasisType:function(e){return spDiagBasisType(e)},spGradeText:function(e){return spGradeText(e)},_spDims:function(){return _spDims},spDimNames:function(o){return spDimNames(o)},spDimSyncWeights:spDimSyncWeights,spDimRename:spDimRename,spWeightTotal:spWeightTotal,spWeightOfName:spDimWeightOfName,_spElements:function(){return _spElements},spElemRuleOf:spElemRuleOf,spElemFieldKey:spElemFieldKey,spElemTypeOf:spElemTypeOf,spElemRead:spElemRead,spElemById:spElemById,spElemIssues:spElemIssues,spElemIssueTotal:spElemIssueTotal,spCodeSystemInfo:spCodeSystemInfo,spDomainList:spDomainList,spScoreRuleReady:spScoreRuleReady,spScoreRuleMet:spScoreRuleMet,spScoreRuleNextId:spScoreRuleNextId,_spScoreRules:function(){return _spScoreRules},spPortraitScore:spPortraitScore,spExprCheck:spExprCheck,_spMapRules:function(){return _spMapRules},_spLegacyDimRules:function(){return _spLegacyDimRules},_spLegacyElementRules:function(){return _spLegacyElementRules},spMapIssues:spMapIssues,spMapBlocked:spMapBlocked,spElemValidateValue:spElemValidateValue,_spWeights:function(){return _spWeights},_spThresholds:function(){return _spThresholds},spMetaSave:spMetaSave,SP_CODE_SYSTEMS:function(){return SP_CODE_SYSTEMS},SP_ELEM_CHECK:function(){return SP_ELEM_CHECK},SP_ELEM_FIELD_MAP:function(){return SP_ELEM_FIELD_MAP},spFieldFn:function(k){return spFieldFn(k)},spCheck:function(id){return spCheck(id)},spKpiJudge:function(id,m){return spKpiJudge(id,m)},SP_METRIC_KPI:function(){return SP_METRIC_KPI},spStage:function(e){return spStage(e)},spAgg:function(l){return spAgg(l)},spScopeEvents:function(sc){return spScopeEvents(sc||{})},SP_PORTRAIT_FIELDS:function(){return SP_PORTRAIT_FIELDS},SP_METRIC_FIELD:function(){return SP_METRIC_FIELD},SP_GAP_FIELDS:function(){return SP_GAP_FIELDS},spModeFlags:function(e){return spModeFlags(e)},spOtherModes:function(e){return spOtherModes(e)},spInstitutionChanges:spInstitutionChanges,spReferralState:spReferralState,spRefTable:spRefTable,spTimeline:spTimeline,spPatientKey:spPatientKey,spProfileFields:function(){return SP_PROFILE_FIELDS},spProfileRead:spProfileRead,spFieldSummary:spFieldSummary,spFirstTreat:spFirstTreat,spModeState:spModeState,spCostContext:spCostContext,_spRiskModels:function(){return _spRiskModels},spRiskLevelOfScore:spRiskLevelOfScore,spRiskBandsCheck:spRiskBandsCheck,spRiskBandsDerive:spRiskBandsDerive,spRiskBandRow:spRiskBandRow,spRiskCardHtml:spRiskCardHtml,spRiskBandRows:spRiskBandRows,_spScoreAlert:function(){return _spScoreAlert},_spUpdateFreq:function(){return _spUpdateFreq},spUpdateFreqText:spUpdateFreqText,_spLegacyRiskModels:function(){return _spLegacyRiskModels},SP_RISK_LEVELS:function(){return SP_RISK_LEVELS},spRiskLevelCanon:spRiskLevelCanon,_spDsCfg:function(){return _spDsCfg},spDsSystemNames:spDsSystemNames,_spDsNewOpen:function(){return _spDsNewOpen},SP_DS_SYSTEMS:function(){return SP_DS_SYSTEMS.slice()},spDsNormalize:spDsNormalize,spDsSyncNormalize:spDsSyncNormalize,spDsSyncHistoryHtml:spDsSyncHistoryHtml,spDsSyncSeed:spDsSyncSeed,
+spSnapOriginOf:spSnapOriginOf,spSnapOriginTip:spSnapOriginTip,spSnapOriginBadge:spSnapOriginBadge,spAutoSnapshotForChange:spAutoSnapshotForChange,
 _verifyRules:function(){return _spVerifyRules},verifyRun:spVerifyRun,verifyFieldLabel:spVerifyFieldLabel,
 verifySeed:function(){_spVerifyRules=spVerifyNormalizeRules(SP_VERIFY_SEED)},
+verifyNormalizeRules:spVerifyNormalizeRules,verifyScenes:function(){return SP_VERIFY_SCENES},
 spNlpRecords:function(){return _spNlpRecords},spNlpFilteredRecords:spNlpFilteredRecords,spNlpSave:spNlpSave,
 spCfgPanel:spCfgPanel,setCfgTab:function(k){_spCfgTab=k},nlpFilterObj:function(){return _spNlpFilter},nlpView:window._spNlpView,nlpExportCsv:window._spNlpExportCsv,
 nlpFilterSet:window._spNlpFilterSet,nlpFilterReset:window._spNlpFilterReset,
 verifyFormBody:spVerifyFormBody,verifyFormRead:spVerifyFormRead,verifyFormType:window._spVerifyFormType,
 verifyIsNumeric:spVerifyIsNumeric,verifyConditionText:spVerifyConditionText,
+verifyExprCompile:spVerifyExprCompile,verifyExprEval:spVerifyExprEval,verifyHitOf:spVerifyHitOf,
+verifyObjectText:spVerifyObjectText,verifyValidateDraft:spVerifyValidateDraft,
+verifyFieldsOf:spVerifyFieldsOf,verifyFieldsPicker:spVerifyFieldsPicker,verifyExprFields:spVerifyExprFields,verifyInsertField:window._spVerifyInsertField,
 verifyCheckRecord:function(r){return window.spVerifyCheckRecord(r)},
-spQcAudit:spQcAudit,spQcMissingFields:spQcMissingFields,spQcAbnormal:spQcAbnormal,spQcValidate:spQcValidate,
+spQcAudit:spQcAudit,spSnapshotAuditOf:spSnapshotAuditOf,spSnapAuditOf:spSnapAuditOf,spSnapAuditBadge:spSnapAuditBadge,spSnapChips:spSnapChips,spQcMissingFields:spQcMissingFields,spQcAbnormal:spQcAbnormal,spQcValidate:spQcValidate,
 spQcPortraitKeys:spQcPortraitKeys,spQcFieldType:spQcFieldType,
 spQcSuppSet:spQcSuppSet,spQcSuppClear:spQcSuppClear,spQcSuppList:spQcSuppList,
 spQcLogPush:spQcLogPush,spQcLogQuery:spQcLogQuery,spQcIgnored:spQcIgnored,spQcIgnoreSet:spQcIgnoreSet,
 spQcIgnoreClear:spQcIgnoreClear,SP_QC_RULES:function(){return SP_QC_RULES},
-spTraceOf:spTraceOf,spTraceHtml:spTraceHtml,spTraceSystemOf:spTraceSystemOf}};
+spQcProcessRows:spQcProcessRows,spQcProcessHtml:spQcProcessHtml,spQcProcessResultTag:spQcProcessResultTag}};
 })();
