@@ -822,9 +822,11 @@
     },
 
     // 导出：Word 兼容文件（.doc = HTML + application/msword），全状态可导出
-    exportDoc: function (id) {
+    exportDoc: function (id, opts) {
       var r = A4.getReport(id); if (!r) return { ok: false, error: '报告不存在：' + id };
       if (r.scheme === 'profile') return exportProfileDoc(r);
+      var omitAudit = !!(opts && opts.omitAudit);
+      var sec = 0, cn = ['一', '二', '三', '四', '五', '六', '七'];
       var s = r.snapshot || {}, h = [], f = {};
       ['catalog', 'tech', 'quality', 'complex'].forEach(function (kind) {
         var rows = kind === 'catalog' ? s.baseline || [] : s.evidence && s.evidence[kind] || [];
@@ -832,18 +834,22 @@
       });
       h.push('<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>' + esc('专科能力综合评分与对标报告 ' + r.reportId) + '</title></head><body style="font-family:SimSun,serif;font-size:12pt">');
       h.push('<h2 style="text-align:center">专科能力综合评分与对标报告</h2>');
-      h.push('<p>报告编号：' + esc(r.reportId) + '　版本：' + esc(r.version) + (r.basedOn ? '　（基于被驳回件 ' + esc(r.basedOn) + ' 重新生成）' : '') + '</p>');
-      h.push('<h3>一、报告基本信息</h3>');
-      h.push(table([
+      h.push('<p>报告编号：' + esc(r.reportId) + '　版本：' + esc(r.version) + (!omitAudit && r.basedOn ? '　（基于被驳回件 ' + esc(r.basedOn) + ' 重新生成）' : '') + '</p>');
+      h.push('<h3>' + cn[sec++] + '、报告基本信息</h3>');
+      var baseInfo = [
         ['机构编码', r.orgCode], ['机构名称', r.orgName], ['评估周期/统计周期', r.period],
         ['各维度得分', '技术能力 ' + r.dimensions.tech + ' / 医疗质量 ' + r.dimensions.quality + ' / 收治难度 ' + r.dimensions.complexity],
         ['总评分', r.totalScore], ['排名', r.rank + ' / ' + r.rankTotal],
         ['对标标杆机构', r.benchmarkOrg ? r.benchmarkOrg + '（' + r.benchmarkScore + ' 分）' : '—'],
-        ['生成时间', r.generatedAt], ['审核状态', r.auditStatus]
-      ]));
-      h.push('<h3>二、审核结论</h3>');
-      h.push(table([['审核意见', r.auditOpinion || '（未审核）'], ['待补数据清单', (r.missingList || []).length ? esc(arr(r.missingList).join('；')) : '（无）'], ['审核时间', r.auditedAt || '—']]));
-      h.push('<h3>三、评分口径（可解释，禁止硬编码分数）</h3>');
+        ['生成时间', r.generatedAt]
+      ];
+      if (!omitAudit) baseInfo.push(['审核状态', r.auditStatus]);
+      h.push(table(baseInfo));
+      if (!omitAudit) {
+        h.push('<h3>' + cn[sec++] + '、审核结论</h3>');
+        h.push(table([['审核意见', r.auditOpinion || '（未审核）'], ['待补数据清单', (r.missingList || []).length ? esc(arr(r.missingList).join('；')) : '（无）'], ['审核时间', r.auditedAt || '—']]));
+      }
+      h.push('<h3>' + cn[sec++] + '、评分口径（可解释，禁止硬编码分数）</h3>');
       h.push('<p>' + esc(s.weightText || WEIGHT_TEXT) + '</p>');
       var raw = s.raw || {};
       h.push(table([
@@ -851,19 +857,19 @@
         ['医疗质量维度公式', raw.quality && raw.quality.formula], ['参与指标条数', raw.quality && raw.quality.comparableCount],
         ['收治难度维度公式', raw.complexity && raw.complexity.formula], ['参与特征记录条数', raw.complexity && raw.complexity.recordCount]
       ]));
-      h.push('<h3>四、同周期机构对标（本机构 vs 标杆）</h3>');
+      h.push('<h3>' + cn[sec++] + '、同周期机构对标（本机构 vs 标杆）</h3>');
       var peers = s.peers || [], pl = ['<table border="1" cellspacing="0" cellpadding="4"><tr><th>机构编码</th><th>机构名称</th><th>总评分</th><th>技术能力</th><th>医疗质量</th><th>收治难度</th></tr>'];
       for (var i = 0; i < peers.length; i++) {
         var p = peers[i];
         pl.push('<tr><td>' + esc(p.orgCode) + '</td><td>' + esc(p.orgName) + '</td><td>' + esc(p.total) + '</td><td>' + esc(p.dimensions.tech) + '</td><td>' + esc(p.dimensions.quality) + '</td><td>' + esc(p.dimensions.complexity) + '</td></tr>');
       }
       pl.push('</table>'); h.push(pl.join(''));
-      h.push('<h3>五、证据快照（逐项对应用户字段清单）</h3>');
-      h.push('<h4>5.1 启用技术基线（' + ((s.baseline || []).length) + ' 条）</h4>' + evidenceTable(f.catalog, s.baseline || []));
-      h.push('<h4>5.2 机构技术开展与熟练度记录（' + ((s.evidence && s.evidence.tech || []).length) + ' 条）</h4>' + evidenceTable(f.tech, (s.evidence && s.evidence.tech) || []));
-      h.push('<h4>5.3 医疗质量核心指标（' + ((s.evidence && s.evidence.quality || []).length) + ' 条）</h4>' + evidenceTable(f.quality, (s.evidence && s.evidence.quality) || []));
-      h.push('<h4>5.4 疑难病例收治特征记录（' + ((s.evidence && s.evidence.complex || []).length) + ' 条）</h4>' + evidenceTable(f.complex, (s.evidence && s.evidence.complex) || []));
-      h.push('<p style="color:#666">说明：本报告为纯前端原型导出的 Word 兼容文件（.doc），可由 Microsoft Word / WPS 直接打开；快照为生成时的原始证据，重新生成将产出新报告与新快照，被驳回件及审核意见保留。</p>');
+      h.push('<h3>' + cn[sec++] + '、证据快照（逐项对应用户字段清单）</h3>');
+      h.push('<h4>' + sec + '.1 启用技术基线（' + ((s.baseline || []).length) + ' 条）</h4>' + evidenceTable(f.catalog, s.baseline || []));
+      h.push('<h4>' + sec + '.2 机构技术开展与熟练度记录（' + ((s.evidence && s.evidence.tech || []).length) + ' 条）</h4>' + evidenceTable(f.tech, (s.evidence && s.evidence.tech) || []));
+      h.push('<h4>' + sec + '.3 医疗质量核心指标（' + ((s.evidence && s.evidence.quality || []).length) + ' 条）</h4>' + evidenceTable(f.quality, (s.evidence && s.evidence.quality) || []));
+      h.push('<h4>' + sec + '.4 疑难病例收治特征记录（' + ((s.evidence && s.evidence.complex || []).length) + ' 条）</h4>' + evidenceTable(f.complex, (s.evidence && s.evidence.complex) || []));
+      h.push('<p style="color:#666">说明：本报告为纯前端原型导出的 Word 兼容文件（.doc），可由 Microsoft Word / WPS 直接打开；快照为生成时的原始证据，重新生成将产出新报告与新快照' + (omitAudit ? '。' : '，被驳回件及审核意见保留。') + '</p>');
       h.push('</body></html>');
       return { ok: true, filename: '专科能力综合评分与对标报告_' + r.orgCode + '_' + r.period + '_' + r.version + '.doc', html: h.join('') };
     }

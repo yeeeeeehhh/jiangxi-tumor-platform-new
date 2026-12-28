@@ -73,7 +73,7 @@ global.setTimeout = fn => { fn && fn(); return 0; };
    analysis-site / analysis-progress / analysis-quality / report-files；report-data-management.js
    会把 datamgmt-card 改名为「报告卡列表」。桩必须与运行时一致，否则种子里的 permCode 校验不过。 */
 global.roleMenuTree = [
-  { group: '病例上报', icon: '●', children: [{ id: 'collection-entry', label: '报告卡登记' }, { id: 'datamgmt-card', label: '报告卡列表' }, { id: 'datamgmt-card-migrate', label: '报告卡迁移' }, { id: 'datamgmt-source', label: '上报数据管理' }, { id: 'collection-batch', label: '批量登记' }, { id: 'collection-death', label: '作废卡管理' }, { id: 'quality-dup-card', label: '报卡查重' }] },
+  { group: '病例上报', icon: '●', children: [{ id: 'collection-entry', label: '报告卡登记' }, { id: 'datamgmt-card', label: '报告卡列表' }, { id: 'datamgmt-card-migrate', label: '报告卡迁移' }, { id: 'datamgmt-source', label: '报告卡管理' }, { id: 'collection-batch', label: '批量登记' }, { id: 'collection-death', label: '作废卡管理' }, { id: 'quality-dup-card', label: '报卡查重' }] },
   { group: '随访结局管理', icon: '●', children: [{ id: 'followup', label: '随访信息上传' }, { id: 'followup-plan', label: '随访计划' }, { id: 'death-info', label: '死亡信息列表' }] },
   { group: '统计报表', icon: '●', children: [{ id: 'cockpit', label: '数据看板' }, { id: 'analysis-stats', label: '统计分析' }, { id: 'analysis-site', label: '综合部位数据分析' }, { id: 'analysis-progress', label: '报卡工作量' }, { id: 'analysis-quality', label: '报卡质量监测' }, { id: 'report-files', label: '报表文件库' }] },
   { group: '审核质控', icon: '●', children: [{ id: 'quality-todo', label: '待办工作台' }, { id: 'quality-rules', label: '质控规则' }, { id: 'quality-log', label: '质控审计日志' }] },

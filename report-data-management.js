@@ -22,9 +22,9 @@ reportDataStyles.textContent='.report-data-tabs{display:flex;align-items:center;
 document.head.appendChild(reportDataStyles);
 
 var collectionMenu=menuData.find(function(item){return item.id==='collection'});
-if(collectionMenu){var reportMenu=collectionMenu.children.find(function(item){return item.id==='datamgmt-card'});if(reportMenu)reportMenu.label='报告卡列表';var sourceMenu=collectionMenu.children.find(function(item){return item.id==='datamgmt-source'});if(sourceMenu)sourceMenu.label='上报数据管理'}
+if(collectionMenu){var reportMenu=collectionMenu.children.find(function(item){return item.id==='datamgmt-card'});if(reportMenu)reportMenu.label='报告卡列表';var sourceMenu=collectionMenu.children.find(function(item){return item.id==='datamgmt-source'});if(sourceMenu)sourceMenu.label='报告卡管理'}
 var reportRoleGroup=roleMenuTree.find(function(group){return group.group==='病例上报'});
-if(reportRoleGroup){var roleReportMenu=reportRoleGroup.children.find(function(item){return item.id==='datamgmt-card'});if(roleReportMenu)roleReportMenu.label='报告卡列表';var roleSourceMenu=reportRoleGroup.children.find(function(item){return item.id==='datamgmt-source'});if(roleSourceMenu)roleSourceMenu.label='上报数据管理';var roleEntryMenu=reportRoleGroup.children.find(function(item){return item.id==='collection-batch'});if(roleEntryMenu)roleEntryMenu.label='报告卡登记'}
+if(reportRoleGroup){var roleReportMenu=reportRoleGroup.children.find(function(item){return item.id==='datamgmt-card'});if(roleReportMenu)roleReportMenu.label='报告卡列表';var roleSourceMenu=reportRoleGroup.children.find(function(item){return item.id==='datamgmt-source'});if(roleSourceMenu)roleSourceMenu.label='报告卡管理';var roleEntryMenu=reportRoleGroup.children.find(function(item){return item.id==='collection-batch'});if(roleEntryMenu)roleEntryMenu.label='报告卡登记'}
 // 报告卡录入入口已下线：侧边栏不再注入 collection-entry（改为经报告卡列表 +添加 进入）
 
 var baseNavigateTo=navigateTo;
@@ -64,7 +64,7 @@ else body=renderSourceDataManagement();
    不是独立菜单项，所以页签只在列表 / 待办两种非详情视图里出现） */
 document.getElementById('pageContainer').innerHTML=(detailView?'':renderReportDataTabs())+body;
 setActiveMenu('datamgmt-source');
-updateBreadcrumb('datamgmt-source',detailView?'上报数据详情':(todoView?'我的待办':'上报数据管理'));
+updateBreadcrumb('datamgmt-source',detailView?'上报数据详情':(todoView?'我的待办':undefined));
 if(detailView){var firstSourceNav=document.querySelector('#pageContainer .src-nav-item,#pageContainer .card-detail-nav button');if(firstSourceNav)firstSourceNav.classList.add('active')}
 else{if(!todoView){autoSizeSelects();alignReportDataToolbar();normalizeReportListFilters(true)}}
 return;
@@ -88,7 +88,7 @@ function renderReportDataTabs(){
 /* 2026-12-04：上报数据管理页加「我的待办」页签——指派给当前账号的整改任务
    （以及待我复核 / 我发起的工单）都在这里，数据源是 card-audit-ticket.js 的 CAT.todoItems。 */
 var todoN=0;try{if(window.CAT&&window.CAT.todoCount)todoN=window.CAT.todoCount()}catch(e){todoN=0}
-return '<div class="report-data-tabs" role="tablist"><button class="report-data-tab '+(reportDataState.view==='cards'?'active':'')+'" onclick="switchReportDataView(\'cards\')">报告卡列表<span class="count">'+((window.reportCardListData||[]).length||7)+'</span></button><button class="report-data-tab '+(reportDataState.view==='source'?'active':'')+'" onclick="switchReportDataView(\'source\')">上报数据管理<span class="count">'+sourceDataRecords.length+'</span></button><button class="report-data-tab '+(reportDataState.view==='todo'?'active':'')+'" onclick="switchReportDataView(\'todo\')">我的待办<span class="count">'+todoN+'</span></button></div>'
+return '<div class="report-data-tabs" role="tablist"><button class="report-data-tab '+(reportDataState.view==='cards'?'active':'')+'" onclick="switchReportDataView(\'cards\')">报告卡列表<span class="count">'+((window.reportCardListData||[]).length||7)+'</span></button><button class="report-data-tab '+(reportDataState.view==='source'?'active':'')+'" onclick="switchReportDataView(\'source\')">报告卡管理<span class="count">'+sourceDataRecords.length+'</span></button><button class="report-data-tab '+(reportDataState.view==='todo'?'active':'')+'" onclick="switchReportDataView(\'todo\')">我的待办<span class="count">'+todoN+'</span></button></div>'
 }
 
 function switchReportDataView(view){reportDataState.view=view;reportDataState.editing=false;
@@ -318,7 +318,7 @@ function renderVoidSourcePanel(){
      '<button class="btn btn-ghost btn-xs" onclick="restoreVoidSource(\''+record.id+'\')">恢复</button>'+
    '</td>'+
   '</tr>'}).join('');
- return '<div class="panel" style="margin-top:16px"><div class="panel-header">作废源数据（来自上报数据管理）</div><div class="panel-body">'+
+ return '<div class="panel" style="margin-top:16px"><div class="panel-header">作废源数据（来自报告卡管理）</div><div class="panel-body">'+
   '<div style="margin-bottom:8px;color:#667085;font-size:13px">共 '+voidedSourceRecords.length+' 条。点击「修改」跳转到报告卡登记页并预填内容，提交后可重新登记。</div>'+
   '<div class="table-wrap"><table class="data-table" style="min-width:1200px"><thead><tr>'+
   '<th class="txt">源数据编号</th><th class="txt">姓名</th><th class="txt">身份证号</th><th class="txt">发病部位</th><th class="txt">ICD10</th>'+
@@ -476,7 +476,7 @@ container.insertAdjacentHTML('beforeend','<div class="panel" style="margin-top:1
 
 var baseBiParseFile=biParseFile;
 biParseFile=function(){
-var before=hisRecords.map(function(row){return row.id});baseBiParseFile();var added=hisRecords.filter(function(row){return !before.includes(row.id)});added.forEach(function(row,index){sourceDataRecords.push({id:'SRC-'+String(row.id),batch:'BAT-'+new Date().toISOString().slice(0,10).replaceAll('-','')+'-01',sourceType:'批量导入',fileName:row.fileName||biState.fileName,rowNo:row.rowNo||index+1,uploadTime:row.uploadTime,org:row.reportUnit,name:row.name,idNo:row.idNo,original:{site:row.site,pathology:row.pathology,icd10:row.icd10||'-'},current:{site:row.site,pathology:row.pathology,icd10:row.icd10||'-'},validation:row.validation,duplicate:row.duplicate,linkedCards:[],version:1,history:[]})});reportDataState.view='source';renderPage('datamgmt-source');updateBreadcrumb('datamgmt-source','上报数据管理')
+var before=hisRecords.map(function(row){return row.id});baseBiParseFile();var added=hisRecords.filter(function(row){return !before.includes(row.id)});added.forEach(function(row,index){sourceDataRecords.push({id:'SRC-'+String(row.id),batch:'BAT-'+new Date().toISOString().slice(0,10).replaceAll('-','')+'-01',sourceType:'批量导入',fileName:row.fileName||biState.fileName,rowNo:row.rowNo||index+1,uploadTime:row.uploadTime,org:row.reportUnit,name:row.name,idNo:row.idNo,original:{site:row.site,pathology:row.pathology,icd10:row.icd10||'-'},current:{site:row.site,pathology:row.pathology,icd10:row.icd10||'-'},validation:row.validation,duplicate:row.duplicate,linkedCards:[],version:1,history:[]})});reportDataState.view='source';renderPage('datamgmt-source');updateBreadcrumb('datamgmt-source')
 };
 
 var reportCardNotes={};

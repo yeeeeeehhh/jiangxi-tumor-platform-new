@@ -971,6 +971,7 @@
       return {
         no: EVI_NO_PREFIX + '-' + pad(i + 1),
         type: e.type, title: e.title || e.type,
+        reportNo: e.reportNo || '',
         occurTime: e.occurTime, uploadTime: e.uploadTime,
         id: e.id, paragraphs: e.paragraphs || [],
         source: e.source || '云健康 · 病案首页',
@@ -1001,6 +1002,7 @@
     var item = {
       no: EVI_NO_PREFIX + '-X' + pad(seq),      /* 临时号，evidenceOf 会重排成 MZ-NN */
       type: t, title: t,
+      reportNo: String(data.reportNo || '').trim(),
       occurTime: occur, uploadTime: upload,
       id: String(11000000 + (hashOf(key + '|man' + seq + occur) % 899999)),
       paragraphs: String(data.body || '').trim()
@@ -1047,11 +1049,11 @@
   /* 导出材料清单（CSV）：编号 / 类型 / 发生时间 / 上传时间 / 校验 / 说明 */
   function evidenceCsv(key, indId, r) {
     var list = evidenceOf(key, indId, r);
-    var head = ['索引编号', '材料类型', '发生时间', '上传时间', '时间校验', '校验说明', '材料ID', '来源', '正文摘要'];
+    var head = ['索引编号', '材料类型', '报告号', '发生时间', '上传时间', '时间校验', '校验说明', '材料ID', '来源', '正文摘要'];
     var lines = [head.join(',')];
     function q(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
     list.forEach(function (e) {
-      lines.push([e.no, e.type, e.occurTime, e.uploadTime, e.check.label, e.check.reason,
+      lines.push([e.no, e.type, e.reportNo, e.occurTime, e.uploadTime, e.check.label, e.check.reason,
         e.id, e.source, (e.paragraphs || []).join(' ').slice(0, 120)].map(q).join(','));
     });
     var nm = r && r.name ? r.name : key;
@@ -1527,7 +1529,14 @@
     if (hay.indexOf(kw) >= 0) return true;
     var age = rndInt(ps + '|age', 34, 82);
     var id = idNoOf(ps, o ? o.city : '', birthOf(ps, age), sexOf(ps, e.c));
-    return id.indexOf(kw) >= 0 || maskIdNo(id).indexOf(kw) >= 0;
+    if (id.indexOf(kw) >= 0 || maskIdNo(id).indexOf(kw) >= 0) return true;
+    /* 患者ID / 就诊事件ID（分期病例：P-结果ID / V-结果ID-01）与病案号 */
+    var rid = resultIdOf(e.k);
+    var kwu = kw.toUpperCase();
+    var pid = 'P-' + rid, vid = 'V-' + rid + '-01';
+    var mrn = 'MRN' + rndInt(e.k + '|mr', 1000000, 9999999);
+    if (kw.length >= 3 && (pid.indexOf(kwu) >= 0 || vid.indexOf(kwu) >= 0 || mrn.toUpperCase().indexOf(kwu) >= 0)) return true;
+    return false;
   }
 
   /* ==================== 3d. 分母口径验证（真实数据接入时的核对面） ====================

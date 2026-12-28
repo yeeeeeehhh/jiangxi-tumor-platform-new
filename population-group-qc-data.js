@@ -18,7 +18,7 @@
  *
  * 患者主数据（patients）是统一主索引，三张表用患者ID 串成一条链：
  *   纳管 → 建档 → 分组 → 干预
- * 纯前端原型：localStorage（jx.pgc.*.v5），schema 不符整组重播种。
+ * 纯前端原型：localStorage（jx.pgc.*.v6），schema 不符整组重播种。
  * 接真实系统时只替换本文件的 seedAll / reloadEnrolls。
  * ============================================================================ */
 (function () {
@@ -72,21 +72,21 @@
   }
 
   /* ==================== localStorage ==================== */
-  var SCHEMA = 5;
+  var SCHEMA = 6;
   var K = {
-    meta: 'jx.pgc.meta.v5', patients: 'jx.pgc.patients.v5', enrolls: 'jx.pgc.enrolls.v5',
-    archives: 'jx.pgc.archives.v5', groups: 'jx.pgc.groups.v5'
+    meta: 'jx.pgc.meta.v6', patients: 'jx.pgc.patients.v6', enrolls: 'jx.pgc.enrolls.v6',
+    archives: 'jx.pgc.archives.v6', groups: 'jx.pgc.groups.v6'
   };
   function lsGet(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 静默降级内存态 */ } }
 
   /* ==================== 枚举与口径 ==================== */
-  var BASIS = ['诊断', '筛查'];
+  var BASIS = ['问卷评估', '筛查高风险'];
   var SOURCES = ['报告卡', '筛查中心'];
   /* 纳管只分两个组：确诊人群纳管（参考报告卡信息）/ 高危人群纳管（筛查中心高危评估） */
   var ENROLL_GROUPS = ['确诊人群纳管', '高危人群纳管'];
   var LINE_GROUP = { '确诊': '确诊人群纳管', '筛查': '高危人群纳管' };
-  function groupOf(e) { return (e && e.group) || (e && e.basis === '诊断' ? '确诊人群纳管' : '高危人群纳管'); }
+  function groupOf(e) { return (e && e.group) || (e && e.basis === '问卷评估' ? '确诊人群纳管' : '高危人群纳管'); }
   /* 报告卡里的肿瘤报告信息（与报告卡模块字段同名）：发病部位 / 病理类型 / ICD10 */
   var PATHOLOGY = {
     '肺': ['腺癌', '鳞状细胞癌', '小细胞癌'], '乳腺': ['浸润性导管癌', '浸润性小叶癌'],
@@ -98,14 +98,9 @@
   var RELATIONS = ['父亲', '母亲', '兄弟', '姐妹', '子女'];
   var ENROLL_ST = ['待质控', '已通过', '需整改'];
   var ARCH_ST = ['待质控', '已通过', '低质量'];
-  var GROUP_ST = ['待质控', '已通过', '高风险'];
-  var GROUP_KINDS = ['高危', '常规', '科研'];
   var TUMORS = ['肺', '乳腺', '结直肠', '胃', '肝', '宫颈'];
   var STAGES = ['I', 'II', 'IIIa', 'IIIb', 'IV'];
   var TNMS = ['T1N0M0', 'T2N1M0', 'T3N1M0', 'T3N2M0', 'T4N2M1'];
-  var FIELDS = ['tumor', 'stage', 'age', 'sex', 'risk', 'tnm'];
-  var FIELD_CN = { tumor: '肿瘤类型', stage: '临床分期', age: '年龄', sex: '性别', risk: '风险分级', tnm: 'TNM 分期' };
-  var OPS = ['=', 'in', '>=', '<='];
   var ACTORS = ['王丽', '陈涛', '刘敏'];
   /* 筛查中心高危评估的居民档案字段：筛查项目随癌种、机构为实际承检机构。 */
   var SCREEN_PROJECTS = {
@@ -118,15 +113,15 @@
 
   /* 纳管时限：按来源线分开（可在配置里调整） */
   var TIME_RULES = {
-    '诊断': { hours: 72, days: 3, label: '确诊后 72 小时内完成纳管', refName: '确诊日期' },
-    '筛查': { hours: 720, days: 30, label: '高危评估后 30 天内纳入管理', refName: '评估日期' }
+    '问卷评估': { hours: 72, days: 3, label: '问卷评估后 72 小时内完成纳管', refName: '评估日期' },
+    '筛查高风险': { hours: 720, days: 30, label: '筛查高风险后 30 天内纳入管理', refName: '评估日期' }
   };
-  var TIMELINESS_HOURS = TIME_RULES['诊断'].hours;   /* 兼容旧口径：确诊后 72 小时 */
+  var TIMELINESS_HOURS = TIME_RULES['问卷评估'].hours;   /* 兼容旧口径：72 小时 */
   var ARCHIVE_STALE_DAYS = 30;                        /* 档案 30 天未更新即滞后 */
   /* 分组「成员混乱」判定阈值：成员准确率（1 - 误纳入 / 成员数）低于该值，或成员存在分组冲突，即判成员混乱 */
-  var MEMBER_CHAOS_ACC = 80;
 
-  /* 档案结构一：确诊患者 · 诊疗档案（来源于报告卡患者诊疗档案） */
+  /* 档案结构一：确诊患者 · 诊疗档案（来源于报告卡患者诊疗档案）
+     必填只含身份与诊断核心字段；TNM / 手术方式 / 放化疗方案 / 末次随访随病情与诊疗阶段产生，未产生时不按缺失告警 */
   var ARCHIVE_SCHEMA_DX = [
     { path: 'basic.name', label: '姓名', type: 'string', required: true },
     { path: 'basic.sex', label: '性别', type: 'enum', enums: ['男', '女'], required: true },
@@ -135,9 +130,9 @@
     { path: 'tumor.tumorType', label: '肿瘤类型', type: 'string', required: true },
     { path: 'tumor.stage', label: '临床分期', type: 'enum', enums: STAGES.concat(['未知']), required: true },
     { path: 'tumor.tnm', label: 'TNM 分期', type: 'string', required: false },
-    { path: 'treatment.surgery', label: '手术方式', type: 'string', required: true },
-    { path: 'treatment.therapy', label: '放化疗方案', type: 'string', required: true },
-    { path: 'followup.lastVisit', label: '末次随访', type: 'date', required: true },
+    { path: 'treatment.surgery', label: '手术方式', type: 'string', required: false },
+    { path: 'treatment.therapy', label: '放化疗方案', type: 'string', required: false },
+    { path: 'followup.lastVisit', label: '末次随访', type: 'date', required: false },
     { path: 'contact.phone', label: '联系电话', type: 'string', required: true }
   ];
   /* 档案结构二：筛查高风险 · 高危评估档案（没有诊疗信息，不套用肿瘤诊疗档案） */
@@ -160,7 +155,9 @@
   function riskGroupOf(p) {
     var pt = (p && typeof p === 'object') ? p : patientOf(p);
     if (!pt) return '';
-    return pt.line === '确诊' ? '确诊组' : (pt.line === '筛查' ? '高风险' : '');
+    if (isConfirmedPatient(pt)) return '确诊组';
+    if (pt.line === '筛查') return '高风险';
+    return pt.line === '确诊' ? '确诊组' : '';
   }
 
   /* 筛查史补全：每位纳管对象都有筛查记录，确诊患者也不例外（筛查发现异常 → 进一步检查 → 病理确诊）。
@@ -178,6 +175,21 @@
     set('screenDate', isDx ? addDays(p.diagDate, -(10 + (i * 7) % 25)) : (p.assessDate ? addDays(p.assessDate, -(7 + (i % 10))) : ''));
     var rg = riskGroupOf(p);
     if (rg && p.screenRisk !== rg) { p.screenRisk = rg; changed = true; }
+    /* 筛查结果三项（筛查中心对接清单字段）：按癌种生成，其他癌种无对应结果（展示 —） */
+    var h = seedOf('scr-' + (p.id || i));
+    if (p.tumor === '肺') {
+      var lungVals = isDx
+        ? ['疑似肺癌', '阳性结节', '其他异常']
+        : ['阳性结节', '疑似肺癌', '非阳性结节（非钙化结节均<6mm + 非钙化结节Ⅰ类）', '其他异常', '正常'];
+      set('lungResult', lungVals[h % lungVals.length]);
+    } else if (p.tumor === '结直肠') {
+      var coloVals = isDx
+        ? [['息肉/疑似癌', '腺瘤性息肉'], ['息肉/疑似癌', '结直肠癌（含神经内分泌瘤）'], ['其他病变', '其他']]
+        : [['息肉/疑似癌', '腺瘤性息肉'], ['息肉/疑似癌', '结直肠癌（含神经内分泌瘤）'], ['炎症性肠病', '癌前病变'], ['镜下无异常', '正常结直肠黏膜'], ['其他病变', '其他']];
+      var cp = coloVals[h % coloVals.length];
+      set('colonoscopyResult', cp[0]);
+      set('colorectalPathology', cp[1]);
+    }
     return changed;
   }
   function ensureScreenHistories() {
@@ -218,9 +230,9 @@
   function screenInfoOf(e) {
     if (!e) return null;
     var p = patientOf(e.patientId) || {}, a = e.assess || {};
-    var isScreen = e.basis === '筛查' || e.group === '高危人群纳管';
+    var isScreen = e.basis === '筛查高风险' || e.group === '高危人群纳管';
     var site = a.site || p.tumor || '';
-    var risk = isScreen ? '高风险' : (riskGroupOf(p) || '确诊组');
+    var risk = isConfirmedPatient(p) ? '确诊组' : (isScreen ? '高风险' : (riskGroupOf(p) || '确诊组'));
     return {
       project: a.project || p.screenProject || SCREEN_PROJECTS[site] || site || '—',
       org: p.screenOrg || a.org || '—',
@@ -233,11 +245,6 @@
 
   var SURGERY = ['根治性切除', '扩大根治切除', '姑息性切除', '局部切除', '未手术'];
   var THERAPY = ['未开始', '术后辅助化疗', '同步放化疗', '单纯放疗', '靶向治疗', '免疫治疗'];
-  /* 分组互斥表：同一患者同时落在这两类分组里即判「分组矛盾」 */
-  var EXCLUSIVE = { '高危': ['常规'], '常规': ['高危'] };
-  var GROUP_DIM_CN = { condition: '分组逻辑', members: '成员归属', strategy: '干预策略', general: '分组整体' };
-  var GROUP_SUGGEST_TYPES = ['逻辑错误', '条件缺失', '取值异常', '成员误纳入', '成员漏纳入', '分组冲突', '策略不匹配', '策略缺失', '科研邀请缺失', '其他'];
-  var GROUP_VALUE_ENUM = { tumor: TUMORS, stage: STAGES, sex: ['男', '女'], risk: ['高', '中', '低'], tnm: TNMS };
 
   function mk(code, level, reason, suggest) {
     return { code: code, level: level, reason: reason, suggest: suggest };
@@ -256,14 +263,14 @@
   /* ==================== 校验规则 ==================== */
 
   /* 纳管依据合规性：
-     - 依据只能是 诊断 / 筛查
-     - 筛查里的家族史维度：须 ≥2 名一级亲属确诊
+     - 依据只能是 问卷评估 / 筛查高风险
+     - 筛查高风险里的家族史维度：须 ≥2 名一级亲属确诊
      - 依据说明须写清楚（≥6 字），否则判「依据模糊」 */
   function checkBasis(e) {
     var issues = [], rel = [];
     if (!e.basis || BASIS.indexOf(e.basis) < 0) {
-      issues.push(mk('依据缺失', SER, '未填写纳管依据', '补充纳管依据（诊断 / 筛查）'));
-    } else if (e.basis === '筛查') {
+      issues.push(mk('依据缺失', SER, '未填写纳管依据', '补充纳管依据（问卷评估 / 筛查高风险）'));
+    } else if (e.basis === '筛查高风险') {
       var fam = e.familyHistory || (e.relatives && e.relatives.length);
       if (fam) {
         rel = (e.relatives || []).filter(function (r) { return r.confirmed; });
@@ -274,15 +281,15 @@
       if (!e.basisDetail || String(e.basisDetail).trim().length < 6) {
         issues.push(mk('依据模糊', SER, '筛查依据未写明评估结论与报告号，无法核对', '补充筛查项目、风险评估结果与报告号'));
       }
-    } else if (e.basis === '诊断') {
+    } else if (e.basis === '问卷评估') {
       if (!e.basisDetail || String(e.basisDetail).trim().length < 6) {
-        issues.push(mk('依据模糊', SER, '诊断依据未写明确诊信息', '补充报告卡登记编号 / 病理类型 / 确诊日期'));
+        issues.push(mk('依据模糊', SER, '问卷评估依据未写明评估结论与评估编号', '补充问卷评估编号 / 参与评估癌种 / 评估结果'));
       }
-      /* 确诊人群纳管：以报告卡（肿瘤报告信息）为核对依据 */
+      /* 确诊人群纳管（历史报告卡口径）：以报告卡（肿瘤报告信息）为核对依据；问卷评估同步的高危人员无报告卡 */
       var card = e.card;
-      if (!card || !card.cardNo) {
+      if (e.group === '确诊人群纳管' && (!card || !card.cardNo)) {
         issues.push(mk('报告卡缺失', SER, '确诊人群纳管未关联报告卡（登记编号），无法核对病理类型与确诊日期', '从报告卡同步登记编号 / 病理类型 / ICD10 / 确诊日期'));
-      } else {
+      } else if (card) {
         if (!card.pathology) issues.push(mk('依据模糊', SER, '报告卡缺少病理类型，无法确认恶性肿瘤诊断', '补充报告卡病理类型'));
         if (card.diagnosisDate && e.refDate && String(card.diagnosisDate).slice(0, 10) !== String(e.refDate).slice(0, 10)) {
           issues.push(mk('与报告卡不一致', SER, '纳管起算日期 ' + e.refDate + ' 与报告卡确诊日期 ' + card.diagnosisDate + ' 不一致', '以报告卡确诊日期为准重新核算时限'));
@@ -294,7 +301,7 @@
     return { ok: serious === 0, issues: issues };
   }
 
-  function ruleOf(e) { return TIME_RULES[e && e.basis] || TIME_RULES['诊断']; }
+  function ruleOf(e) { return TIME_RULES[e && e.basis] || TIME_RULES['问卷评估']; }
 
   /* 纳管时间及时性：确诊后 72 小时 / 高危评估后 30 天内完成纳管 */
   function checkTimeliness(e) {
@@ -495,250 +502,6 @@
     return { ok: true, msg: '修改建议已提交，责任人：' + owner + '（' + due + ' 前反馈）', rec: a, suggestion: item };
   }
 
-  /* 分组逻辑合理性与成员归属校验：严重逻辑错误、成员混乱或分组冲突 → 高风险；误纳入 / 漏纳入单独留痕 */
-  function checkGroup(g, list) {
-    var issues = [], cond = g.condition || {}, rules = Array.isArray(cond.rules) ? cond.rules : [];
-    if (!rules.length) {
-      issues.push(mk('逻辑缺失', SER, '分组条件为空，成员归属无法判定', '补充结构化入组条件（字段 / 运算符 / 阈值）'));
-    }
-    if (cond.logic && cond.logic !== 'AND' && cond.logic !== 'OR') {
-      issues.push(mk('条件非法', SER, '逻辑运算符「' + cond.logic + '」不受支持', '改用 AND（全部满足）或 OR（任一满足）'));
-    }
-    rules.forEach(function (r) {
-      if (!r || typeof r !== 'object') { issues.push(mk('条件非法', SER, '存在空的条件项', '删除空条件并补充字段 / 运算符 / 阈值')); return; }
-      var fOk = FIELDS.indexOf(r.field) >= 0, opOk = OPS.indexOf(r.op) >= 0;
-      var label = FIELD_CN[r.field] || r.field || '未知字段';
-      if (!fOk) issues.push(mk('条件非法', SER, '条件字段「' + r.field + '」不在患者主数据字段内', '改用：' + FIELDS.join(' / ')));
-      if (!opOk) issues.push(mk('条件非法', SER, '运算符「' + r.op + '」不受支持', '改用：= / in / >= / <='));
-      var vals = Array.isArray(r.value) ? r.value : [r.value];
-      var empty = r.value == null || (Array.isArray(r.value) ? !r.value.length : String(r.value).trim() === '');
-      if (empty) { issues.push(mk('条件非法', SER, '条件「' + label + '」未填阈值', '补齐阈值')); return; }
-      if (r.op === 'in' && !Array.isArray(r.value)) issues.push(mk('条件非法', SER, '「' + label + '」使用 in 时取值必须为列表', '改为多选取值列表'));
-      if (r.op === '=' && Array.isArray(r.value)) issues.push(mk('条件非法', SER, '「' + label + '」使用 = 时只能填单个值', '改为单值或使用 in'));
-      if (!fOk || !opOk) return;
-      if (r.field === 'age') {
-        if (r.op === 'in') { issues.push(mk('条件非法', SER, '年龄不支持 in 运算', '改用 >= / <= 数值范围')); return; }
-        vals.forEach(function (v) {
-          var n = Number(v);
-          if (String(v).trim() === '' || isNaN(n) || n < 0 || n > 120) issues.push(mk('条件非法', SER, '年龄阈值「' + v + '」非法', '填写 0–120 之间的数值'));
-        });
-      } else {
-        if (r.op !== '=' && r.op !== 'in') { issues.push(mk('条件非法', SER, '「' + label + '」为分类字段，不支持 ' + r.op + ' 运算', '改用 = 或 in')); return; }
-        var allow = GROUP_VALUE_ENUM[r.field] || [];
-        vals.forEach(function (v) {
-          if (String(v).trim() === '' || allow.indexOf(String(v)) < 0) issues.push(mk('条件非法', SER, '条件「' + label + '」含非法取值「' + v + '」', '改用：' + allow.join(' / ')));
-        });
-      }
-    });
-    var allValues = [];
-    rules.forEach(function (r) { if (r) allValues = allValues.concat(Array.isArray(r.value) ? r.value : [r.value]); });
-    if (g.kind === '高危') {
-      var hasHigh = rules.some(function (r) {
-        if (!r) return false;
-        var vals = (Array.isArray(r.value) ? r.value : [r.value]).map(String);
-        if (r.field === 'stage' && (r.op === 'in' || r.op === '=')) return vals.some(function (v) { return v.indexOf('III') === 0 || v === 'IV'; });
-        if (r.field === 'risk' && (r.op === 'in' || r.op === '=')) return vals.some(function (v) { return v === '高' || v === '高危'; });
-        return false;
-      });
-      if (!hasHigh) issues.push(mk('逻辑不合理', SER, '高危组条件未包含「TNM III 期及以上」或「风险=高」，与临床定义不符', '把 IIIa/IIIb/IV 期或风险分级纳入条件'));
-    }
-    if (g.kind === '常规') {
-      var tooBroad = rules.some(function (r) {
-        if (!r) return false;
-        var vals = (Array.isArray(r.value) ? r.value : [r.value]).map(String);
-        if (r.field === 'stage' && (r.op === 'in' || r.op === '=')) return vals.some(function (v) { return v.indexOf('III') === 0 || v === 'IV'; });
-        if (r.field === 'risk' && (r.op === 'in' || r.op === '=')) return vals.some(function (v) { return v === '高' || v === '高危'; });
-        return false;
-      });
-      if (tooBroad) issues.push(mk('逻辑不合理', SER, '常规随访组条件包含晚期（III 期及以上）或高风险患者，干预强度与风险不匹配', '将 III 期及以上 / 高风险患者转入高危强化组，常规组仅保留早期、低风险患者'));
-    }
-    if (!Array.isArray(g.members) || !g.members.length) issues.push(mk('成员为空', WARN, '分组无成员，干预策略无法落地', '按条件重新纳组'));
-    var hit = rules.length ? patients.filter(function (p) { return evalRules(p, g.condition); }) : [];
-    if (rules.length && !hit.length) issues.push(mk('条件无命中', SER, '当前患者池中无任何患者满足条件', '放宽阈值或核对条件字段'));
-    if (!g.followupPlanId) issues.push(mk('策略缺失', WARN, '未关联随访计划ID', '关联随访计划后再启用分组'));
-    if (!g.strategy) issues.push(mk('策略缺失', WARN, '未填写干预策略', '补充干预策略（随访频次 / 检查项目）'));
-    else {
-      var fit = strategyFit(g);
-      if (!fit.named) issues.push(mk('策略不匹配', WARN, '干预策略未体现「' + g.kind + '」定位（应包含：' + fit.need + '）', '按分组定位重写干预策略并关联随访计划'));
-    }
-    /* 成员混乱（严重）：成员准确率低于阈值，或成员存在分组冲突（分组矛盾 / 重复纳组） */
-    var au = memberAudit(g);
-    if (au.members > 0 && au.accuracy < MEMBER_CHAOS_ACC) {
-      issues.push(mk('成员混乱', SER,
-        '成员准确率仅 ' + au.accuracy + '%（低于 ' + MEMBER_CHAOS_ACC + '% 阈值）：误纳入 ' + au.wrong.length + ' 人' +
-        (au.wrong.length ? '（' + au.wrong.join('、') + '）' : '') + '，成员与入组条件不符',
-        '按入组条件重新核对成员，移出不符合条件的患者，必要时补纳漏纳成员'));
-    } else if (au.wrong.length) {
-      issues.push(mk('误纳入', WARN, '误纳入 ' + au.wrong.length + ' 人（' + au.wrong.join('、') + '），不满足当前入组条件', '核验患者主数据后移出不符合条件的成员'));
-    }
-    if (au.missing.length) {
-      issues.push(mk('漏纳入', WARN, '漏纳入 ' + au.missing.length + ' 人（' + au.missing.join('、') + '），满足条件但未在组', '按入组条件补纳遗漏成员，或调整分组条件'));
-    }
-    var src = list || groups;
-    if (src && src.length) {
-      var seenConf = {};
-      groupConflicts(src).forEach(function (c) {
-        if (c.a.id !== g.id && c.b.id !== g.id) return;
-        var key = c.type + '|' + c.patientId;
-        if (seenConf[key]) return;
-        seenConf[key] = 1;
-        issues.push(mk('成员混乱', SER, c.type + '：' + c.reason, '核实患者唯一归属，移出重复或互斥的分组后重新质控'));
-      });
-    }
-    return { ok: issues.filter(function (x) { return x.level === SER; }).length === 0, issues: issues, hit: hit.length, accuracy: au.accuracy };
-  }
-
-  function evalRule(p, r) {
-    if (!r) return false;
-    var v = getPath(p, r.field);
-    if (v == null || v === '') return false;
-    var vals = Array.isArray(r.value) ? r.value : [r.value];
-    if (r.op === '=') return !Array.isArray(r.value) && String(v) === String(r.value);
-    if (r.op === 'in') return Array.isArray(r.value) && vals.map(String).indexOf(String(v)) >= 0;
-    if (r.op === '>=') return !Array.isArray(r.value) && Number(v) >= Number(r.value);
-    if (r.op === '<=') return !Array.isArray(r.value) && Number(v) <= Number(r.value);
-    return false;
-  }
-  function evalRules(p, cond) {
-    var rules = (cond && cond.rules) || [];
-    if (!rules.length) return false;
-    var res = rules.map(function (r) { return evalRule(p, r); });
-    return (cond.logic === 'OR') ? res.indexOf(true) >= 0 : res.indexOf(false) < 0;
-  }
-
-  /* 成员归属准确性：误纳入（在组但不满足条件）/ 漏纳入（满足条件但不在组） */
-  function memberAudit(g) {
-    var members = (g.members || []).slice(), wrong = [], missing = [];
-    members.forEach(function (pid) {
-      var p = patientOf(pid);
-      if (!p || !evalRules(p, g.condition)) wrong.push(pid);
-    });
-    patients.forEach(function (p) {
-      if (members.indexOf(p.id) < 0 && evalRules(p, g.condition)) missing.push(p.id);
-    });
-    var acc = members.length ? Math.round(100 * (members.length - wrong.length) / members.length) : 0;
-    return { wrong: wrong, missing: missing, accuracy: acc, members: members.length };
-  }
-
-  /* 分组冲突：同一患者在互斥分组里 = 分组矛盾；同一患者落在同一定位两个组 = 重复纳组（list 可选，默认全局分组表） */
-  function groupConflicts(list) {
-    var byP = {}, out = [], src = list || groups;
-    (src || []).forEach(function (g) {
-      (g.members || []).forEach(function (pid) { (byP[pid] = byP[pid] || []).push(g); });
-    });
-    Object.keys(byP).forEach(function (pid) {
-      var gs = byP[pid], i, j;
-      for (i = 0; i < gs.length; i++) for (j = i + 1; j < gs.length; j++) {
-        var a = gs[i], b = gs[j];
-        if (a === b) continue;
-        if ((EXCLUSIVE[a.kind] || []).indexOf(b.kind) >= 0) {
-          out.push({ patientId: pid, type: '分组矛盾', a: a, b: b, reason: '同时属于「' + a.name + '」（' + a.kind + '）与「' + b.name + '」（' + b.kind + '），两类分组互斥' });
-        } else if (a.kind === b.kind) {
-          out.push({ patientId: pid, type: '重复纳组', a: a, b: b, reason: '同时属于两个' + a.kind + '分组，需确认唯一归属' });
-        }
-      }
-    });
-    return out;
-  }
-
-  /* 高风险自动判定原因（严重逻辑错误 / 成员混乱） */
-  function groupHighReason(issues) {
-    var list = issues || [];
-    var logic = list.some(function (x) { return x.level === SER && x.code !== '成员混乱'; });
-    var chaos = list.some(function (x) { return x.level === SER && x.code === '成员混乱'; });
-    if (logic && chaos) return '存在严重逻辑错误且成员混乱';
-    if (chaos) return '成员混乱';
-    return '存在严重逻辑错误';
-  }
-
-  /* 干预策略匹配度：策略要素与该分组定位、成员风险是否相符 */
-  function strategyFit(g) {
-    var need = g.kind === '高危' ? ['强化'] : g.kind === '科研' ? ['科研'] : ['常规'];
-    var txt = String(g.strategy || '');
-    var named = need.some(function (k) { return txt.indexOf(k) >= 0; });
-    var audit = memberAudit(g);
-    var highRiskMembers = (g.members || []).map(patientOf).filter(function (p) { return p && p.risk === '高'; }).length;
-    var fit = 0;
-    if (named) fit += 50;
-    if (g.followupPlanId) fit += 25;
-    if (g.kind !== '高危' || highRiskMembers > 0) fit += 25;
-    return { fit: fit, named: named, need: need.join('/'), highRisk: highRiskMembers, accuracy: audit.accuracy };
-  }
-
-  /* 把结构化条件转成可读文案（空条件/空取值也显式标出） */
-  function conditionText(cond) {
-    var rules = (cond && Array.isArray(cond.rules)) ? cond.rules : [];
-    if (!rules.length) return '未设置入组条件';
-    var opText = { '=': '=', 'in': '属于', '>=': '≥', '<=': '≤' };
-    return rules.map(function (r) {
-      if (!r) return '（空条件）';
-      var v = Array.isArray(r.value) ? '[' + r.value.join('、') + ']' : (r.value == null || r.value === '' ? '（未填）' : r.value);
-      return (FIELD_CN[r.field] || r.field || '未知字段') + ' ' + (opText[r.op] || r.op || '（未知运算）') + ' ' + v;
-    }).join(cond && cond.logic === 'OR' ? ' 或 ' : ' 且 ');
-  }
-
-  /* 成员核查明细：在组误纳入 + 符合条件未入组（漏纳入）；每条都有患者主数据依据 */
-  function memberAuditRows(g) {
-    var vals = Array.isArray(g.members) ? g.members : [], seen = {}, rows = [];
-    vals.forEach(function (pid) {
-      if (seen[pid]) return; seen[pid] = 1;
-      var p = patientOf(pid), eligible = !!p && evalRules(p, g.condition);
-      rows.push({
-        patientId: pid, name: p ? p.name : '（患者不存在）', tumor: p ? p.tumor : '—', stage: p ? p.stage : '—', risk: p ? p.risk : '—', tnm: p ? p.tnm : '—',
-        inGroup: true, eligible: eligible, status: eligible ? '符合条件' : '误纳入',
-        reason: !p ? '患者主数据不存在' : eligible ? '满足当前入组条件' : '不满足当前入组条件：' + conditionText(g.condition)
-      });
-    });
-    patients.forEach(function (p) {
-      if (vals.indexOf(p.id) < 0 && evalRules(p, g.condition)) {
-        rows.push({
-          patientId: p.id, name: p.name, tumor: p.tumor, stage: p.stage, risk: p.risk, tnm: p.tnm,
-          inGroup: false, eligible: true, status: '漏纳入', reason: '满足当前入组条件，但不在分组成员列表中'
-        });
-      }
-    });
-    return rows;
-  }
-
-  /* 分组与干预策略记录：按 ID 只读完整结构（供质控分析 / 页面 JSON 查看） */
-  function groupPayload(id) {
-    var g = typeof id === 'string' ? findGroup(id) : id;
-    if (!g) return null;
-    var cond = g.condition || {}, audit = memberAudit(g);
-    return {
-      groupId: g.id, name: g.name, kind: g.kind,
-      condition: { logic: cond.logic || 'AND', rules: cond.rules || [], text: conditionText(g.condition) },
-      members: (g.members || []).map(function (pid) {
-        var p = patientOf(pid);
-        return { patientId: pid, name: p ? p.name : '', eligible: !!p && evalRules(p, g.condition) };
-      }),
-      wrongIds: audit.wrong, missingIds: audit.missing,
-      followupPlanId: g.followupPlanId || '', researchInviteId: g.researchInviteId || '',
-      strategy: g.strategy || '', state: g.state, reviewStatus: g.reviewStatus || '', reviewOwner: g.reviewOwner || '',
-      owner: g.owner || '', dueDate: g.dueDate || '',
-      suggestions: (g.suggestions || []).map(function (x) {
-        return { id: x.id, at: x.at, actor: x.actor, dimension: x.dimension, issueType: x.issueType, memberId: x.memberId, suggestion: x.suggestion, owner: x.owner, due: x.due, status: x.status };
-      })
-    };
-  }
-
-  /* 兼容旧缓存：新增强调字段以默认值补齐，不覆盖已有数据 */
-  function ensureGroupExtras() {
-    var changed = false;
-    groups.forEach(function (g) {
-      if (!Array.isArray(g.members)) { g.members = []; changed = true; }
-      if (!Array.isArray(g.issues)) { g.issues = []; changed = true; }
-      if (!Array.isArray(g.logs)) { g.logs = []; changed = true; }
-      if (!Array.isArray(g.suggestions)) { g.suggestions = []; changed = true; }
-      ['owner', 'dueDate', 'reviewStatus', 'reviewOwner', 'reviewAt', 'reviewNote', 'auditor', 'auditAt'].forEach(function (k) {
-        if (g[k] == null) { g[k] = ''; changed = true; }
-      });
-      if (g.state === '高风险' && !g.reviewStatus) { g.reviewStatus = '待复核'; g.reviewOwner = '质控科'; changed = true; }
-    });
-    if (changed) saveGroups();
-    return changed;
-  }
-
   function patientOf(pid) {
     for (var i = 0; i < patients.length; i++) if (patients[i].id === pid) return patients[i];
     return null;
@@ -868,7 +631,7 @@
       var delayH = [6, 30, 70, 96, 12, 140][i % 6];
       out.push({
         id: 'EN' + (2026001 + out.length),
-        patientId: p.id, source: '报告卡', basis: '诊断',
+        patientId: p.id, source: '报告卡', basis: '问卷评估',
         group: '确诊人群纳管',
         /* 确诊人群纳管：参考报告卡中的信息（登记编号 / 病理类型 / ICD10 / 确诊日期 / 报告单位 / 报告医师） */
         card: {
@@ -897,7 +660,7 @@
       var delayH2 = [24, 100, 600, 900, 48, 800][k % 6];
       out.push({
         id: 'EN' + (2026001 + out.length),
-        patientId: q.id, source: '筛查中心', basis: '筛查',
+        patientId: q.id, source: '筛查中心', basis: '筛查高风险',
         group: '高危人群纳管',
         /* 高危人群纳管：参考筛查中心高危评估信息 */
         assess: {
@@ -927,6 +690,13 @@
     return out;
   }
 
+  /* 高危因素按筛查癌种取对应口径，不再给不同癌种套用同一句话 */
+  var SCREEN_FACTORS = {
+    '肺': '吸烟 30 年；一级亲属肺癌史', '乳腺': '一级亲属乳腺癌史；未育晚育',
+    '结直肠': '一级亲属结直肠癌史；腺瘤性息肉史', '胃': '幽门螺杆菌感染；一级亲属胃癌史',
+    '肝': '乙肝表面抗原阳性；肝硬化史', '宫颈': 'HPV 持续感染；多性伴'
+  };
+
   function seedArchives(pts) {
     var out = [], i;
     var enrolled = {};
@@ -936,29 +706,45 @@
     for (i = 0; i < pts.length; i++) {
       var p = pts[i];
       if (!enrolled[p.id] || skip[p.id]) continue;
-      var idx = out.length, data, kind;
+      var idx = out.length, data, kind, updatedAt, visit = '';
       if (p.line === '确诊') {
         kind = '诊疗档案';
+        var diag = p.diagDate, sinceDiag = dayDiff(diag, today());
+        /* 末次随访一定晚于确诊日、不晚于今天；长期未随访的档案（idx%3===0）自然形成「更新滞后」 */
+        if (idx % 6 === 3) visit = '';                                             /* 尚未随访 */
+        else if (idx % 3 === 0) visit = addDays(diag, Math.min(sinceDiag, 2));     /* 确诊后短期有记录，之后未再更新 */
+        else {
+          var recentDx = addDays(today(), -(1 + (idx % 14)));
+          visit = recentDx > diag ? recentDx : diag;
+        }
+        updatedAt = visit || addDays(diag, Math.min(sinceDiag, 1));                /* 未随访时，最后更新为确诊信息入库 */
         data = {
           basic: { name: p.name, sex: p.sex, age: p.age, idNo: p.idNo },
           tumor: { tumorType: p.tumor, stage: p.stage, tnm: p.tnm },
           treatment: { surgery: pick(SURGERY, idx), therapy: pick(THERAPY, idx * 2) },
-          followup: { lastVisit: addDays(today(), -(idx * 3 + 5)), nextVisit: addDays(today(), 30 - idx) },
-          contact: { phone: '138' + pad(String(10000000 + idx * 137)) }
+          followup: { lastVisit: visit, nextVisit: visit ? addDays(visit, 30) : '' },
+          contact: { phone: p.phone || '' }
         };
         if (idx % 5 === 0) delete data.treatment.therapy;
         if (idx % 5 === 1) data.basic.age = Math.max(1, p.age - 3);
         if (idx % 5 === 2) data.basic.sex = p.sex === '男' ? '女' : '男';
-        if (idx % 6 === 3) data.followup.lastVisit = '';
         if (idx % 7 === 4) data.contact.phone = '';
         if (idx % 9 === 5) data.tumor.stage = 'IIIc';
+        /* 身份关键字段缺失（身份证号 + 联系电话）→ 真实触发低质量档案 */
+        if (idx === 16) { data.basic.idNo = ''; data.contact.phone = ''; }
       } else {
         kind = '评估档案';
+        var assess = p.assessDate, sinceAssess = dayDiff(assess, today());
+        if (idx % 3 === 0) updatedAt = addDays(assess, Math.min(sinceAssess, 1));  /* 评估后登记，之后未再更新 */
+        else {
+          var recentSc = addDays(today(), -(1 + (idx % 14)));
+          updatedAt = recentSc > assess ? recentSc : assess;
+        }
         data = {
           basic: { name: p.name, sex: p.sex, age: p.age, idNo: p.idNo },
-          risk: { level: '高危', factors: pick(['吸烟 30 年；一级亲属肺癌史', '长期饮酒；乙肝携带', 'HPV 持续感染；多性伴'], idx) },
-          screen: { site: p.tumor, result: pick(['待筛查', '待筛查', '阳性'], idx), date: p.assessDate },
-          contact: { phone: '139' + pad(String(20000000 + idx * 173)) }
+          risk: { level: '高危', factors: SCREEN_FACTORS[p.tumor] || '高危因素待补充' },
+          screen: { site: p.tumor, result: pick(['待筛查', '待筛查', '阳性'], idx), date: assess },
+          contact: { phone: p.phone || '' }
         };
         if (idx % 5 === 0) delete data.risk.factors;
         if (idx % 5 === 1) data.basic.age = Math.max(1, p.age - 3);
@@ -972,21 +758,24 @@
         patientId: p.id, kind: kind,
         from: kind === '评估档案' ? '筛查中心高危评估档案' : '报告卡患者诊疗档案',
         data: data,
-        updatedAt: idx % 3 === 0 ? addDays(today(), -(38 + idx * 2)) : addDays(today(), -(idx % 20)),
-        updateCount: idx % 3 === 0 ? 0 : 1 + ((idx * 7) % 4),
+        updatedAt: updatedAt,
+        updateCount: 0,
         state: '待质控', notifiedAt: '', logs: [], suggestions: [], owner: '', dueDate: ''
       });
     }
     out.forEach(function (a, idx) {
       var r = checkArchive(a);
       a.issues = r.issues; a.completeness = r.score;
+      var idle = dayDiff(a.updatedAt, today());
+      a.updateCount = (idle != null && idle <= ARCHIVE_STALE_DAYS) ? 1 + ((idx * 7) % 4) : 0;
       if (r.low) {
         a.state = '低质量';
         a.notifiedAt = addDays(today(), -1) + ' 11:00';
         var notifyUnit = archiveNotifyUnit(a);
         a.logs.push({ at: a.notifiedAt, actor: '质控机器人', action: '自动标记低质量档案并通知相关科室', note: '完整性 ' + r.score + ' 分，缺失 ' + r.missing.length + ' 项，漂移 ' + r.drift + ' 项；已通知「' + notifyUnit + '」质控负责人改进' });
-      } else if (idx % 2 === 0) {
-        a.state = '已通过'; a.auditor = pick(ACTORS, idx); a.auditAt = addDays(today(), -2) + ' 15:10';
+      } else if (r.ok && idx % 2 === 0 && idle != null && idle >= 1) {
+        /* 只有实际校验无严重问题、且最后更新早于今天的档案才会是「已通过」，审核时间不早于最后更新时间 */
+        a.state = '已通过'; a.auditor = pick(ACTORS, idx); a.auditAt = a.updatedAt + ' 15:10';
       }
     });
     return out;
@@ -1000,6 +789,21 @@
   }
 
   function seedGroups(pts) {
+    function evalRules(p, cond) {
+      var rules = (cond && cond.rules) || [];
+      if (!rules.length) return false;
+      var values = function (r) { return Array.isArray(r.value) ? r.value.map(String) : [String(r.value)]; };
+      var results = rules.map(function (r) {
+        var v = p[r.field];
+        if (v == null || v === '') return false;
+        if (r.op === '=') return String(v) === String(r.value);
+        if (r.op === 'in') return values(r).indexOf(String(v)) >= 0;
+        if (r.op === '>=') return Number(v) >= Number(r.value);
+        if (r.op === '<=') return Number(v) <= Number(r.value);
+        return false;
+      });
+      return cond.logic === 'OR' ? results.indexOf(true) >= 0 : results.indexOf(false) < 0;
+    }
     var defs = [
       { k: '高危', name: '肺癌高危组', c: cond('肺', ['IIIa', 'IIIb', 'IV']), strategy: '强化随访：每 3 个月胸部 CT + 肿瘤标志物，纳入 MDT 讨论', fp: 'FP-2026-0012', ri: 'RI-2026-0007' },
       { k: '高危', name: '消化道高危组', c: cond('胃', ['IIIa', 'IIIb', 'IV']), strategy: '强化随访：每 3 个月胃镜复查 + 营养干预', fp: 'FP-2026-0013', ri: '' },
@@ -1032,26 +836,12 @@
         logs: []
       };
     });
-    out.forEach(function (g, idx) {
-      var r = checkGroup(g, out), a = memberAudit(g);
-      g.issues = r.issues; g.accuracy = a.accuracy;
-      var fatalIssues = r.issues.filter(function (x) { return x.level === SER; });
-      if (fatalIssues.length) {
-        var codes = [];
-        fatalIssues.forEach(function (x) { if (codes.indexOf(x.code) < 0) codes.push(x.code); });
-        g.state = '高风险'; g.reviewAt = addDays(today(), -1) + ' 16:20';
-        g.reviewStatus = '待复核'; g.reviewOwner = '质控科';
-        g.reviewNote = '紧急审查：' + groupHighReason(fatalIssues) + '，已触发，待质控科复核';
-        g.logs.push({ at: addDays(today(), -1) + ' 16:20', actor: '质控机器人', action: '自动标记高风险分组并触发紧急审查', note: codes.join('、') + '；已触发紧急审查' });
-      } else if (idx % 3 === 1 && a.accuracy >= 80) {
-        g.state = '已通过'; g.auditor = pick(ACTORS, idx); g.auditAt = addDays(today(), -2) + ' 14:00';
-      }
-    });
     return out;
   }
 
   function seedAll() {
     patients = seedPatients();
+    ensureScreenHistories();
     enrolls = seedEnrolls(patients);
     archives = seedArchives(patients);
     groups = seedGroups(patients);
@@ -1090,35 +880,6 @@
     return stat;
   }
 
-  function runGroupChecks() {
-    ensureGroupExtras();
-    var stat = { total: groups.length, pass: 0, high: 0, wrong: 0, missing: 0, byCode: {}, autoHigh: 0 };
-    groups.forEach(function (g) {
-      var r = checkGroup(g, groups), a = memberAudit(g);
-      g.issues = r.issues; g.accuracy = a.accuracy;
-      var fatalIssues = r.issues.filter(function (x) { return x.level === SER; });
-      if (fatalIssues.length) {
-        stat.high++;
-        if (g.state !== '高风险') {
-          g.state = '高风险'; g.reviewAt = now();
-          g.reviewNote = '紧急审查：' + groupHighReason(fatalIssues) + '，已触发，待质控科复核';
-          g.logs = g.logs || [];
-          g.logs.unshift({ at: now(), actor: '质控机器人', action: '自动标记高风险分组并触发紧急审查', note: fatalIssues.map(function (x) { return x.code; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).join('、') + '；已通知质控科启动复核' });
-          stat.autoHigh++;
-        }
-        if (!g.reviewStatus) g.reviewStatus = '待复核';
-        if (!g.reviewOwner) g.reviewOwner = '质控科';
-      } else if (g.state === '高风险') {
-        /* 高风险必须经人工复核后才能解除：即使严重问题已消除，仍保留标记并等待质控科复核 */
-        stat.high++;
-      } else if (r.ok) stat.pass++;
-      stat.wrong += a.wrong.length; stat.missing += a.missing.length;
-      r.issues.forEach(function (x) { stat.byCode[x.code] = (stat.byCode[x.code] || 0) + 1; });
-    });
-    saveGroups();
-    return stat;
-  }
-
   /* ==================== 动作：纳管 ==================== */
 
   /* 从来源系统同步（模拟）：把该来源线「应纳未纳」的患者补成纳管记录 */
@@ -1146,7 +907,7 @@
       id: id || uid('EN', enrolls),
       patientId: p.id,
       source: isDx ? '报告卡' : '筛查中心',
-      basis: isDx ? '诊断' : '筛查',
+      basis: isDx ? '问卷评估' : '筛查高风险',
       group: isDx ? '确诊人群纳管' : '高危人群纳管',
       card: isDx ? {
         cardNo: p.cardNo || '', cardType: p.cardType || '原始卡', site: p.tumor, pathology: p.pathology || '', icd10: p.icd10 || '',
@@ -1174,6 +935,87 @@
     return e;
   }
 
+  /* 与筛查中心「高风险管理」联动：高风险管理池（评估结果高危 或 筛查结果命中高风险）的居民
+     按身份证号自动同步进本纳管池；纳管依据取该记录的高危依据（筛查高风险优先，否则问卷评估）。幂等。 */
+  function syncFromScreeningCenter() {
+    var X = (typeof window !== 'undefined') ? window.XC2 : null;
+    if (!X || !X.db || !Array.isArray(X.db.records)) return { added: 0, skipped: 0 };
+    var SHR = X.SCREENING_HIGH_RISK || {};
+    var LABELS = { lungResult: '肺癌筛查结果', colonoscopyResult: '结肠镜结果', colorectalPathology: '结直肠癌病理结果' };
+    var added = 0, skipped = 0, pChanged = false;
+    X.db.records.forEach(function (r) {
+      if (!r) return;
+      var byScreen = !!(X.isScreeningHighRisk && X.isScreeningHighRisk(r));
+      if (!(r.assessmentResult === '高危' || byScreen)) return;
+      var idNo = String(r.idCard || '').trim();
+      if (!idNo) { skipped++; return; }
+      var p = patients.filter(function (x) { return x.idNo === idNo; })[0];
+      if (p && enrolls.some(function (e) { return e.patientId === p.id; })) { skipped++; return; }
+      var hits = [];
+      ['lungResult', 'colonoscopyResult', 'colorectalPathology'].forEach(function (k) {
+        if (r[k] && (SHR[k] || []).indexOf(r[k]) >= 0) hits.push(LABELS[k] + '「' + r[k] + '」');
+      });
+      var tumor = String(r.cancerType || '').replace(/癌$/, '');
+      if (!p) {
+        p = {
+          id: uid('P', patients),
+          name: r.name || '', sex: r.gender || '',
+          age: r.age === '' || r.age == null ? '' : Number(r.age),
+          idNo: idNo, address: '', line: '筛查', source: '筛查中心',
+          tumor: tumor, stage: '', tnm: '', risk: '高',
+          diagDate: '', cardAt: '', assessDate: r.assessmentTime || '', assessNo: r.assessmentNo || '',
+          screenProject: SCREEN_PROJECTS[tumor] || r.cancerType || '',
+          screenOrg: r.screeningOrg || r.assessmentOrg || '',
+          screenDate: r.screeningTime || '', screenRisk: '高风险',
+          assessStatus: '已完成', phone: r.phone || ''
+        };
+        patients.push(p);
+        pChanged = true;
+      }
+      var basis = byScreen ? '筛查高风险' : '问卷评估';
+      var basisDetail = byScreen
+        ? '筛查高风险：' + (hits.join('、') || '筛查结果命中高风险') + (r.screeningTime ? '（' + r.screeningTime + '）' : '')
+        : '问卷评估 ' + (r.assessmentNo || '') + '：' + (r.cancerType || '') + ' 评估结果高危';
+      var ref = byScreen ? (r.screeningTime || r.assessmentTime || '') : (r.assessmentTime || r.screeningTime || '');
+      var e = makeEnrollFromPatient(p, uid('EN', enrolls));
+      e.source = '筛查中心';
+      e.group = '高危人群纳管';
+      e.basis = basis;
+      e.card = null;
+      e.assess = {
+        assessNo: r.assessmentNo || '', level: '高风险', site: tumor,
+        factors: byScreen ? (hits.join('、') || '筛查结果高风险') : '问卷评估高危',
+        result: '待筛查', assessDate: r.assessmentTime || '', org: r.assessmentOrg || r.screeningOrg || '筛查中心',
+        project: SCREEN_PROJECTS[tumor] || r.cancerType || '', screenDate: r.screeningTime || '', status: '已完成'
+      };
+      e.basisDetail = basisDetail;
+      e.familyHistory = false; e.relatives = [];
+      e.refDate = ref;
+      e.enrollAt = now();
+      e.plan = '高危人群筛查管理：30 天内完成临床筛查，未筛查者复筛提醒';
+      e.state = '待质控'; e.owner = ''; e.dueDate = '';
+      e.logs = [{ at: now(), actor: '系统', action: '从筛查中心高风险管理同步纳管', note: (byScreen ? '筛查高风险' : '问卷评估高危') + '自动同步纳入「高危人群纳管」' }];
+      var r2 = enrollIssues(e);
+      e.issues = r2.issues;
+      if (r2.issues.some(function (x) { return x.level === SER; })) autoRectify(e, r2.issues);
+      added++;
+    });
+    if (pChanged) { ensurePatientExtras(); savePatients(); }
+    if (added) saveEnrolls();
+    return { added: added, skipped: skipped };
+  }
+
+  /* 旧缓存依据迁移：诊断 → 问卷评估，筛查 → 筛查高风险 */
+  function migrateEnrollBasis() {
+    var changed = false;
+    enrolls.forEach(function (e) {
+      if (e.basis === '诊断') { e.basis = '问卷评估'; changed = true; }
+      else if (e.basis === '筛查') { e.basis = '筛查高风险'; changed = true; }
+    });
+    if (changed) saveEnrolls();
+    return changed;
+  }
+
   /* 对单个应纳未纳患者补建纳管记录（人工介入） */
   function enrollPatient(pid) {
     var p = patientOf(pid);
@@ -1186,70 +1028,38 @@
 
   function findEnroll(id) { for (var i = 0; i < enrolls.length; i++) if (enrolls[i].id === id) return enrolls[i]; return null; }
   function findArchive(id) { for (var i = 0; i < archives.length; i++) if (archives[i].id === id) return archives[i]; return null; }
-  function findGroup(id) { for (var i = 0; i < groups.length; i++) if (groups[i].id === id) return groups[i]; return null; }
 
   /* 提交质控意见：意见落日志，同时给出质控结论（通过 / 需整改） */
   function submitOpinion(kind, id, o) {
-    var rec = kind === 'enroll' ? findEnroll(id) : kind === 'archive' ? findArchive(id) : findGroup(id);
+    var rec = kind === 'enroll' ? findEnroll(id) : findArchive(id);
     if (!rec) return { ok: false, msg: '记录不存在' };
     if (!o || !String(o.text || '').trim()) return { ok: false, msg: '请填写质控意见' };
     var actor = o.actor || '质控员';
     var risk = String(o.risk || '').trim();
+    var verdict = o.verdict || '保留意见';
+    var isRect = verdict === '需整改' || verdict === '需调整';
     rec.logs = rec.logs || [];
     if (risk) rec.riskLevel = risk;   /* 最近一次提交的风险等级：严重 / 警告 / 一般 */
-    rec.logs.unshift({ at: now(), actor: actor, action: '提交质控意见（' + (o.verdict || '保留意见') + (risk ? '，风险等级：' + risk : '') + '）', note: String(o.text).trim() });
     if (kind === 'enroll') { rec.auditor = actor; rec.auditAt = now(); }
     if (o.verdict === '通过') {
       rec.state = kind === 'archive' && rec.state === '低质量' ? '低质量' : kind === 'group' && rec.state === '高风险' ? '高风险' : '已通过';
       if (kind !== 'enroll') { rec.auditor = actor; rec.auditAt = now(); }
-    } else if (o.verdict === '需整改' || o.verdict === '需调整') {
+    } else if (isRect) {
       if (kind === 'enroll') rec.state = '需整改';
       if (kind === 'group') rec.state = '高风险';
-      rec.owner = o.assignee || actor; rec.dueDate = o.due || addDays(today(), 7);
+      rec.owner = String(o.assignee || '').trim() || actor;
+      rec.dueDate = String(o.due || '').trim() || addDays(today(), 7);
     }
-    if (kind === 'enroll') saveEnrolls(); else if (kind === 'archive') saveArchives(); else saveGroups();
-    return { ok: true, msg: '质控意见已提交', rec: rec };
-  }
-
-  /* 分组修改建议：可针对分组逻辑 / 成员归属 / 干预策略，记录关联患者、责任人与整改期限 */
-  function submitGroupSuggestion(id, o) {
-    var g = findGroup(id);
-    if (!g) return { ok: false, msg: '分组不存在' };
-    o = o || {};
-    var text = String(o.suggestion || '').trim();
-    if (!text) return { ok: false, msg: '请填写修改建议' };
-    var dim = String(o.dimension || 'condition');
-    if (!GROUP_DIM_CN[dim]) return { ok: false, msg: '请选择问题维度' };
-    var type = String(o.issueType || '').trim();
-    if (GROUP_SUGGEST_TYPES.indexOf(type) < 0) return { ok: false, msg: '请选择有效的问题类型' };
-    var memberId = String(o.memberId || '').trim(), mp = null;
-    if (memberId) {
-      mp = patientOf(memberId);
-      if (!mp) return { ok: false, msg: '关联患者不存在' };
-    }
-    if (dim === 'members' && !mp) return { ok: false, msg: '成员归属建议请选择关联患者' };
-    var owner = String(o.owner || '').trim();
-    if (!owner) return { ok: false, msg: '请选择责任人' };
-    var due = String(o.due || '').trim() || addDays(today(), 7);
-    var actor = String(o.actor || '质控员');
-    g.suggestions = Array.isArray(g.suggestions) ? g.suggestions : [];
-    g.logs = Array.isArray(g.logs) ? g.logs : [];
-    var sg = {
-      id: uid('SG', g.suggestions), at: now(), actor: actor,
-      dimension: dim, dimensionLabel: GROUP_DIM_CN[dim], issueType: type,
-      memberId: memberId, memberName: mp ? mp.name : '',
-      field: dim === 'members' ? (memberId || 'members') : dim === 'strategy' ? 'strategy' : dim === 'general' ? 'general' : 'condition',
-      fieldLabel: GROUP_DIM_CN[dim] + (mp ? '（' + memberId + ' ' + mp.name + '）' : ''),
-      suggestion: text, owner: owner, due: due, status: '待整改'
-    };
-    g.suggestions.unshift(sg);
-    g.owner = owner; g.dueDate = due;
-    g.logs.unshift({
-      at: sg.at, actor: actor, action: '提交分组质控修改建议（' + sg.dimensionLabel + ' · ' + type + '）',
-      note: '修改建议：' + String(text).replace(/[。；;，,\s]+$/, '') + '；责任人：' + owner + '；整改期限：' + due
+    var logNote = String(o.text).trim();
+    if (isRect) logNote += '；责任人：' + rec.owner + '；整改期限：' + rec.dueDate;
+    rec.logs.unshift({
+      at: now(), actor: actor,
+      action: '提交质控意见（' + verdict + (risk ? '，风险等级：' + risk : '') + '）',
+      note: logNote,
+      owner: isRect ? rec.owner : '', due: isRect ? rec.dueDate : ''
     });
-    saveGroups();
-    return { ok: true, msg: '修改建议已提交，责任人：' + owner + '（' + due + ' 前反馈）', rec: g, suggestion: sg };
+    if (kind === 'enroll') saveEnrolls(); else saveArchives();
+    return { ok: true, msg: '质控意见已提交', rec: rec };
   }
 
   /* 标记需整改（纳管）：责任人 + 限期 + 原因 */
@@ -1276,32 +1086,6 @@
     saveArchives();
     return { ok: true, msg: '已标记低质量并通知「' + unit + '」', rec: a };
   }
-  function markHighRisk(id, o) {
-    var g = findGroup(id); if (!g) return { ok: false, msg: '分组不存在' };
-    o = o || {};
-    g.state = '高风险';
-    g.reviewAt = now();
-    g.reviewStatus = '待复核'; g.reviewOwner = '质控科';
-    g.reviewNote = o.reason || '分组逻辑错误或成员混乱，已触发紧急审查';
-    g.logs = g.logs || [];
-    g.logs.unshift({ at: now(), actor: o.actor || '质控员', action: '标记高风险并触发紧急审查', note: g.reviewNote + '；待质控科复核' });
-    saveGroups();
-    return { ok: true, msg: '已标记高风险，紧急审查流程已触发（待质控科复核）', rec: g };
-  }
-  /* 按条件重算分组成员（分组页的「同步成员」）：补漏纳入、移除误纳入 */
-  function syncGroupMembers(id) {
-    var g = findGroup(id); if (!g) return { ok: false, msg: '分组不存在' };
-    var hit = patients.filter(function (p) { return evalRules(p, g.condition); }).map(function (p) { return p.id; });
-    var before = (g.members || []).length;
-    g.members = hit;
-    var audit = memberAudit(g);
-    g.accuracy = audit.accuracy;
-    g.logs = g.logs || [];
-    g.logs.unshift({ at: now(), actor: '系统', action: '按条件同步成员', note: '同步前 ' + before + ' 人，同步后 ' + hit.length + ' 人' });
-    saveGroups();
-    return { ok: true, msg: '成员已按条件同步：' + hit.length + ' 人（原 ' + before + ' 人）', rec: g };
-  }
-
   /* ==========================================================================
    * 应纳未纳 / 患者链条 / 待办队列
    * ======================================================================== */
@@ -1317,7 +1101,7 @@
   function missingInfo(p) {
     if (!p) return null;
     if (enrolls.some(function (e) { return e.patientId === p.id; })) return null;
-    var ru = p.line === '确诊' ? TIME_RULES['诊断'] : TIME_RULES['筛查'];
+    var ru = p.line === '确诊' ? TIME_RULES['问卷评估'] : TIME_RULES['筛查高风险'];
     var ref = refDateOf(p);
     var h = hoursBetween(String(ref || '').slice(0, 10) + ' 00:00', now());
     var overdue = h != null && h > ru.hours;
@@ -1333,25 +1117,64 @@
   }
 
   /* ==================== 人群分组（新增）：高风险分组 / 确诊分组 ====================
-     分组按患者的发现路径划分：筛查中心评估为高风险、尚未确诊的居民 → 高风险分组；
-     报告卡登记确诊的肿瘤患者 → 确诊分组。每位患者只属于一个分组；成员与统计随主数据实时计算。 */
+     两个分组互斥：报告卡确诊，或筛查中心「阳性转诊与确诊追踪记录」转诊状态为已确诊的患者 → 确诊分组；
+     其余筛查中心评估为高风险或筛查结果命中高风险的居民 → 高风险分组。
+     确诊优先，已确诊患者不得进入高风险分组；每位患者只属于一个分组，成员与统计随主数据实时计算。 */
+  function screeningConfirmedNos() {
+    var set = {};
+    try {
+      var raw = (typeof localStorage !== 'undefined') ? JSON.parse(localStorage.getItem('xc2-referral-v2') || '{}') : {};
+      (Array.isArray(raw.tracks) ? raw.tracks : []).forEach(function (t) {
+        if (t && t.status === '已确诊' && t.assessmentNo) set[String(t.assessmentNo)] = true;
+      });
+    } catch (e) { /* 无转诊记录时按未确诊处理 */ }
+    return set;
+  }
+  function screeningRecordsOfPatient(p) {
+    var X = (typeof window !== 'undefined') ? window.XC2 : null;
+    var recs = (X && X.db && Array.isArray(X.db.records)) ? X.db.records : [];
+    if (!p) return [];
+    var idNo = String(p.idNo || '').trim(), ano = String(p.assessNo || '').trim();
+    return recs.filter(function (r) {
+      if (!r) return false;
+      var rid = String(r.idCard || '').trim();
+      return (idNo && rid === idNo) || (ano && String(r.assessmentNo || '').trim() === ano);
+    });
+  }
+  function isConfirmedPatient(p) {
+    if (!p) return false;
+    if (p.line === '确诊') return true;
+    var nos = screeningConfirmedNos();
+    if (p.assessNo && nos[String(p.assessNo)]) return true;
+    return screeningRecordsOfPatient(p).some(function (r) { return nos[String(r.assessmentNo || '')]; });
+  }
+  function isHighRiskPatient(p) {
+    if (!p || isConfirmedPatient(p)) return false;
+    if (p.line === '筛查') return true;
+    var X = (typeof window !== 'undefined') ? window.XC2 : null;
+    return screeningRecordsOfPatient(p).some(function (r) {
+      return r.assessmentResult === '高危' || !!(X && X.isScreeningHighRisk && X.isScreeningHighRisk(r));
+    });
+  }
   var CARE_GROUPS = ['高风险分组', '确诊分组'];
   var CARE_GROUP_DEFS = [
     {
       id: 'CG-HR', name: '高风险分组', line: '筛查',
-      rule: '筛查中心高危评估结论为高风险、尚未确诊的居民（依据=筛查，评估后 30 天内纳入管理）',
+      rule: '未确诊且筛查中心高危评估结论为高风险或筛查结果命中高风险的居民（依据=筛查，评估后 30 天内纳入管理）',
       strategy: '高危人群筛查管理：30 天内完成临床筛查，未筛查者复筛提醒'
     },
     {
       id: 'CG-DX', name: '确诊分组', line: '确诊',
-      rule: '报告卡登记确诊的肿瘤患者（依据=诊断，确诊后 72 小时内纳入管理）',
+      rule: '报告卡登记确诊，或筛查中心阳性转诊与确诊追踪记录转诊状态为已确诊的肿瘤患者（依据=诊断，确诊后 72 小时内纳入管理）',
       strategy: '肿瘤患者随访管理：术后每 3–6 个月复查，纳入随访计划'
     }
   ];
   function careGroupOf(p) {
     var pt = (p && typeof p === 'object') ? p : patientOf(p);
     if (!pt) return '';
-    return pt.line === '确诊' ? '确诊分组' : (pt.line === '筛查' ? '高风险分组' : '');
+    if (isConfirmedPatient(pt)) return '确诊分组';
+    if (isHighRiskPatient(pt)) return '高风险分组';
+    return '';
   }
   function careGroupStats(g) {
     var members = (g && g.members) || [];
@@ -1378,7 +1201,7 @@
   }
   function careGroupList() {
     return CARE_GROUP_DEFS.map(function (d) {
-      var members = patients.filter(function (p) { return p.line === d.line; });
+      var members = patients.filter(function (p) { return careGroupOf(p) === d.name; });
       var g = {
         id: d.id, name: d.name, line: d.line, rule: d.rule, strategy: d.strategy,
         members: members, memberIds: members.map(function (p) { return p.id; })
@@ -1556,55 +1379,6 @@
       }
     });
 
-    /* ③ 分组环节 */
-    groups.forEach(function (g) {
-      var au = memberAudit(g);
-      if (g.state === '高风险') {
-        push({
-          patientId: '', name: g.name, stage: '分组', priority: 'blocker', code: '高风险分组', scope: 'group',
-          title: '分组「' + g.name + '」被标记高风险',
-          impact: '该组 ' + au.members + ' 名成员的干预策略暂停执行',
-          target: { kind: 'group', id: g.id }, auto: null
-        });
-      } else if (g.state === '待质控') {
-        push({
-          patientId: '', name: g.name, stage: '分组', priority: 'high', code: '待质控确认', scope: 'group',
-          title: '分组「' + g.name + '」待质控确认',
-          impact: '确认通过后该组成员才能生成干预任务',
-          target: { kind: 'group', id: g.id }, auto: null
-        });
-      }
-      if (au.wrong.length || au.missing.length) {
-        push({
-          patientId: '', name: g.name, stage: '分组', priority: 'high', code: '成员归属偏差', scope: 'group',
-          title: '分组「' + g.name + '」误纳入 ' + au.wrong.length + ' 人 / 漏纳入 ' + au.missing.length + ' 人',
-          impact: '随访与干预对象错配，准确率 ' + au.accuracy + '%',
-          target: { kind: 'group', id: g.id }, auto: null
-        });
-      }
-    });
-    groupConflicts().forEach(function (x) {
-      var p = patientOf(x.patientId) || {};
-      push({
-        patientId: x.patientId, name: p.name, stage: '分组', priority: 'blocker', code: x.type,
-        title: '患者同时落在「' + x.a.name + '」与「' + x.b.name + '」',
-        impact: '互斥分组的干预策略冲突，需确定唯一归属',
-        target: { kind: 'group', id: x.a.id }, auto: null
-      });
-    });
-
-    /* ④ 干预环节：分组已通过但策略未落地 */
-    groups.forEach(function (g) {
-      if (g.state !== '已通过') return;
-      if (g.followupPlanId && g.strategy) return;
-      push({
-        patientId: '', name: g.name, stage: '干预', priority: 'high', code: '策略未落地', scope: 'group',
-        title: '「' + g.name + '」随访计划' + (g.followupPlanId ? '已挂' : '未挂') + ' / 干预策略' + (g.strategy ? '已填' : '未填'),
-        impact: '分组结论已通过但干预无法执行，闭环断在最后一环',
-        target: { kind: 'group', id: g.id }, auto: null
-      });
-    });
-
     var stageIdx = {}; FLOW_STAGES.forEach(function (s, i) { stageIdx[s] = i; });
     out.forEach(function (o) { o.stageIdx = stageIdx[o.stage] == null ? 9 : stageIdx[o.stage]; });
     out.sort(function (a, b) {
@@ -1619,8 +1393,6 @@
     var f = {
       enroll: { total: 0, pass: 0, wait: 0, bad: 0 },
       archive: { total: 0, pass: 0, wait: 0, bad: 0 },
-      group: { total: 0, pass: 0, wait: 0, bad: 0 },
-      intervene: { total: 0, ready: 0, gap: 0 },
       break: { enroll: 0, archive: 0, group: 0, intervene: 0 },
       closed: 0, patients: patients.length
     };
@@ -1631,14 +1403,6 @@
     archives.forEach(function (a) {
       f.archive.total++;
       if (a.state === '已通过') f.archive.pass++; else if (a.state === '低质量') f.archive.bad++; else f.archive.wait++;
-    });
-    groups.forEach(function (g) {
-      f.group.total++;
-      if (g.state === '已通过') {
-        f.group.pass++; f.intervene.total++;
-        if (g.followupPlanId && g.strategy) f.intervene.ready++; else f.intervene.gap++;
-      } else if (g.state === '高风险') f.group.bad++;
-      else f.group.wait++;
     });
     patients.forEach(function (p) {
       var n = chainOf(p.id).node;
@@ -1710,33 +1474,6 @@
     };
   }
 
-  function groupStats() {
-    var total = groups.length, pass = 0, high = 0, wait = 0, wrong = 0, missing = 0, sumAcc = 0, sumFit = 0, byCode = {}, members = 0;
-    var reviewPending = 0, suggestionCount = 0, byKind = {};
-    groups.forEach(function (g) {
-      if (g.state === '已通过') pass++; else if (g.state === '高风险') high++; else wait++;
-      if (g.state === '高风险' && g.reviewStatus === '待复核') reviewPending++;
-      var a = memberAudit(g), f = strategyFit(g);
-      sumAcc += a.accuracy; sumFit += f.fit;
-      wrong += a.wrong.length; missing += a.missing.length; members += (g.members || []).length;
-      suggestionCount += (g.suggestions || []).length;
-      byKind[g.kind] = byKind[g.kind] || { total: 0, high: 0 };
-      byKind[g.kind].total++; if (g.state === '高风险') byKind[g.kind].high++;
-      (g.issues || []).forEach(function (x) { byCode[x.code] = (byCode[x.code] || 0) + 1; });
-    });
-    return {
-      total: total, pass: pass, high: high, wait: wait, wrong: wrong, missing: missing, members: members,
-      avgAccuracy: total ? Math.round(sumAcc / total) : 0,
-      avgFit: total ? Math.round(sumFit / total) : 0,
-      passRate: total ? Math.round(100 * pass / total) : 0,
-      highRate: total ? Math.round(100 * high / total) : 0,
-      conflicts: groupConflicts().length,
-      reviewPending: reviewPending, suggestionCount: suggestionCount, byKind: byKind, byCode: byCode
-    };
-  }
-
-  function stats() { return { enroll: enrollStats(), archive: archiveStats(), group: groupStats() }; }
-
   /* 超时预警清单（已纳管但超过时限） */
   function lateList() {
     return enrolls.filter(function (e) { return (e.issues || []).some(function (x) { return x.code === '纳管超时'; }); })
@@ -1799,8 +1536,8 @@
         headers: ['纳管ID', '患者ID', '患者姓名', '纳管分组', '纳管依据', '报告卡编号/评估编号', '病理类型/高危因素', '确诊/评估日期', '纳管时间', '时限(小时)', '是否超时', '质控状态', '审核医生', '审核时间', '问题项', '责任人', '整改期限', '管理方案'],
         rows: enrolls.map(function (e) {
           var p = patientOf(e.patientId), t = checkTimeliness(e);
-          var refNo = e.basis === '诊断' ? ((e.card && e.card.cardNo) || '') : ((e.assess && e.assess.assessNo) || '');
-          var extra = e.basis === '诊断' ? ((e.card && e.card.pathology) || '') :
+          var refNo = e.basis === '问卷评估' ? (((e.card && e.card.cardNo) || (e.assess && e.assess.assessNo)) || '') : ((e.assess && e.assess.assessNo) || '');
+          var extra = e.basis === '问卷评估' ? (((e.card && e.card.pathology) || '') || (e.assess && e.assess.factors) || '') :
             ((e.familyHistory ? '家族史（一级亲属确诊 ' + (e.relatives || []).filter(function (r) { return r.confirmed; }).length + ' 名）' : '') || (e.assess && e.assess.factors) || '');
           return [e.id, e.patientId, p ? p.name : '—', groupOf(e), e.basis, refNo, extra, e.refDate, e.enrollAt,
             t.hours == null ? '' : t.hours, t.ok ? '否' : '是', e.state, e.auditor || '', e.auditAt || '',
@@ -1849,79 +1586,6 @@
     return s;
   }
 
-  /* 分组质控结果导出：覆盖全部人群分组（不分页、不筛选），含分组合规率、成员准确率、干预策略匹配度等指标与逐组明细 */
-  function exportGroupReport() {
-    var s = groupStats();
-    var detailRows = groups.map(function (g) {
-      var a = memberAudit(g), f = strategyFit(g), rows = memberAuditRows(g);
-      var memberTxt = (g.members || []).map(function (pid) {
-        var p = patientOf(pid), ok = !!p && evalRules(p, g.condition);
-        return pid + ' ' + (p ? p.name : '（缺失）') + '（' + (ok ? '符合' : '误纳入') + '）';
-      }).join('；') || '无';
-      var auditTxt = rows.map(function (x) {
-        return x.patientId + ' ' + x.name + '→' + x.status + '（' + x.tumor + ' ' + x.stage + ' / 风险' + x.risk + '）';
-      }).join('；') || '无';
-      var sg = g.suggestions || [];
-      return [g.id, g.name, g.kind, g.state, g.state === '已通过' ? '合规' : '不合规',
-        (g.members || []).length, a.accuracy + '%', a.wrong.length, a.missing.length, f.fit + '%',
-        f.named ? '是' : '否', f.highRisk, g.followupPlanId || '', g.researchInviteId || '', g.strategy || '',
-        a.wrong.join('；') || '无', a.missing.join('；') || '无',
-        (g.issues || []).map(function (x) { return x.code; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; }).join('；') || '无',
-        g.reviewAt || '', g.auditor || '', g.auditAt || '', g.owner || '', g.dueDate || '',
-        g.reviewStatus || '', g.reviewOwner || '', g.reviewNote || '',
-        JSON.stringify(g.condition || {}), conditionText(g.condition), memberTxt, auditTxt, rows.length,
-        sg.length, sg.map(function (x) { return x.dimensionLabel + '/' + x.issueType + '：' + x.suggestion + '（' + x.owner + '，' + x.due + '，' + x.status + '）'; }).join('；') || '无'];
-    });
-    var suggestionRows = [];
-    groups.forEach(function (g) {
-      (g.suggestions || []).forEach(function (x) {
-        suggestionRows.push([x.id, g.id, g.name, x.at, x.actor, x.dimensionLabel, x.issueType, x.memberId ? x.memberId + ' ' + (x.memberName || '') : '—', x.suggestion, x.owner, x.due, x.status]);
-      });
-    });
-    downloadSections('人群分组质控结果报表_' + today(), [
-      {
-        title: '一、质控指标汇总（全部 ' + s.total + ' 个分组）', headers: ['统计项', '数值', '口径说明'], rows: [
-          ['导出时间', now(), '本地时间'],
-          ['分组总数', s.total, '当前全部人群分组'],
-          ['分组合规数', s.pass, '质控状态为「已通过」的分组数'],
-          ['分组合规率', s.passRate + '%', '分组合规数 / 分组总数'],
-          ['高风险分组数', s.high, '存在严重逻辑错误、成员混乱或分组冲突的分组数'],
-          ['高风险占比', s.highRate + '%', '高风险分组数 / 分组总数'],
-          ['紧急审查待复核数', s.reviewPending, '高风险且复核状态为「待复核」，已触发紧急审查流程'],
-          ['待质控分组数', s.wait, '尚未完成质控的分组数'],
-          ['成员总数', s.members, '按分组累计的成员人次'],
-          ['成员准确率', s.avgAccuracy + '%', '各组（成员数 - 误纳入人数）/ 成员数 的算术平均'],
-          ['成员实测准确率', s.members ? Math.round(100 * (s.members - s.wrong) / s.members) + '%' : '—', '（成员总数 - 误纳入人数）/ 成员总数'],
-          ['干预策略匹配度', s.avgFit + '%', '各组策略匹配度（0-100）的算术平均；命中定位要素 +50、已挂随访计划 +25、高危组成员风险相符 +25'],
-          ['误纳入人数', s.wrong, '在组但不满足入组条件的人数'],
-          ['漏纳入人数', s.missing, '满足入组条件但不在组的人数'],
-          ['冲突人次', s.conflicts, '分组矛盾 / 重复纳组'],
-          ['修改建议数', s.suggestionCount, '已提交的分组逻辑 / 成员归属 / 干预策略修改建议']
-        ]
-      },
-      { title: '二、问题类型分布', headers: ['问题类型', '发生次数'], rows: Object.keys(s.byCode).map(function (k) { return [k, s.byCode[k]]; }) },
-      {
-        title: '三、分组质控明细（含条件、成员名单与责任人）',
-        headers: ['分组ID', '分组名称', '分组定位', '质控状态', '分组合规', '成员数', '成员准确率', '误纳入人数', '漏纳入人数', '干预策略匹配度', '策略要素命中', '高风险成员数', '随访计划ID', '科研邀请ID', '干预策略', '误纳入名单', '漏纳入名单', '问题类型', '审查时间',
-          '审核人', '审核时间', '责任人', '整改期限', '复核状态', '复核部门', '紧急审查说明', '分组条件(JSON)', '分组条件(可读)', '成员患者列表', '成员核查明细', '核查人数', '建议数', '修改建议'],
-        rows: detailRows
-      },
-      {
-        title: '四、分组问题明细',
-        headers: ['分组ID', '分组名称', '问题类型', '级别', '问题原因', '整改建议'],
-        rows: groups.reduce(function (acc, g) {
-          (g.issues || []).forEach(function (x) { acc.push([g.id, g.name, x.code, x.level, x.reason, x.suggest || '']); });
-          return acc;
-        }, [])
-      },
-      {
-        title: '五、分组修改建议明细', headers: ['建议编号', '分组ID', '分组名称', '提交时间', '提交人', '问题维度', '问题类型', '关联患者', '修改建议', '责任人', '整改期限', '状态'],
-        rows: suggestionRows.length ? suggestionRows : [['无', '', '', '', '', '', '', '', '', '', '', '']]
-      }
-    ]);
-    return s;
-  }
-
   /* 数据来源标注：记录首次落库（= 最近一次从来源系统同步）的时间与来源渠道 */
   function syncInfo() {
     var m = lsGet(K.meta, null) || {};
@@ -1936,41 +1600,38 @@
   /* ==================== 初始化 ==================== */
   var meta = lsGet(K.meta, null);
   if (!meta || meta.schema !== SCHEMA || !patients.length) seedAll();
-  else { ensureScreenHistories(); ensurePatientExtras(); ensureGroupExtras(); runGroupChecks(); runArchiveChecks(); }   /* 已有数据：先补全缺失的筛查史、主数据补充字段与分组扩展字段（兼容旧缓存），再自动校验一次 */
+  else { migrateEnrollBasis(); ensureScreenHistories(); ensurePatientExtras(); runArchiveChecks(); }   /* 已有数据：先迁移依据枚举并补全缺失的筛查史、主数据补充字段与分组扩展字段（兼容旧缓存），再自动校验一次 */
+  /* 启动时与筛查中心「高风险管理」联动同步一次（XC2 尚未加载时为空操作） */
+  syncFromScreeningCenter();
 
   window.PGCD = {
     /* 工具 */
     esc: esc, today: today, addDays: addDays, dayDiff: dayDiff,
     /* 枚举与口径 */
     BASIS: BASIS, SOURCES: SOURCES, ENROLL_GROUPS: ENROLL_GROUPS, LINE_GROUP: LINE_GROUP, groupOf: groupOf,
-    ENROLL_ST: ENROLL_ST, ARCH_ST: ARCH_ST, GROUP_ST: GROUP_ST,
-    GROUP_KINDS: GROUP_KINDS, ACTORS: ACTORS,
+    ENROLL_ST: ENROLL_ST, ARCH_ST: ARCH_ST, ACTORS: ACTORS,
     SCREEN_PROJECTS: SCREEN_PROJECTS, SCREEN_ORGS: SCREEN_ORGS, RISK_GROUPS: RISK_GROUPS, riskGroupOf: riskGroupOf, screenInfoOf: screenInfoOf,
     ensureScreenHistories: ensureScreenHistories, ensurePatientExtras: ensurePatientExtras,
-    FIELD_CN: FIELD_CN, ARCHIVE_SCHEMA: ARCHIVE_SCHEMA, ARCHIVE_SCHEMA_DX: ARCHIVE_SCHEMA_DX,
+    ARCHIVE_SCHEMA: ARCHIVE_SCHEMA, ARCHIVE_SCHEMA_DX: ARCHIVE_SCHEMA_DX,
     ARCHIVE_SCHEMA_SC: ARCHIVE_SCHEMA_SC, schemaOf: schemaOf,
     TIME_RULES: TIME_RULES, TIMELINESS_HOURS: TIMELINESS_HOURS, ARCHIVE_STALE_DAYS: ARCHIVE_STALE_DAYS,
-    MEMBER_CHAOS_ACC: MEMBER_CHAOS_ACC, GROUP_SUGGEST_TYPES: GROUP_SUGGEST_TYPES, GROUP_DIM_CN: GROUP_DIM_CN,
     ruleOf: ruleOf,
     /* 读取 */
     patients: function () { return patients; }, enrolls: function () { return enrolls; },
     archives: function () { return archives; }, groups: function () { return groups; },
     patientOf: patientOf,
-    findEnroll: findEnroll, findArchive: findArchive, findGroup: findGroup,
+    findEnroll: findEnroll, findArchive: findArchive,
     /* 校验 */
     checkBasis: checkBasis, checkTimeliness: checkTimeliness,
-    checkArchive: checkArchive, checkGroup: checkGroup, evalRules: evalRules,
+    checkArchive: checkArchive,
     inspectArchive: inspectArchive, compareArchiveSource: compareArchiveSource,
     archiveTimeliness: archiveTimeliness, archiveNotifyUnit: archiveNotifyUnit, archiveNotifyInfo: archiveNotifyInfo,
     archivePayload: archivePayload, SUGGEST_TYPES: SUGGEST_TYPES,
-    memberAudit: memberAudit, memberAuditRows: memberAuditRows, groupConflicts: groupConflicts, strategyFit: strategyFit,
-    conditionText: conditionText, groupPayload: groupPayload, ensureGroupExtras: ensureGroupExtras,
-    runArchiveChecks: runArchiveChecks, runGroupChecks: runGroupChecks,
+    runArchiveChecks: runArchiveChecks,
     /* 动作 */
-    reloadEnrolls: reloadEnrolls, enrollPatient: enrollPatient, submitOpinion: submitOpinion,
-    submitArchiveSuggestion: submitArchiveSuggestion, submitGroupSuggestion: submitGroupSuggestion,
+    reloadEnrolls: reloadEnrolls, enrollPatient: enrollPatient, syncFromScreeningCenter: syncFromScreeningCenter, submitOpinion: submitOpinion,
+    submitArchiveSuggestion: submitArchiveSuggestion,
     markRectify: markRectify, markLowQuality: markLowQuality,
-    markHighRisk: markHighRisk, syncGroupMembers: syncGroupMembers,
     /* 预警清单 */
     lateList: lateList, staleArchiveList: staleArchiveList, lowQualityArchiveList: lowQualityArchiveList,
     missingInfo: missingInfo, missingEnrollList: missingEnrollList,
@@ -1981,8 +1642,8 @@
     enrollsOf: enrollsOf, archiveOf: archiveOf, groupsOf: groupsOf,
     /* 统计与导出 */
     syncInfo: syncInfo,
-    stats: stats, enrollStats: enrollStats, archiveStats: archiveStats, groupStats: groupStats,
-    exportEnrollReport: exportEnrollReport, exportArchiveReport: exportArchiveReport, exportGroupReport: exportGroupReport,
+    enrollStats: enrollStats, archiveStats: archiveStats,
+    exportEnrollReport: exportEnrollReport, exportArchiveReport: exportArchiveReport,
     downloadSections: downloadSections,
     reset: function () { seedAll(); }
   };

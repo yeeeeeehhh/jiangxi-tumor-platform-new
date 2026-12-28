@@ -684,7 +684,7 @@
       }).join('') +
       '</select></div>' +
       '<div class="fg w-mid"><label>关键字</label>' +
-      '<input type="text" data-qcs="keyword" placeholder="居民 / 身份证 / 编码 / 医院 / 医生" value="' +
+      '<input type="text" data-qcs="keyword" placeholder="居民 / 身份证 / 患者ID / 就诊事件ID / 编码 / 医院 / 医生" value="' +
       S.esc(sc.keyword || '') + '"></div>' +
       '<div class="acts">' +
       '<button class="btn btn-ghost btn-sm" data-qc="pf:scope:reset">重置条件</button>' +
@@ -774,6 +774,10 @@
         scopeLabel(P.scope) + ' · 六项指标合并台账，共 ' + S.fmt(data.total) + ' 条（抽样）',
         '', false,
         '<button class="btn btn-ghost btn-sm" data-qc="pf:back">← 返回考核表</button>' +
+        (P.ind === 'NQ-01' || (P.scope && P.scope.ind === 'NQ-01')
+          ? '<button class="btn btn-ghost btn-sm" data-qc="pf:miss">缺关键佐证病例</button>' +
+            '<button class="btn btn-ghost btn-sm" data-qc="pf:pending">导出待质控TNM记录</button>'
+          : '') +
         '<button class="btn btn-ghost btn-sm" data-qc="pf:toReport">前往报卡质量监测</button>') +
       detailScopeBar(verdictOpts, P.verdict) +
       card +
@@ -857,10 +861,17 @@ function tnmCell(r) {
         '', false,
         '<button class="btn btn-ghost btn-sm" data-qc="pf:backList">← 返回被质控数据</button>' +
         '<button class="btn btn-ghost btn-sm" data-qc="pf:mark">标记质控问题</button>' +
+        (pfReauditGet(r)
+          ? '<span class="badge badge-danger" style="margin-right:6px">需重新审核</span>'
+          : '<button class="btn btn-ghost btn-sm" data-qc="pf:reaudit:' + S.esc((r.ind || indId) + ':' + r.key) + '">标记需重新审核</button>') +
         '<button class="btn btn-primary btn-sm" data-qc="pf:fix:' + S.esc(r.key) + '">纳入整改</button>') +
       U.card('居民指标结果详情', resultDetailBody(r, indId, ok),
         '结果ID ' + S.esc(String(r.resultId)) + ' · 来源版本 ' + S.esc(r.srcVersion || '—') +
         ' · 更新时间 ' + S.esc(r.updatedAt || '—')) +
+      (pfReauditGet(r)
+        ? U.note('该病例已标记<b>需重新审核</b>：' + S.esc(pfReauditGet(r).reason) + '，已通知责任人 <b>' +
+          S.esc(pfReauditGet(r).who) + '</b>（' + S.esc(pfReauditGet(r).at) + '）', true)
+        : '') +
       /* 分期佐证材料索引：材料原文直接内嵌 */
       U.card('分期佐证材料索引', evidenceBody(r, evi),
         '共 ' + S.fmt(st.total) + ' 条 · 时间校验通过 ' + S.fmt(st.pass) +
@@ -919,7 +930,8 @@ function tnmCell(r) {
         ['分子', flagHtml(numFlag, 'pf:num:' + curInd + ':' + r.key), '来源版本', S.esc(r.srcVersion || '—')],
         ['TNM分期码', tq ? tnmCodeCell(tq.rec.tnmCode) : '—',
           'AJCC版本', tq ? S.esc(tq.rec.ajccVersion || '—') : '—'],
-        ['质量评分', tq ? tq.scoreHtml : '—', '更新时间', S.esc(r.updatedAt || '—')],
+        ['质量评分', tq ? tq.scoreHtml : '—', '质控状态', tq ? tq.stateHtml : '—'],
+        ['更新时间', S.esc(r.updatedAt || '—'), '', ''],
         ['关联证据', '<span style="color:#334155">' + S.fmt(eviN) + ' 条（见下方「分期佐证材料索引」）</span>',
           '', ''],
         ['判定原因', ok ? '—' : '<span style="color:#b42335">' + S.esc(r.reason || '—') + '</span>', '', ''],
@@ -961,13 +973,15 @@ function tnmCell(r) {
     var pack = tnmRecOf(r);
     if (!pack) return '<span style="color:#94a3b8">未找到 TNM 分期记录</span>';
     var lg = D.logicCheck(pack.rec, tnmEvsOf(r, S.evidenceOf(r.key, r.ind || P.ind, r)));
-    if (!lg.length) return '<span style="color:#15803d">✓ 未发现逻辑一致性矛盾项</span>';
+    var cb = D.comboCheck ? D.comboCheck(pack.rec).items.filter(function (x) { return x.level === '警告'; }) : [];
+    var all = lg.concat(cb);
+    if (!all.length) return '<span style="color:#15803d">✓ 未发现质控问题</span>';
     var order = { '错误': 0, '警告': 1, '提示': 2 };
-    lg.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
-    return '<div class="qc-issue-list">' + lg.map(function (x) {
+    all.sort(function (a, b) { return (order[a.level] || 9) - (order[b.level] || 9); });
+    return '<div class="qc-issue-list">' + all.map(function (x) {
       var t = { '错误': 'danger', '警告': 'caution', '提示': 'info' }[x.level] || 'neutral';
       return '<div class="it ' + t + '">' + U.badge(x.level, t) +
-        '<span class="src">' + S.esc(x.code || '') + '</span>' +
+        '<span class="src">' + S.esc(x.code || x.rule || '') + '</span>' +
         '<span class="d">' + S.esc(x.detail) + '</span></div>';
     }).join('') + '</div>';
   }
@@ -1011,7 +1025,9 @@ function tnmCell(r) {
     var cb = D.comboCheck(pack.rec);
     var issues = lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; }));
     var state = issues.some(function (x) { return x.level === '错误'; })
-      ? '需重新审核' : (pack.virtual ? '待质控' : pack.rec.status);
+      ? '需重新审核' : ((pack.virtual ? '待质控' : pack.rec.status));
+    /* 绩效页本地的「需重新审核」标记（依据变更/人工判定）同样体现在该行 */
+    if (pfReauditGet(r)) state = '需重新审核';
     var tone = { '待质控': 'caution', '需重新审核': 'danger', '校验通过': 'success' }[state] || 'neutral';
     var gradeCls = sc.total >= 90 ? 'ok' : sc.total >= 75 ? 'mid' : 'bad';
     return {
@@ -1038,6 +1054,8 @@ function tnmCell(r) {
       '<div class="qc-form">' +
       '<label class="row"><span class="k">材料类型 <i>*</i></span>' +
       '<select id="qcEviType">' + opts + '</select></label>' +
+      '<label class="row"><span class="k">报告号</span>' +
+      '<input id="qcEviNo" type="text" placeholder="如 CT-2026-0001、病理-2026-0001"></label>' +
       '<label class="row"><span class="k">发生时间 <i>*</i></span>' +
       '<input id="qcEviOccur" type="text" placeholder="YYYY-MM-DD HH:mm:ss" value="' + S.esc(r.diagDate) + ' 09:00:00"></label>' +
       '<label class="row"><span class="k">上传时间 <i>*</i></span>' +
@@ -1053,10 +1071,10 @@ function tnmCell(r) {
   }
   function saveEvidenceForm() {
     var el = function (id) { return document.getElementById(id); };
-    var t = el('qcEviType'), o = el('qcEviOccur'), u = el('qcEviUpload'), b = el('qcEviBody');
+    var t = el('qcEviType'), o = el('qcEviOccur'), u = el('qcEviUpload'), b = el('qcEviBody'), no = el('qcEviNo');
     if (!t || !o || !u) return;
     var res = S.addEvidence(P.caseKey, P.caseInd || P.ind, {
-      type: t.value, occurTime: o.value, uploadTime: u.value,
+      type: t.value, reportNo: no ? no.value : '', occurTime: o.value, uploadTime: u.value,
       body: b ? b.value : ''
     }, S.caseByKey(P.caseInd || P.ind, P.caseKey));
     if (!res.ok) { U.toast('保存失败：' + res.error); return; }
@@ -1065,6 +1083,10 @@ function tnmCell(r) {
       ? '已新增材料（时间校验通过，当前共 ' + res.total + ' 条）'
       : '已新增材料，但时间校验不通过：' + res.check.reason + '，已标记「错付」');
     if (window.qcRender) window.qcRender('qc-pf-case');
+    if (P.caseInd === 'NQ-01') {
+      var cur = S.caseByKey('NQ-01', P.caseKey);
+      if (cur) pfBasisChanged(cur, '新增分期佐证材料（依据变更）');
+    }
   }
 
   /* 分期佐证材料索引：一材料一卡片（编号 / 类型 / 发生时间 / 上传时间 / 校验 + 正文）。
@@ -1087,6 +1109,7 @@ function tnmCell(r) {
         '<header class="qc-evi-hd">' +
         '<span class="no">' + S.esc(ev.no) + '</span>' +
         '<span class="t">' + S.esc(ev.type) + '</span>' +
+        (ev.reportNo ? '<span class="tm">报告号 ' + S.esc(ev.reportNo) + '</span>' : '') +
         '<span class="tm">发生 ' + S.esc(ev.occurTime) + '</span>' +
         '<span class="tm">上传 ' + S.esc(ev.uploadTime) + '</span>' +
         (chk.ok ? U.badge('通过', 'success') : U.badge('错付', 'danger')) +
@@ -1120,7 +1143,8 @@ function tnmCell(r) {
       cancerType: TQ_CANCER[r.cancer] || '肺',
       tnmCode: code,
       ajccVersion: '第8版',
-      basisType: '影像+病理',
+      /* 临床分期以临床/影像资料为依据；术后病理分期以病理报告为依据 */
+      basisType: r.ind === 'NQ-03' ? '病理' : (r.ind === 'NQ-01' ? '临床' : '影像+病理'),
       lymphNodes: ln,
       metastasis: /M1/i.test(code) ? '见影像报告（远处转移）' : '',
       diagDate: r.diagDate || '',
@@ -1215,6 +1239,200 @@ function tnmCell(r) {
       '</div>';
   }
 
+  /* ==================== NQ-01 · TNM 分期质控三项增量能力 ==================== */
+  /* 三项能力长在「临床分期评估率」链路里，面向同一批被质控病例：
+     不依赖 TNM 台账种子（两边病案号不是同一套），基于病例本身 + 本页佐证计算。 */
+  var PF_REAUDIT = {};
+
+  /* TNM 记录快照：优先真实台账记录，否则按病例事实构造待质控记录 */
+  function pfTnmRec(r) {
+    var D = window.TQD;
+    if (D && D.virtualRecordFromCase) {
+      var rec = D.virtualRecordFromCase(r);
+      /* 临床分期以影像/临床资料为依据；术后病理分期以病理报告为依据 */
+      if (r.ind === 'NQ-01' || r.ind === 'NQ-03') {
+        rec.basisType = r.ind === 'NQ-03' ? '病理' : '临床';
+      }
+      return rec;
+    }
+    var p = tnmRecOf(r);
+    return p ? p.rec : null;
+  }
+  /* 本页佐证 → TNM 校验形状（影像/病理） */
+  function pfTnmEvs(r) {
+    var D = window.TQD;
+    var list = S.evidenceOf(r.key, r.ind || P.ind, r) || [];
+    if (D && D.virtualEvidencesFromCase) return D.virtualEvidencesFromCase(list);
+    return tnmEvsOf(r, list);
+  }
+  /* 该病例的 TNM 质控状态（与详情页「质控问题」同一套口径） */
+  function pfCaseState(r) {
+    var D = window.TQD;
+    if (!D) return { state: '待质控', issues: [], rec: null };
+    var rec = pfTnmRec(r);
+    if (!rec) return { state: '待质控', issues: [], rec: null };
+    var evs = pfTnmEvs(r);
+    var lg = D.logicCheck(rec, evs), cb = D.comboCheck(rec);
+    var issues = lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; }));
+    var err = issues.some(function (x) { return x.level === '错误'; });
+    return { state: err ? '需重新审核' : '待质控', issues: issues, rec: rec, evs: evs };
+  }
+  /* 是否缺关键佐证：分期依据要求的影像/病理，没有该类佐证或该类全部时间校验不通过 */
+  function pfMissingEvidence(r) {
+    var D = window.TQD;
+    var list = S.evidenceOf(r.key, r.ind || P.ind, r) || [];
+    var rec = pfTnmRec(r);
+    var req = D && D.requiredEvidenceTypes ? D.requiredEvidenceTypes(rec && rec.basisType) : ['影像', '病理'];
+    var miss = [], badOnly = [];
+    var isPathEv = function (e) { return /病理|会诊/.test(e.type); };
+    var isImgEv = function (e) { return !isPathEv(e) && /影像|CT|MRI|PET|超声|胃镜|肠镜/.test(e.type); };
+    req.forEach(function (t) {
+      var isPath = t === '病理';
+      var same = list.filter(function (e) { return isPath ? isPathEv(e) : isImgEv(e); });
+      if (!same.length) { miss.push(t); return; }
+      if (!same.some(function (e) { return e.check && e.check.ok; })) badOnly.push(t);
+    });
+    return { miss: miss, badOnly: badOnly };
+  }
+  /* 当前在哪个页面：考核页用顶部筛选条，明细页用页面条件条 */
+  function pfOnDetail() { return !!document.querySelector('[data-qcscope]'); }
+  function pfInd() { return (pfOnDetail() && P.scope && P.scope.ind) || P.ind || 'NQ-01'; }
+  /* 本页范围内的全部被质控病例（与考核页同一套筛选：地区/机构/癌种） */
+  function pfScopeCases(indId) {
+    var ofs = pfOnDetail() ? scopeOrgIds(P.scope) : effOrgIds();
+    var cfs = pfOnDetail() ? scopeCancerIds(P.scope) : cancerFilter();
+    var idx = S.mixIndex(ofs, cfs).filter(function (x) { return x.ind === indId; });
+    var out = [];
+    idx.forEach(function (e) {
+      var r = S.caseByKey(indId, e.k);
+      if (r) out.push(r);
+    });
+    return out;
+  }
+  /* 通用 CSV 下载 */
+  function downloadCsv(csv, fileName) {
+    try {
+      var blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url; link.download = fileName;
+      document.body.appendChild(link); link.click();
+      setTimeout(function () { URL.revokeObjectURL(url); link.remove(); }, 400);
+    } catch (e) { U.toast('导出失败：' + (e && e.message ? e.message : '浏览器不支持')); }
+  }
+  function csvCell(v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }
+
+  /* ---- N4：批量导出未完成质控的 TNM 分期记录 ---- */
+  function exportPendingTnm() {
+    var indId = pfInd();
+    var cases = pfScopeCases(indId);
+    var rows = [];
+    cases.forEach(function (r) {
+      var st = pfCaseState(r);
+      if (st.state === '校验通过') return;
+      var rec = st.rec;
+      if (!rec) return;
+      var sc = window.TQD && rec ? window.TQD.scoreOf(rec, st.evs) : null;
+      var probs = st.issues.map(function (x) { return x.detail; }).join('；');
+      rows.push([rec.id, r.resultId, r.name, r.mrn, r.cancerName, rec.tnmCode,
+        rec.ajccVersion, rec.basisType, sc ? sc.total : '', probs || '待质控']);
+    });
+    if (!rows.length) { U.toast('当前范围内没有未完成质控的 TNM 分期记录'); return; }
+    var head = ['TNM记录ID', '结果ID', '居民姓名', '病案号', '癌种', 'TNM分期码', 'AJCC版本', '分期依据', '质量评分', '质控问题'];
+    var csv = [head.map(csvCell).join(',')].concat(rows.map(function (x) { return x.map(csvCell).join(','); })).join('\r\n');
+    downloadCsv(csv, 'TNM分期_待质控记录_' + indId + '_' + rows.length + '条.csv');
+    U.toast('已导出待质控 TNM 分期记录 ' + rows.length + ' 条（CSV）');
+  }
+
+  /* ---- Z5：缺少关键佐证的病例清单 ---- */
+  function missingEvidenceCases() {
+    var indId = pfInd();
+    var out = [];
+    pfScopeCases(indId).forEach(function (r) {
+      var m = pfMissingEvidence(r);
+      if (!m.miss.length && !m.badOnly.length) return;
+      out.push({ r: r, miss: m.miss, badOnly: m.badOnly });
+    });
+    return out;
+  }
+  function pfMissDesc(x) {
+    var desc = [];
+    if (x.miss.length) desc.push('缺少' + x.miss.join('、') + '报告');
+    if (x.badOnly.length) desc.push(x.badOnly.join('、') + '报告时间校验未通过');
+    return desc.join('；');
+  }
+  function missingEvidenceModal() {
+    var list = missingEvidenceCases();
+    if (!list.length) { U.toast('当前范围内没有缺少关键佐证的病例'); return; }
+    var rows = list.slice(0, 200).map(function (x) {
+      var r = x.r;
+      return { cells: [
+        { h: S.esc(r.name), cls: 'txt' },
+        { h: S.esc(r.mrn), cls: 'txt' },
+        { h: S.esc(r.cancerName), cls: 'txt' },
+        { h: S.esc(r.orgShort || r.orgName), cls: 'txt' },
+        { h: S.esc(r.diagDate), cls: 'txt' },
+        { h: '<span style="color:#a3253b">' + S.esc(pfMissDesc(x)) + '</span>', cls: 'txt' },
+        { h: '<button class="qc-link" data-qc="pf:case:' + S.esc(r.ind + ':' + r.key) + '">去处理</button>', cls: 'act' }
+      ] };
+    });
+    U.modal('缺少关键佐证的病例（共 ' + list.length + ' 条）',
+      '<div class="qc-note">按本页当前筛选范围统计：分期依据要求的影像/病理佐证缺失或时间校验未通过。' +
+      (list.length > 200 ? '当前仅显示前 200 条，请缩小筛选范围。' : '') + '</div>' +
+      U.table(['居民', '病案号', '癌种', '医院', '诊断日期', '缺失项', '操作'], rows, { compact: true }),
+      '<button class="btn btn-ghost btn-sm" data-qc="modal:close">关闭</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="pf:miss:exp">导出清单</button>');
+  }
+  function exportMissingEvidence() {
+    var list = missingEvidenceCases();
+    if (!list.length) { U.toast('当前范围内没有缺少关键佐证的病例'); return; }
+    var head = ['居民姓名', '病案号', '癌种', '医院', '诊断日期', '缺失项'];
+    var csv = [head.map(csvCell).join(',')].concat(list.map(function (x) {
+      return [x.r.name, x.r.mrn, x.r.cancerName, x.r.orgName, x.r.diagDate, pfMissDesc(x)].map(csvCell).join(',');
+    })).join('\r\n');
+    downloadCsv(csv, '缺关键佐证病例_' + (P.ind || 'NQ-01') + '_' + list.length + '条.csv');
+    U.toast('已导出缺少关键佐证的病例 ' + list.length + ' 条（CSV）');
+  }
+
+  /* ---- N6：依据变更/人工判定 → 标记「需重新审核」并通知责任人 ---- */
+  function pfReauditGet(r) { return PF_REAUDIT[r.ind + '|' + r.key] || null; }
+  function pfReauditDo(r, who, reason) {
+    var name = String(who == null ? '' : who).trim() || r.doctor || '质控员';
+    var why = reason || '质控员判定需重新审核';
+    PF_REAUDIT[r.ind + '|' + r.key] = { at: new Date().toISOString().slice(0, 16).replace('T', ' '), who: name, reason: why };
+    return { ok: true, responsible: name, msg: '已标记「' + r.name + '」为需重新审核，已通知责任人 ' + name };
+  }
+  function pfReauditModal(indId, key) {
+    var r = S.caseByKey(indId, key);
+    if (!r) { U.toast('未找到该质控结果'); return; }
+    var st = pfCaseState(r);
+    var defaultWho = (st.rec && st.rec.responsible) || r.doctor || '';
+    U.modal('标记需重新审核 · ' + S.esc(r.name),
+      '<div class="qc-form">' +
+      '<label class="row"><span class="k">责任人</span>' +
+      '<input id="pfReauditWho" type="text" value="' + S.esc(defaultWho) + '" placeholder="如：李主任"></label>' +
+      '<label class="row"><span class="k">重审原因</span>' +
+      '<select id="pfReauditReason">' +
+      ['分期依据变更（新增/删除佐证）', '分期依据变更（修改分期字段）', '质控员发现分期错误', '其他'].map(function (x) {
+        return '<option value="' + S.esc(x) + '">' + S.esc(x) + '</option>';
+      }).join('') +
+      '</select></label>' +
+      '<div class="qc-note">确认后该病例质控状态置为「需重新审核」，并按所选责任人写入通知留痕；责任人可修改。</div></div>',
+      '<button class="btn btn-ghost btn-sm" data-qc="modal:close">取消</button>' +
+      '<button class="btn btn-primary btn-sm" data-qc="pf:reaudit:do:' + S.esc(indId + ':' + key) + '">确认标记并通知</button>');
+  }
+  /* 依据变更：写操作（新增/删除佐证）后自动把病例标记为需重新审核并通知责任人 */
+  function pfBasisChanged(r, reason) {
+    var res = pfReauditDo(r, r.doctor || (pfCaseState(r).rec || {}).responsible || '', reason || '分期依据发生变更');
+    if (res && res.ok) U.toast(res.msg);
+    return res;
+  }
+  function pfReauditBadge(r) {
+    var x = pfReauditGet(r);
+    if (!x) return '';
+    return ' ' + U.badge('需重新审核', 'danger');
+  }
+
   /* ==================== 主渲染（三页共用入口） ==================== */
   /* qc-pf-nq0x：考核页（表格形态随筛选条自动下钻）
    * qc-pf-detail：被质控数据明细（独立页面）
@@ -1255,6 +1473,10 @@ function tnmCell(r) {
        指标定义与分子分母口径改在表格上方的 range note 里按需交代。 */
     return '<div class="qc-page">' +
       U.head(i.name, '', '', false,
+        (P.ind === 'NQ-01'
+          ? '<button class="btn btn-ghost btn-sm" data-qc="pf:miss">缺关键佐证病例</button>' +
+            '<button class="btn btn-ghost btn-sm" data-qc="pf:pending">导出待质控TNM记录</button>'
+          : '') +
         '<button class="btn btn-ghost btn-sm" data-qc="pf:toRules">查看判定规则</button>') +
       scopeBar() +
       drillBar() +
@@ -1524,6 +1746,10 @@ function tnmCell(r) {
       U.closeModal();
       U.toast(del.ok ? '已删除材料 ' + kNo + '（剩余 ' + del.total + ' 条）' : '删除失败：' + del.error);
       if (del.ok && window.qcRender) window.qcRender('qc-pf-case');
+      if (del.ok && kInd === 'NQ-01') {
+        var ra = pfReauditDo(kr, kr.doctor, '删除分期佐证材料（依据变更）');
+        if (ra && ra.ok) U.toast('，已标记为需重新审核并通知责任人 ' + ra.responsible);
+      }
       return;
     }
     if (a.indexOf('pf:evi:exp:') === 0) {
@@ -1570,6 +1796,28 @@ function tnmCell(r) {
       U.toast(mkr.created
         ? '已创建质控问题 ' + mkr.code + '（病例级问题共 ' + mkr.total + ' 条）'
         : '该病例已在问题台账（' + mkr.code + '），未重复创建');
+      return;
+    }
+    /* 三项增量：缺关键佐证清单 / 导出待质控 / 标记重审 */
+    if (a === 'pf:miss') { missingEvidenceModal(); return; }
+    if (a === 'pf:miss:exp') { exportMissingEvidence(); return; }
+    if (a === 'pf:pending') { exportPendingTnm(); return; }
+    if (a.indexOf('pf:reaudit:do:') === 0) {
+      var rp = a.slice('pf:reaudit:do:'.length).split(':');
+      var rInd = rp[0], rKey = rp.slice(1).join(':');
+      var rr = S.caseByKey(rInd, rKey);
+      U.closeModal();
+      if (!rr) { U.toast('未找到该质控结果'); return; }
+      var whoEl = document.getElementById('pfReauditWho');
+      var reasonEl = document.getElementById('pfReauditReason');
+      var res2 = pfReauditDo(rr, whoEl ? whoEl.value : '', reasonEl ? reasonEl.value : '');
+      U.toast(res2.msg, !res2.ok);
+      if (res2.ok && window.qcRender) window.qcRender('qc-pf-case');
+      return;
+    }
+    if (a.indexOf('pf:reaudit:') === 0) {
+      var rq = a.slice('pf:reaudit:'.length).split(':');
+      pfReauditModal(rq[0], rq.slice(1).join(':'));
       return;
     }
     if (a.indexOf('pf:fix:') === 0) {

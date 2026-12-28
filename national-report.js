@@ -734,7 +734,7 @@
     var tbl = '<div class="table-wrap" style="margin-top:10px"><table class="data-table" style="min-width:1080px"><thead><tr>' +
       '<th class="txt">省内报告卡编号</th><th class="txt">姓名</th><th class="code">性别</th><th class="num">年龄</th><th class="txt">证件号</th><th class="txt">ICD-10</th><th class="txt">部位</th><th class="code">确诊日期</th><th class="code">随访</th><th class="txt">诊断单位</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-    var hint = '<div class="nccr-hint" style="margin-top:8px">以上为该登记处 ' + year + ' 年度报告卡抽样（脱敏），仅用于上报前预览；完整清单可在「报告卡管理 › 报告卡列表」按登记处与年度筛选查看。</div>';
+    var hint = '<div class="nccr-hint" style="margin-top:8px">以上为该登记处 ' + year + ' 年度报告卡抽样（脱敏），仅用于上报前预览；完整清单可在「患者管理 › 报告卡列表」按登记处与年度筛选查看。</div>';
     return '<div class="nccr-section"><div class="nccr-section-title">② 报告卡清单与相关数据</div>' +
       kpis + tbl + hint + '</div>';
   }

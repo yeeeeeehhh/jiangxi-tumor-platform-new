@@ -164,7 +164,7 @@
     var now = new Date();
     var payload = {
       导出时间: nowText(now),
-      数据范围: '报告卡管理 › 批量登记 › 病案首页导入 · 当前筛选结果',
+      数据范围: '患者管理 › 批量登记 › 病案首页导入 · 当前筛选结果',
       条数: list.length,
       字段: HEADER.slice(),
       records: list.map(function (row) { return fieldsOf(row, false); })
@@ -224,7 +224,7 @@
     lines.push(csvLine(['配置项', '当前取值', '说明']));
     [
       ['导出时间', nowText(now), '生成本清单的时间'],
-      ['导出模块', '报告卡管理 › 批量登记 › 病案首页导入', '—'],
+      ['导出模块', '患者管理 › 批量登记 › 病案首页导入', '—'],
       ['数据范围', '当前筛选结果', '清单描述的就是这批数据，不是全库'],
       ['命中条数', String(list.length), '与导出的源文件 / 脱敏文件 / JSON 条数一致'],
       ['校验状态', validationText, '来自筛选区「校验状态」'],

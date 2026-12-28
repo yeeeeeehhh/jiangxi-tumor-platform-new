@@ -257,7 +257,7 @@
 
   function filterBar(perm) {
     var fields = [
-      { id: 'keyword', label: '姓名/身份证/编号', ph: '模糊搜索', wide: true },
+      { id: 'keyword', label: '姓名/身份证', ph: '模糊搜索', wide: true },
       { id: 'examType', label: '检查类型', type: 'select', options: EXAM_TYPES.map(function (t) { return t.label; }) },
       { id: 'screeningOrg', label: '检查机构', type: 'select', options: orgs() },
       { id: 'dateFrom', label: '检查时间（起）', type: 'month' },
@@ -302,12 +302,12 @@
       var itemCell = it ? E(it.label) : '<span class="xc2-muted">—</span>';
       var resultCell = it ? badge(r[it.key]) : '<span class="xc2-muted">—</span>';
       return '<tr><td>' + (i + 1) + '</td><td><b>' + E(r.name) + '</b></td>' +
-        '<td class="code">' + E(r.idCard) + '</td><td class="code">' + E(r.assessmentNo) + '</td>' +
+        '<td class="code">' + E(r.idCard) + '</td>' +
         '<td>' + E(r.cancerType) + '</td><td class="code">' + E(XC2.fmtDateTime(r.screeningTime)) + '</td>' +
         '<td>' + E(r.screeningOrg) + '</td><td>' + itemCell + '</td><td>' + resultCell + '</td>' +
         '<td>' + ops + '</td></tr>';
     }).join('');
-    var headers = ['序号', '姓名', '身份证号', '问卷评估编号', '参与评估癌种', '筛查时间', '筛查机构',
+    var headers = ['序号', '姓名', '身份证号', '参与评估癌种', '筛查时间', '筛查机构',
       '筛查项目', '筛查结果', '操作'];
     var table = rows.length ? '<div class="table-wrap"><table class="data-table"><thead><tr>' +
       headers.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + tbody + '</tbody></table></div>' :
@@ -501,21 +501,21 @@
   function screeningSection(r, list) {
     var rs = list.filter(screened).sort(byAssessmentTime);
     var body = rs.length ? '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-      ['序号', '问卷评估编号', '筛查时间', '筛查机构', '肺癌筛查结果', '结肠镜结果', '结直肠癌病理结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      ['序号', '筛查时间', '筛查机构', '肺癌筛查结果', '结肠镜结果', '结直肠癌病理结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rs.map(function (x, i) {
-        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td><td class="code">' + E(x.assessmentNo) + '</td>' +
+        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td>' +
           '<td class="code">' + E(XC2.fmtDateTime(x.screeningTime) || '—') + '</td><td>' + E(x.screeningOrg || '—') + '</td>' +
           '<td>' + badge(x.lungResult) + '</td><td>' + badge(x.colonoscopyResult) + '</td><td>' + badge(x.colorectalPathology) + '</td>' +
           '<td>' + (x === r ? XR2.badge('当前检查', 'badge-success') : XR2.badge('关联记录', 'badge-orange')) + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<div class="xc2-muted" style="font-size:12.5px">暂无筛查记录</div>';
-    return sectionTitle('筛查记录（' + rs.length + ' 条）', '以问卷评估编号唯一标识每次检查，按身份证号自动关联同一居民的历次筛查') + body;
+    return sectionTitle('筛查记录（' + rs.length + ' 条）', '按身份证号自动关联同一居民的历次筛查') + body;
   }
   function questionnaireSection(r, list) {
     var qs = list.slice().sort(byAssessmentTime);
     var body = qs.length ? '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-      ['序号', '问卷评估编号', '问卷评估时间', '问卷评估机构', '参与评估癌种', '评估结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      ['序号', '问卷评估时间', '问卷评估机构', '参与评估癌种', '评估结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
       '</tr></thead><tbody>' + qs.map(function (x, i) {
-        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td><td class="code">' + E(x.assessmentNo) + '</td>' +
+        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td>' +
           '<td class="code">' + E(XC2.fmtDateTime(x.assessmentTime) || '—') + '</td><td>' + E(x.assessmentOrg || '—') + '</td>' +
           '<td>' + E(x.cancerType || '—') + '</td><td>' + XR2.badge(x.assessmentResult || '未填', x.assessmentResult === '高危' ? 'badge-danger' : 'badge-success') + '</td>' +
           '<td>' + (x === r ? XR2.badge('当前记录', 'badge-success') : XR2.badge('关联记录', 'badge-orange')) + '</td></tr>';
@@ -526,9 +526,9 @@
     var list = phonePending(r);
     if (!list.length) return '';
     return sectionTitle('手机号待核对记录（' + list.length + ' 条）', '手机号相同但身份证号不同，仅供参考，不自动关联') +
-      '<div class="table-wrap"><table class="data-table"><thead><tr><th>问卷评估编号</th><th>姓名</th><th>身份证号</th><th>问卷评估时间</th><th>评估结果</th><th>筛查机构</th></tr></thead><tbody>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr><th>姓名</th><th>身份证号</th><th>问卷评估时间</th><th>评估结果</th><th>筛查机构</th></tr></thead><tbody>' +
       list.map(function (x) {
-        return '<tr><td class="code">' + E(x.assessmentNo) + '</td><td>' + E(x.name) + '</td><td class="code">' + E(x.idCard) + '</td>' +
+        return '<tr><td>' + E(x.name) + '</td><td class="code">' + E(x.idCard) + '</td>' +
           '<td>' + E(XC2.fmtDateTime(x.assessmentTime)) + '</td><td>' + E(x.assessmentResult) + '</td><td>' + E(x.screeningOrg) + '</td></tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -540,7 +540,7 @@
       { label: '姓名', value: r.name || '—' }, { label: '性别', value: r.gender || '—' },
       { label: '年龄', value: r.age || '—' }, { label: '身份证号', value: r.idCard || '—' },
       { label: '手机号', value: r.phone || '—' },
-      { label: '关联方式', value: r.idCard ? '身份证号自动关联居民登记' : '无身份证号，按问卷评估编号单列' }
+      { label: '关联方式', value: r.idCard ? '身份证号自动关联居民登记' : '无身份证号，单条记录展示' }
     ];
     fields.push({ label: 'AI辅助判读', html: '<span>' + E(RESULT_KEYS.map(function (k) { return RESULT_LABELS[k] + '：' + (ai[k] || '—'); }).join('；')) + '</span>' +
       '<span style="display:inline-flex;gap:6px;margin-left:8px;vertical-align:middle">' +

@@ -625,6 +625,72 @@
   }
 
   /* ==================== 字段修正（详情页「修正分期记录」） ==================== */
+  /* N6-a 依据变更后自动标记「需重新审核」并通知责任人。
+     供绩效页等外部入口在新增/删除/修改佐证（分期依据）后调用：
+     即使当前校验没有错误级问题，只要依据发生变化，记录就必须回到重审；
+     通知以操作日志留痕（与 syncStatus 自动标记同一口径）。 */
+  function markReauditByBasis(tnmId, reason) {
+    var list = recordsArr();
+    var rec = list.filter(function (x) { return x.id === tnmId; })[0];
+    if (!rec) return { ok: false, msg: 'TNM分期记录不存在' };
+    var who = ownerOf(rec);
+    rec.status = '需重新审核';
+    setRecords(list);
+    opLog('依据变更标记需重新审核', tnmId, (reason || '分期依据发生变更') + '；系统已标记为需重新审核；已通知责任人 ' + who);
+    return { ok: true, responsible: who, msg: '已标记「' + tnmId + '」为需重新审核，已通知责任人 ' + who };
+  }
+  /* N6-b 手动标记重审（质控员发现错误时），责任人缺省沿用记录责任人/评估人 */
+  function markReaudit(tnmId, responsible, reason) {
+    var list = recordsArr();
+    var rec = list.filter(function (x) { return x.id === tnmId; })[0];
+    if (!rec) return { ok: false, msg: 'TNM分期记录不存在' };
+    var who = String(responsible == null ? '' : responsible).trim() || ownerOf(rec);
+    rec.responsible = who;
+    rec.status = '需重新审核';
+    setRecords(list);
+    opLog('手动标记需重新审核', tnmId, (reason || '质控员判定需重新审核') + '；已通知责任人 ' + who);
+    return { ok: true, responsible: who, msg: '已标记「' + tnmId + '」为需重新审核，已通知责任人 ' + who };
+  }
+  /* N4-b 按外部病例（绩效页病例对象）构造 TNM 记录快照，供导出/缺佐证清单复用同一口径 */
+  var CANCER_MAP = { C34: '肺', C50: '乳腺', C18: '结直肠', C16: '胃', C22: '肝', C53: '宫颈' };
+  function virtualRecordFromCase(c) {
+    var code = String(c && c.ptnm || '').trim();
+    if (!/^[cp]?T/i.test(code)) code = 'p' + (code || 'T2N0M0');
+    if (!/^[cp]T/i.test(code)) code = 'p' + code;
+    var ln = c && c.lymph == null || c && String(c.lymph).trim() === '' ? '' : String(c && c.lymph).trim();
+    return {
+      id: 'TNM-V-' + (c && (c.resultId || c.key) || ''),
+      mrn: c && c.mrn, patientId: 'P-' + (c && c.resultId || ''),
+      visitId: 'V-' + (c && c.resultId || '') + '-01',
+      cancerType: CANCER_MAP[c && c.cancer] || '肺',
+      tnmCode: code, ajccVersion: '第8版', basisType: '影像+病理',
+      lymphNodes: ln, metastasis: /M1/i.test(code) ? '见影像报告（远处转移）' : '',
+      diagDate: c && c.diagDate || '', assessedAt: c && (c.treatDate || c.diagDate) || '',
+      assessor: c && c.doctor || '质控员', status: '待质控', responsible: c && c.doctor || ''
+    };
+  }
+  /* 将外部证据列表折算为 TNM 校验用的佐证形状（type 只认 影像/病理） */
+  function virtualEvidencesFromCase(list) {
+    return (list || []).filter(function (e) {
+      return /影像|CT|MRI|PET|超声|胃镜|肠镜/.test(e.type) || /病理|会诊/.test(e.type);
+    }).map(function (e) {
+      return {
+        id: e.no, type: /病理|会诊/.test(e.type) ? '病理' : '影像',
+        reportNo: e.no, uploadAt: (e.uploadTime || '').slice(0, 10),
+        summary: (e.paragraphs || []).join(' ').slice(0, 60)
+      };
+    });
+  }
+  /* N4-c 待质控判定：错误级问题 > 依据变更标记 > 其他 → 未完成质控
+     返回 '需重新审核' / '待质控' / ''（已完成） */
+  function pendingStateOf(rec, evs) {
+    var lg = logicCheck(rec, evs), cb = comboCheck(rec);
+    var errs = lg.filter(function (x) { return x.level === '错误'; }).length +
+      cb.items.filter(function (x) { return x.level === '错误'; }).length;
+    if (errs > 0) return { state: '需重新审核', issues: lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; })) };
+    if (rec.status === '需重新审核') return { state: '需重新审核', issues: lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; })) };
+    return { state: '待质控', issues: lg.concat(cb.items.filter(function (x) { return x.level !== '通过'; })) };
+  }
   /* 字段变更即降级复校（N6 自动化：写操作使已通过记录回到「需重新审核」） */
   function saveRecord(id, patch) {
     var list = recordsArr();
@@ -783,7 +849,7 @@
       if (tpl.system) old.system = tpl.system;
       if (tpl.years) old.years = String(tpl.years);
       if (tpl.indicators) old.indicators = tpl.indicators.slice();
-      old.updatedAt = today(); old.desc = tpl.desc || old.desc;
+      old.editor = ACTOR; old.updatedAt = today(); old.desc = tpl.desc || old.desc;
       setTemplates(list);
       var imp = wasOn ? templateImpact(old) : 0;
       if (wasOn) syncStatus();
@@ -811,14 +877,14 @@
     var t = list.filter(function (x) { return x.id === id; })[0];
     if (!t) return { ok: false, msg: '模板不存在' };
     if (t.state === '启用') {
-      t.state = '停用'; t.updatedAt = today(); setTemplates(list);
+      t.state = '停用'; t.updatedAt = today(); t.editor = ACTOR; setTemplates(list);
       tplLog(id, '启停', true, t.name + ' v' + t.version + ' 已停用');
       opLog('停用TNM模板', '', id + ' · ' + t.name + ' v' + t.version);
       return { ok: true, msg: t.name + ' 已停用', state: t.state };
     }
     var others = list.filter(function (x) { return x.id !== id && x.cancerType === t.cancerType && x.state === '启用'; });
-    t.state = '启用'; t.updatedAt = today();
-    others.forEach(function (x) { x.state = '停用'; x.updatedAt = today(); });
+    t.state = '启用'; t.updatedAt = today(); t.editor = ACTOR;
+    others.forEach(function (x) { x.state = '停用'; x.updatedAt = today(); x.editor = ACTOR; });
     setTemplates(list);
     var imp = templateImpact(t);
     tplLog(id, '启停', true, t.name + ' v' + t.version + ' 启用' + (others.length ? '（自动停用 ' + others.map(function (x) { return x.id; }).join('/') + '）' : ''));
@@ -944,6 +1010,8 @@
     requiredFields: requiredFields, scoreOf: scoreOf,
     syncStatus: syncStatus,
     saveRecord: saveRecord,
+    markReauditByBasis: markReauditByBasis,
+    virtualRecordFromCase: virtualRecordFromCase, virtualEvidencesFromCase: virtualEvidencesFromCase,
     bindEvidence: bindEvidence, updateSummary: updateSummary, removeEvidence: removeEvidence,
     setEvidenceFile: setEvidenceFile,
     missingEvidence: missingEvidence,

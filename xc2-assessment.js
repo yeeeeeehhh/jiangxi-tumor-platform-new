@@ -657,9 +657,9 @@
   function screeningSection(r, list) {
     var rs = list.filter(function (x) { return XC2.hasScreeningRecord(x); }).sort(byAssessmentTime);
     var body = rs.length ? '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-      ['序号', '问卷评估编号', '筛查时间', '筛查机构', '肺癌筛查结果', '结肠镜结果', '结直肠癌病理结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      ['序号', '筛查时间', '筛查机构', '肺癌筛查结果', '结肠镜结果', '结直肠癌病理结果', '标记'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rs.map(function (x, i) {
-        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td><td class="code">' + E(x.assessmentNo) + '</td>' +
+        return '<tr' + (x === r ? ' style="background:#f0f6ff"' : '') + '><td>' + (i + 1) + '</td>' +
           '<td class="code">' + E(XC2.fmtDateTime(x.screeningTime) || '—') + '</td><td>' + E(x.screeningOrg || '—') + '</td>' +
           '<td>' + valueBadge(x.lungResult) + '</td><td>' + valueBadge(x.colonoscopyResult) + '</td><td>' + valueBadge(x.colorectalPathology) + '</td>' +
           '<td>' + (x === r ? XR2.badge('当前记录', 'badge-success') : XR2.badge('关联记录', 'badge-orange')) + '</td></tr>';

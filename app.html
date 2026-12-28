@@ -808,7 +808,7 @@ button,input,select,textarea{font-family:inherit}
 <script>
 const menuData=[
   {id:'dashboard',label:'首页',icon:'●'},
-  {id:'collection',label:'报告卡管理',icon:'●',children:[/* 报告卡录入入口暂时隐藏（页面保留，只能经「批量登记」collection-batch 及首页快捷入口进入；报告卡列表 / 上报数据管理已移除「+ 添加」「批量添加」按钮） */{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'datamgmt-card',label:'报告卡列表'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
+  {id:'collection',label:'患者管理',icon:'●',children:[/* 报告卡录入入口暂时隐藏（页面保留，只能经「批量登记」collection-batch 及首页快捷入口进入；报告卡列表 / 报告卡管理已移除「+ 添加」「批量添加」按钮） */{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'datamgmt-card',label:'报告卡列表'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'报告卡管理'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
   /* 原「筛查中心」（居民筛查档案 / 登记与评估检查工作台 / 阳性转诊闭环处理 / 统计分析与数据管理）已整体删除，由下方「筛查中心」替代。 */
   {id:'screening2',label:'筛查中心',icon:'●',children:[
     {id:'xc2-registration',label:'评估记录'},
@@ -1137,7 +1137,7 @@ const wbAdminStats=[
 ];
 /* 咨询栏 · 操作指引（纯静态文案，点击锚到对应模块，不改动业务数据） */
 const wbGuideList=[
-  {q:'退回后如何整改？',a:'报告卡管理 › 退回整改',go:'collection-batch'},
+  {q:'退回后如何整改？',a:'患者管理 › 退回整改',go:'collection-batch'},
   {q:'随访逾期如何处理？',a:'随访结局管理 › 随访任务列表',go:'followup-tasks'},
   {q:'如何补充材料？',a:'报告卡登记 › 补充材料',go:'collection-batch'},
   {q:'上报门禁失败排查',a:'国家肿瘤数据上报 › 上报记录',go:'nccr-records'}
@@ -1579,7 +1579,7 @@ const wbNewsData={
   common:[
     {id:'c-icd10',title:'ICD10 编码为何显示为空？',meta:'08-12',content:'<h2>ICD10 编码为何显示为空？</h2><p>ICD-10 编码为空通常由以下原因造成：</p><ol><li>报告卡已填写诊断名称但未点击「自动编码」按钮；</li><li>诊断名称包含特殊字符或不规范用语，系统无法匹配编码库；</li><li>编码表（ICD-10 国标版）未更新到最新版本。</li></ol><h3>处理建议</h3><p>1) 在诊断字段中输入规范医学术语后点击「自动编码」；<br>2) 若仍为空，可手动从编码下拉中选择或联系编码维护员补录；<br>3) 定期同步国家癌症中心发布的 ICD-10 编码表。</p>'},
     {id:'c-dup',title:'如何判断并处理疑似重卡？',meta:'08-10',content:'<h2>如何判断并处理疑似重卡？</h2><p>系统通过「身份证号 + 姓名 + 性别」三要素自动识别疑似重复卡，可能的命中规则：</p><ul><li>完全三要素一致；</li><li>身份证号一致但姓名/性别不一致（疑似录入错误）；</li><li>姓名+性别+出生日期一致但身份证号为空。</li></ul><h3>处理流程</h3><p>进入「质控工作台 → 重卡管理」，逐条对比发病部位、确诊日期、报告单位等信息后选择「合并」「保留主卡」或「作废」并填写处理说明。</p>'},
-    {id:'c-returned',title:'被退回的报告卡如何修改并重新提交？',meta:'08-06',content:'<h2>被退回的报告卡如何修改并重新提交？</h2><p>报告卡被退回后，可在「报告卡管理 → 待处理」列表中查看退回原因。处理步骤：</p><ol><li>点击卡片查看审核员填写的退回说明；</li><li>根据说明修改对应字段（常见：身份证号、地址、ICD 编码、确诊日期）；</li><li>点击「重新提交」进入下一级审核流程；</li><li>若对退回原因有异议，可通过「申诉」通道提交说明。</li></ol>'},
+    {id:'c-returned',title:'被退回的报告卡如何修改并重新提交？',meta:'08-06',content:'<h2>被退回的报告卡如何修改并重新提交？</h2><p>报告卡被退回后，可在「患者管理 → 待处理」列表中查看退回原因。处理步骤：</p><ol><li>点击卡片查看审核员填写的退回说明；</li><li>根据说明修改对应字段（常见：身份证号、地址、ICD 编码、确诊日期）；</li><li>点击「重新提交」进入下一级审核流程；</li><li>若对退回原因有异议，可通过「申诉」通道提交说明。</li></ol>'},
     {id:'c-followup-overdue',title:'随访任务逾期未完成如何处理？',meta:'07-28',content:'<h2>随访任务逾期未完成如何处理？</h2><p>随访任务逾期常见原因：患者失联、患者已迁出辖区、家属拒绝随访等。处理建议：</p><ul><li>优先通过电话、短信、家属联系等多种方式尝试联系；</li><li>若连续 3 次无法联系，标记为「失访」并填写失访原因；</li><li>迁出辖区的患者，转出到新辖区登记处；</li><li>确属死亡的，联动「死亡信息」模块补录死亡资料。</li></ul>'},
     {id:'c-date-check',title:'确诊日期与报告日期填写说明',meta:'07-15',content:'<h2>确诊日期与报告日期填写说明</h2><p>报告日期由系统按当前上报日期自动填充，不可修改；系统不再对上报日期设置先后或时限校验。</p><h3>填写要点</h3><ul><li>「确诊日期」以病历/病理报告上的病理确诊日期为准；</li><li>避免录入年份错误（手误将 2025 写成 2026）；</li><li>不要使用病理报告签发日期代替病理确诊日期。</li></ul><h3>处理建议</h3><p>补报卡、迟报卡按实际确诊时间登记即可，无需因报告日期调整确诊日期。</p>'},
     {id:'c-region-code',title:'现住址行政区划编码如何查询？',meta:'07-02',content:'<h2>现住址行政区划编码如何查询？</h2><p>行政区划编码采用国家统计局发布的 12 位统计用区划代码，可在系统中通过以下方式查询：</p><ol><li>在地址输入框逐级选择「省/市/县/乡镇/村」自动回填编码；</li><li>使用快捷搜索：输入乡镇/街道名称关键字；</li><li>从「基础数据 → 区划管理」下载最新区划对照表离线查询。</li></ol><p>注意：编码每年会因区划调整更新，请定期同步。</p>'}
@@ -2146,7 +2146,7 @@ function hqcReportData(){
   var riskHigh=risk.filter(function(x){return x.level==='高风险'}).length;
   var riskMid=risk.filter(function(x){return x.level==='中风险'}).length;
   var entry=window.entryFlowMode==='mrms'?'病案首页导入':'批量登记';
-  var sourcePath='报告卡管理 ▸ 批量登记'+(window.entryFlowMode==='mrms'?' ▸ 病案首页导入':'');
+  var sourcePath='患者管理 ▸ 批量登记'+(window.entryFlowMode==='mrms'?' ▸ 病案首页导入':'');
   var filesText=fileList.map(function(f){return f.file}).join('、')||'—';
   var conclusion='本次对「'+entry+'」临时表 '+n+' 条待处理记录开展校验结果统计，校验通过 '+ok+' 条，通过率 '+hqcPct(rate)+'，质量等级「'+level.label+'」；可上传记录 '+importable+' 条（可导入率 '+hqcPct(importableRate)+'）。'+
     '共检出问题 '+problemCount+' 项，涉及 '+issueCases+' 条记录；识别高风险记录 '+riskHigh+' 条、中风险 '+riskMid+' 条，疑似重卡 '+dup+' 条。'+
@@ -3677,7 +3677,7 @@ let roleData=[
 ];
 let roleState={mode:'list',editingId:null,permRoleId:null,filters:{keyword:'',status:''},page:1,pageSize:10,selectedIds:[]};
 const roleMenuTree=[
-  {group:'病例上报',icon:'●',children:[{id:'collection-entry',label:'报告卡登记'},{id:'datamgmt-card',label:'报告卡查询'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'上报数据管理'},{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
+  {group:'病例上报',icon:'●',children:[{id:'collection-entry',label:'报告卡登记'},{id:'datamgmt-card',label:'报告卡查询'},{id:'datamgmt-card-migrate',label:'报告卡迁移'},{id:'datamgmt-source',label:'报告卡管理'},{id:'collection-batch',label:'批量登记'},{id:'collection-reg-qc-log',label:'登记质控日志'},{id:'collection-death',label:'作废卡管理'},{id:'quality-dup-card',label:'报卡查重'}]},
 /* 原「数据查重」分组已拆分：报卡查重并入「病例上报」；两个参数页并入「系统管理」 */
 {group:'随访结局管理',icon:'●',children:[{id:'followup',label:'随访信息上传'},{id:'followup-plan',label:'随访计划'}]},
 {group:'死亡信息管理',icon:'●',children:[{id:'death-info',label:'死亡信息列表'},{id:'link-analysis-v2',label:'对照分析（V2）'},{id:'death-consistency',label:'一致性核验日志'}]},
@@ -3889,12 +3889,12 @@ function initApp(){const menu=document.getElementById('sidebarMenu');menu.innerH
 setInterval(updateTime,1000);document.addEventListener('DOMContentLoaded',initApp);
 </script>
 <script src="quality-score.js?v=20261210a"></script>
-<script src="modules.js"></script>
+<script src="modules.js?v=20261225a"></script>
 <script src="survey.js"></script>
 <script src="content-display.js?v=20261111a"></script>
 <script src="interactions.js"></script>
 <script src="dictionary-management.js"></script>
-<script src="report-data-management.js?v=20261210b"></script>
+<script src="report-data-management.js?v=20261225a"></script>
 <script src="report-card-migrate.js?v=20261019r"></script>
 
 <script src="report-card-detail.js?v=20261201a"></script>
@@ -4300,7 +4300,7 @@ if (false && analysisMenu) analysisMenu.children = analysisWorkspaceNav.map(func
 <script src="stats-module.js?v=20261224a"></script>
 <!-- 统计分析 ▸ 快捷分析（2026-12-02 新增）：依赖 stats-module 的 qaQuery 数据接口与 DA.logOp -->
 <script src="analysis-quick.js?v=20261204q"></script>
-<script src="national-report.js?v=20261012f"></script>
+<script src="national-report.js?v=20261225a"></script>
 <script>
 /* 这三行原本写在上面那个带 src 的 <script> 里，而带 src 的 script 会忽略内联内容，
    导致 toggleMsDropdown/updateMsDisplay（治疗信息多选）与 autoFillIcdO3（ICD-O-3 自动带出）从未定义。
@@ -4322,23 +4322,23 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="qc-center-perf.js?v=20261218d"></script>
   <script src="qc-center-archive.js?v=20261222a"></script>
   <!-- 筛查中心2：全部模块统一基于 15 字段对接清单（xc2-data.js） -->
-  <script src="xc2-data.js?v=20261224t2"></script>
+  <script src="xc2-data.js?v=20261225a1"></script>
   <script src="xc2-routes.js?v=20261224q2"></script>
   <script src="xc2-assessment.js?v=20261225a1"></script>
   <script src="xc2-registration.js?v=20261224l2"></script>
-  <script src="xc2-exam.js?v=20261224w2"></script>
+  <script src="xc2-exam.js?v=20261225a1"></script>
   <script src="xc2-referral.js?v=20261224y2"></script>
   <script src="xc2-performance.js?v=20261224z9"></script>
   <script src="xc2-dict.js?v=20261224c2"></script>
   <script src="specialty-portrait.js?v=20261224a"></script>
   <script src="monitor-module.js?v=20260829b"></script>
 <script src="monitor2-module.js?v=20261022"></script>
-<script src="warning-module.js?v=20261024b"></script>
+<script src="warning-module.js?v=20261225a"></script>
 <script src="capability-module.js?v=20261118y-detailui"></script>
 <script src="model-module.js?v=20261013b"></script>
   <script src="annual-report-stages.js?v=20261010-noprog"></script>
   <script src="annual-report.js?v=20261010-noprog"></script>
-  <script src="kb-module.js?v=20261026hcs"></script>
+  <script src="kb-module.js?v=20261225a"></script>
   <!-- 科普与培训 → 社区咨询（二级菜单 + 10 个三级页面）。必须排在 kb-module.js 之后：
        采纳洞察时直接写 KB.assets、引用知识库上架的科普，前置加载拿不到 window.KB。 -->
   <script src="kb-service.js?v=20261028hcs3"></script>
@@ -4347,14 +4347,14 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="kb-detail.js?v=20261024p"></script>
   <script src="kb-sheet.js?v=20261021e6"></script>
   <script src="kb-bulk.js?v=20261024c"></script>
-  <script src="qc-data.js?v=20261208g"></script>
+  <script src="qc-data.js?v=20261225a"></script>
   <script src="qc-ui.js?v=20261222l"></script>
   <script src="qc-l1.js?v=20261021a"></script>
   <script src="qc-l2.js?v=20260928qc"></script>
   <script src="qc-l3.js?v=20260928qc"></script>
   <script src="qc-l4.js?v=20260928qc"></script>
   <script src="qc-l5.js?v=20260928qc"></script>
-  <script src="qc-performance.js?v=20261223a"></script>
+  <script src="qc-performance.js?v=20261225b"></script>
   <!-- MDT 多学科诊疗质控（2026-12-08 功能点融合）：唯一菜单入口「MDT指标统计」，
        单页三段——① 指标统计 / ② 质控待办 / ③ 质控报表，全部读同一批病例（qc-mdt-data.js）；
        质控处置（审核意见 / 指派责任人 / 提交整改 / 复核）在病例详情页内完成并留痕。 -->
@@ -4373,8 +4373,8 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="course-qc.js?v=20261224a"></script>
   <!-- 人群纳管与分组质控：单一纳管质控清单 + 记录详情；入口 pg-workbench 直接进入纳管质控（pg-stage|enroll / pg-case|enroll|<id> / pg-case|patient|<pid>）。
        数据层独立于 qc-data.js 主脊，接真实筛查/主数据系统时只替换 population-group-qc-data.js。 -->
-  <script src="population-group-qc-data.js?v=20261222j"></script>
-  <script src="population-group-qc.js?v=20261222bd"></script>
+  <script src="population-group-qc-data.js?v=20261225a4"></script>
+  <script src="population-group-qc.js?v=20261225b10"></script>
   <script>
   /* ===== 质控管理入口（六大绩效质控 / 质控规则配置 / MDT指标统计）=====
    * 页面实现：qc-performance.js / quality-control.js / qc-mdt.js；
@@ -4604,7 +4604,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   <script src="wv2-model.js?v=20261113a"></script>
   <script src="ocr-assist.js?v=20261106h"></script>
   <!-- 病案首页导入（HIS 临时表）列表的「导出」悬浮下拉：源文件 / 脱敏文件 / JSON / 配置清单 -->
-  <script src="list-export.js?v=20261210a"></script>
+  <script src="list-export.js?v=20261225a"></script>
   <!-- 报告卡录入/编辑页「关联报告」侧拉抽屉：病理 / 检验 / 影像报告编号绑定、格式校验、缺失预警、一致性核对 -->
   <script src="report-linkage.js?v=20261210j"></script>
 <script src="integration-management.js"></script>
@@ -4614,14 +4614,14 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
        「同一页面两套互不相干的记录」。8 个功能点已改为融进病例详情页
        （见 qc-mdt-data.js 的 reviewOf/submitOpinion/assignOwner/submitRectification/reviewCase）。
        旧脚本文件保留在仓库里供回溯，页面不再加载。 -->
-  <script src="capability-warning-data.js?v=20261118c-profile"></script>
+  <script src="capability-warning-data.js?v=20261225c-noaudit"></script>
   <script src="capability-warning.js?v=20261118b"></script>
   <!-- 权限扩展：权限变更记录 + 权限扩展配置两个页面（配置驱动 CRUD）。
        置于最后加载，作为最外层 renderPage 包装，避免被后续模块覆盖。 -->
   <script src="permission-ext.js?v=20261116a"></script>
-  <!-- 临床数据存档：健康云原始数据存档（字段映射/脱敏/版本/查询/导出），报告卡管理下二级菜单 -->
+  <!-- 临床数据存档：健康云原始数据存档（字段映射/脱敏/版本/查询/导出），患者管理下二级菜单 -->
   <script src="clinical-archive-module.js?v=20261117a"></script>
-  <script src="capability-assessment.js?v=20261118f-final"></script>
+  <script src="capability-assessment.js?v=20261225c-noaudit"></script>
   <!-- 发病监测工作台（肿瘤发病监测）：React + antd + echarts 工程，
        通过 iframe 载入 tumor-monitor/dist/index.html。本脚本只做路由包装与外壳统一，
        置于最后加载以接住整条 renderPage 包装链。 -->
@@ -4695,7 +4695,7 @@ function entryResetReadonlyFields(){['entry-icdo3-topo','entry-icdo3-morph','ent
   </script>
   <!-- TNM分期质控：单页 2 页签 + 隐藏详情页（tq-workbench / tq-case|<分期ID>）。
        数据层独立于 qc-data.js 主脊，接真实 TNM 分期系统时只替换 tnm-qc-data.js。 -->
-  <script src="tnm-qc-data.js?v=20261223a"></script>
+  <script src="tnm-qc-data.js?v=20261225a"></script>
   <script src="tnm-qc.js?v=20261223a"></script>
 </body>
 </html>

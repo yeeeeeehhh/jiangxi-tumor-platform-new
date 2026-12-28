@@ -5,7 +5,6 @@
  *   · 顶部筛选区（问卷评估机构 / 参与评估癌种 / 评估结果 / 筛查进度）
  *   · 主结果卡：默认展示「地区 × 问卷评估机构」绩效明细表
  *   · 次级视图：绩效指标时间趋势
- *   · 结果字段取值口径：4 个结果字段 16 个约定取值及当前记录数
  * 仅使用对接清单业务字段做观察性统计，不新增清单外字段或外部参考阈值。
  * ========================================================================== */
 (function () {
@@ -142,13 +141,6 @@
     /* 底部图例 */
     '.pf-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:9px 16px;border-top:1px solid #f0f2f5;font-size:11.5px;color:#86909c;line-height:1.6}',
     '.pf-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:0}',
-    /* 取值口径 */
-    '.pf-enum-list{display:flex;flex-wrap:wrap;gap:5px 8px}',
-    '.pf-enum{display:inline-flex;align-items:center;gap:5px;padding:3px 7px;border:1px solid #e5e9ef;border-radius:4px;background:#f8fafc;font-size:12px;color:#4e5969;white-space:nowrap}',
-    '.pf-enum b{color:#1f2329;font-weight:600}',
-    '.pf-enum em{font-style:normal;color:#165dff;font-weight:600;font-variant-numeric:tabular-nums}',
-    '.pf-enum small{font-size:10.5px;color:#94a3b8}',
-    '.pf-code{display:block;margin-top:1px;font-size:10.5px;font-weight:400;color:#94a3b8;font-family:Consolas,Monaco,monospace}',
     '@media(max-width:1100px){.pf-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}',
     '@media(max-width:900px){.pf-table-wrap{max-height:none}.pf-note.open{grid-template-columns:1fr}}',
     '@media(max-width:640px){.pf-filter-grid{grid-template-columns:1fr}.pf-card-hd{align-items:flex-start}.pf-viewtabs{flex-wrap:wrap}.pf-viewtab{border-bottom:1px solid #eef1f5}}'
@@ -260,7 +252,6 @@
     return Object.keys(map).sort().map(function (k) { return { key: k, n: map[k] }; });
   }
   /* ---------------- 页面状态 ---------------- */
-  var ST = { section: 'stats' };
   /* SF 为已生效筛选条件，DF 为筛选区当前草稿；点击「查询统计」后一次性生效 */
   var SF = { periodType: '', periodValue: '', region: '', assessmentOrg: '' };
   var DF = { periodType: '', periodValue: '', region: '', assessmentOrg: '' };
@@ -345,11 +336,6 @@
     });
     window.addEventListener('scroll', function () { if (cur) hide(); }, true);
   }
-  window.xc2SetSection = function (s) {
-    if (s !== 'stats' && s !== 'enums') return;
-    ST.section = s;
-    XR2.rerender();
-  };
   window.xc2StatDraft = function (k, v) { if (Object.prototype.hasOwnProperty.call(DF, k)) DF[k] = v; };
   window.xc2StatFilter = function (k, v) {
     if (!Object.prototype.hasOwnProperty.call(SF, k)) return;
@@ -903,47 +889,8 @@
     return '<div class="pf-page">' + filters + queryMeta + card + '</div>';
   }
 
-  /* ---------------- 页面：结果字段取值口径 ---------------- */
-  function renderEnums() {
-    var records = XC2.db.records;
-    var labels = { assessmentResult: '评估结果', lungResult: '肺癌筛查结果', colonoscopyResult: '结肠镜结果', colorectalPathology: '结直肠癌病理结果' };
-    var keys = Object.keys(ENUMS);
-    var totalVals = 0, rows = keys.map(function (key) {
-      var vals = ENUMS[key] || [];
-      totalVals += vals.length;
-      var chips = vals.map(function (v) {
-        var n = records.filter(function (r) { return r[key] === v; }).length;
-        return '<span class="pf-enum"><b>' + E(v) + '</b><small>' + E(CODE[key + '|' + v] || '') + '</small><em>' + n + ' 条</em></span>';
-      }).join('');
-      return '<tr><td><b>' + E(labels[key] || key) + '</b><small class="pf-code">' + E(key) + '</small></td>' +
-        '<td class="pf-num">' + vals.length + '</td><td><div class="pf-enum-list">' + chips + '</div></td></tr>';
-    }).join('');
-    var table = '<div class="pf-table-wrap"><table class="pf-table pf-table--enums"><thead><tr>' +
-      '<th>结果字段</th><th class="pf-num">约定取值数</th><th>约定取值 · 参考码 · 当前记录数</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table></div>';
-    var legend = '<div class="pf-legend"><span>共 ' + keys.length + ' 个结果字段、' + totalVals + ' 个约定取值</span>' +
-      '<span>P01–P16 为对接清单序号占位参考码，接口编码由双方最终确认</span>' +
-      '<span style="margin-left:auto">当前记录 ' + fmtNum(records.length) + ' 条</span></div>';
-    return '<div class="pf-page"><div class="pf-card"><div class="pf-card-hd"><div class="pf-card-title">结果字段取值口径' +
-      '<span class="pf-sub">清单约定的 4 个结果字段取值参考与当前全量记录中的取值条数</span></div></div>' + table + legend + '</div></div>';
-  }
-
-  function sectionTabsHtml() {
-    var tabs = [{ key: 'stats', label: '绩效统计' }, { key: 'enums', label: '取值口径' }];
-    return '<div class="pf-section-tabs" role="tablist" aria-label="页面分区">' + tabs.map(function (t) {
-      var on = ST.section === t.key;
-      return '<button type="button" role="tab" aria-selected="' + on + '" class="pf-section-tab' + (on ? ' active' : '') +
-        '" data-xc2="pfSection" data-arg="' + t.key + '">' + t.label + '</button>';
-    }).join('') + '</div>';
-  }
-
   /* ---------------- 操作 ---------------- */
   var A = XR2.actions = XR2.actions || {};
-  A.pfSection = function (s) {
-    if (s !== 'stats' && s !== 'enums') return;
-    ST.section = s;
-    XR2.rerender();
-  };
   A.pfView = function (v) {
     if (!VIEWS.some(function (it) { return it.key === v; })) return;
     PV.view = v; PV.hl = '';
@@ -1176,7 +1123,6 @@
             if (it.snapshot && it.snapshot.view) PV.view = it.snapshot.view;
             PV.queryBy = operatorName();
             PV.queryAt = nowStamp();
-            ST.section = 'stats';
             m.close(); XR2.rerender();
             toast('已应用保存的统计「' + it.name + '」');
           } else if (act === 'view') {
@@ -1205,16 +1151,13 @@
 
   /* ---------------- 页面注册 ---------------- */
   XR2.register('xc2-performance', function () {
-    var enums = ST.section === 'enums';
-    var body = enums ? renderEnums() : renderStats();
-    var sub = enums
-      ? '4 个结果字段的约定取值与当前记录量，接口编码以双方最终确认为准。'
-      : '按地区、问卷评估机构与人群特征对比高危检出及筛查完成情况，用于绩效横向比较与改进排序。';
+    var body = renderStats();
+    var sub = '按地区、问卷评估机构与人群特征对比高危检出及筛查完成情况，用于绩效横向比较与改进排序。';
     var saveBtns = '<button type="button" class="btn btn-primary btn-sm" data-xc2="pfSaveStat">★ 保存统计</button>' +
       '<button type="button" class="btn btn-outline btn-sm" data-xc2="pfSavedList">已保存统计（' + savedStatsLoad().length + '）</button>';
     return XR2.page({
       id: 'xc2-performance', title: '统计分析', sub: sub,
-      actions: '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">' + saveBtns + sectionTabsHtml() + '</div>', body: body
+      actions: '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px">' + saveBtns + '</div>', body: body
     });
   });
 })();

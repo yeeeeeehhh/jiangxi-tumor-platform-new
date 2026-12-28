@@ -728,7 +728,7 @@
           targetType: 'ORG', targetId: m.org, targetLabel: period + ' 协查超期 ' + m.xiechaOverdue + ' 件', period,
           metricValue: m.xiechaOverdue, metricLabel: '超期 ' + m.xiechaOverdue + ' 件', severity,
           snapshot: { 所属地市: m.city, 超期件数: m.xiechaOverdue + '件', 回复时限: xieRule.thresholdDisplay() + '（工作日）', 升级线: '5件' },
-          evidence: makeEvidence([['超期协查', m.xiechaOverdue + '件'], ['时限口径', '协查函发出后15个工作日'], ['关联模块', '报告卡管理 · 信息协查']])
+          evidence: makeEvidence([['超期协查', m.xiechaOverdue + '件'], ['时限口径', '协查函发出后15个工作日'], ['关联模块', '患者管理 · 信息协查']])
         })) created++;
       }
       const backRule = findRule('A-AUDIT-BACKLOG');

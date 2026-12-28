@@ -351,8 +351,14 @@
     return prefix + String(seq).padStart(width, '0');
   }
   function save() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); return true; }
-    catch (e) { try { console.warn('[xc2] 存储写入失败', e); } catch (e2) {} return false; }
+    var ok = false;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(DB)); ok = true; }
+    catch (e) { try { console.warn('[xc2] 存储写入失败', e); } catch (e2) {} }
+    /* 与人群纳管与分组质控联动：高风险管理池变更后自动同步进纳管池（PGCD 未加载时跳过） */
+    if (ok && typeof window !== 'undefined' && window.PGCD && typeof window.PGCD.syncFromScreeningCenter === 'function') {
+      try { window.PGCD.syncFromScreeningCenter(); } catch (e3) {}
+    }
+    return ok;
   }
   function upsertRecord(r) {
     var i = DB.records.findIndex(function (x) { return x.assessmentNo === r.assessmentNo; });

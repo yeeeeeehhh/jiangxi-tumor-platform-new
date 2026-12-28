@@ -172,8 +172,7 @@
     var actions = (p.export ? '<button class="btn btn-outline btn-sm" data-xc2="rfExport">导出表格</button>' : '') +
       '<button class="btn btn-outline btn-sm" data-xc2="rfStats">统计分析</button>' +
       '<button class="btn btn-outline btn-sm" data-xc2="rfTrend">转诊趋势分析</button>' +
-      (p.api ? '<button class="btn btn-outline btn-sm" data-xc2="rfApiView">查询接口</button>' : '') +
-      (p.edit ? '<button class="btn btn-primary btn-sm" data-xc2="rfCreate">+ 新建追踪</button>' : '');
+      (p.api ? '<button class="btn btn-outline btn-sm" data-xc2="rfApiView">查询接口</button>' : '');
     return XR2.filterBar(fields, F, 'xc2RfFilter', actions);
   }
   function tableOf(rows, p) {
@@ -188,14 +187,13 @@
       return '<tr' + (warn ? ' class="xc2-warn-row"' : '') + '>' +
         '<td><b>' + E(r.name) + '</b>' + (t.reviewResult ? ' ' + reviewBadge(t) : '') + '</td>' +
         '<td class="code">' + txt(t.referralTime ? XC2.fmtDateTime(t.referralTime) : '') + '</td>' +
-        '<td>' + txt(t.referralType) + '</td>' +
         '<td>' + txt(fromOrg) + '</td>' +
         '<td>' + txt(toOrg) + '</td>' +
         '<td>' + txt(t.referralReason) + '</td>' +
         '<td>' + approvalBadge(t.approvalStatus) + '</td>' +
         '<td>' + ops + '</td></tr>';
     }).join('');
-    var headers = ['患者姓名', '转诊时间', '转诊类型', '转出机构', '转入机构', '转诊原因', '转诊状态', '操作'];
+    var headers = ['患者姓名', '转诊时间', '转出机构', '转入机构', '转诊原因', '转诊状态', '操作'];
     return rows.length ? '<div class="table-wrap"><table class="data-table"><thead><tr>' +
       headers.map(function (h) { return '<th>' + h + '</th>'; }).join('') + '</tr></thead><tbody>' + body + '</tbody></table></div>' :
       XR2.empty('暂无符合条件的转诊追踪记录');
@@ -398,7 +396,26 @@
       }
       return Object.keys(map).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); }).map(function (k) { return map[k]; });
     }
+    function bindModeButtons() {
+      Array.prototype.forEach.call(host.querySelectorAll('[data-rf-stat-mode]'), function (b) {
+        b.addEventListener('click', function () {
+          state.mode = b.getAttribute('data-rf-stat-mode');
+          if (state.mode !== 'trend') state.dim = dimsOf(state.mode)[0][0];
+          state.val = '';
+          draw();
+        });
+      });
+    }
     function draw() {
+      var modeTabs = '<div style="display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid #e8eef5;padding-bottom:10px">' +
+        [['referral', '转诊完成率统计'], ['diag', '确诊率统计'], ['trend', '转诊趋势分析']].map(function (t) {
+          return '<button type="button" class="btn btn-' + (state.mode === t[0] ? 'primary' : 'outline') + ' btn-sm" data-rf-stat-mode="' + t[0] + '">' + E(t[1]) + '</button>';
+        }).join('') + '</div>';
+      if (state.mode === 'trend') {
+        host.innerHTML = modeTabs + trendSheetHtml(all);
+        bindModeButtons();
+        return;
+      }
       var list = listOf(), groups = calc(list);
       var controls = '';
       if (state.dim === 'org') {
@@ -415,10 +432,6 @@
           '<div class="form-group"><label>开始月份</label><input id="rf-stat-from" type="month" value="' + E(state.from) + '"></div>' +
           '<div class="form-group"><label>结束月份</label><input id="rf-stat-to" type="month" value="' + E(state.to) + '"></div>';
       }
-      var modeTabs = '<div style="display:flex;gap:8px;margin-bottom:14px;border-bottom:1px solid #e8eef5;padding-bottom:10px">' +
-        [['referral', '转诊完成率统计'], ['diag', '确诊率统计']].map(function (t) {
-          return '<button type="button" class="btn btn-' + (state.mode === t[0] ? 'primary' : 'outline') + ' btn-sm" data-rf-stat-mode="' + t[0] + '">' + E(t[1]) + '</button>';
-        }).join('') + '</div>';
       var dimBtns = '<div style="margin-bottom:12px">' + dimsOf(state.mode).map(function (d) {
         return '<button type="button" class="btn btn-' + (state.dim === d[0] ? 'primary' : 'outline') + ' btn-sm" data-rf-stat-dim="' + d[0] + '">' + E(d[1]) + '</button>';
       }).join(' ') + '</div>';
@@ -446,11 +459,7 @@
         XR2.empty('暂无符合条件的阳性病例');
       host.innerHTML = modeTabs + dimBtns + filterBar +
         (state.mode === 'diag' ? '<div class="xc2-callout">确诊率＝已确诊病例 / 阳性病例；转诊状态为「已确诊」计入已确诊；时间取转诊时间，缺省取筛查时间。</div>' : '') + table;
-      Array.prototype.forEach.call(host.querySelectorAll('[data-rf-stat-mode]'), function (b) {
-        b.addEventListener('click', function () {
-          state.mode = b.getAttribute('data-rf-stat-mode'); state.dim = dimsOf(state.mode)[0][0]; state.val = ''; draw();
-        });
-      });
+      bindModeButtons();
       Array.prototype.forEach.call(host.querySelectorAll('[data-rf-stat-dim]'), function (b) {
         b.addEventListener('click', function () { state.dim = b.getAttribute('data-rf-stat-dim'); state.val = ''; draw(); });
       });
@@ -470,40 +479,34 @@
       foot: '<button class="btn btn-ghost" data-qcc-close>关闭</button>' });
     statSheet(m.el.querySelector('#xc2rf-stats-body'), viewRows(), 'referral');
   }
-  /* 转诊趋势分析：按月份展示转诊完成率、确诊率随时间的变化趋势 */
-  function openTrend() {
-    var all = viewRows();
+  /* 转诊趋势分析：按月份展示转诊完成率随时间的变化趋势 */
+  function trendSheetHtml(all) {
     var map = {};
     all.forEach(function (x) {
       var t = x.t;
       var k = trendMonthOf(x) || '未填';
-      var g = map[k] || (map[k] = { key: k, total: 0, referred: 0, diagnosed: 0 });
+      var g = map[k] || (map[k] = { key: k, total: 0, referred: 0 });
       g.total++;
       if (t.status !== '待转诊') g.referred++;
-      if (t.status === '已确诊') g.diagnosed++;
     });
     var groups = Object.keys(map).sort().map(function (k) { return map[k]; });
     var rateSeries = groups.map(function (g) { return { key: g.key, n: Math.round(g.referred / (g.total || 1) * 100) }; });
-    var diagSeries = groups.map(function (g) { return { key: g.key, n: Math.round(g.diagnosed / (g.total || 1) * 100) }; });
-    var body = '';
     if (!groups.length) {
-      body = XR2.empty('暂无转诊趋势数据');
-    } else {
-      body = '<div class="xc2-callout">按转诊时间（缺省取筛查时间）所属月份统计；转诊完成率＝已转诊病例 / 阳性病例，确诊率＝已确诊病例 / 阳性病例。</div>' +
-        '<div class="xc2-chart-cell" style="margin-bottom:14px"><div class="xc2-chart-cell-title">转诊完成率随时间变化（%）</div>' +
-        XR2.trendChart(rateSeries, { title: '转诊完成率随时间变化' }) + '</div>' +
-        '<div class="xc2-chart-cell" style="margin-bottom:14px"><div class="xc2-chart-cell-title">确诊率随时间变化（%）</div>' +
-        XR2.trendChart(diagSeries, { title: '确诊率随时间变化' }) + '</div>' +
-        '<div class="table-wrap"><table class="data-table"><thead><tr>' +
-        ['月份', '阳性病例', '已转诊', '转诊完成率', '已确诊', '确诊率'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
-        '</tr></thead><tbody>' + groups.map(function (g) {
-          var rr = g.referred / (g.total || 1), dr = g.diagnosed / (g.total || 1);
-          return '<tr><td><b>' + E(g.key) + '</b></td><td>' + g.total + '</td><td>' + g.referred + '</td>' +
-            '<td>' + XC2.fmtPercent(rr) + ' <span class="xc2-mini-track"><i style="width:' + Math.round(rr * 100) + '%"></i></span></td>' +
-            '<td>' + g.diagnosed + '</td><td>' + XC2.fmtPercent(dr) + '</td></tr>';
-        }).join('') + '</tbody></table></div>';
+      return XR2.empty('暂无转诊趋势数据');
     }
-    QCC.modal({ title: '转诊完成率时间趋势分析', wide: true, body: body,
+    return '<div class="xc2-callout">按转诊时间（缺省取筛查时间）所属月份统计；转诊完成率＝已转诊病例 / 阳性病例。</div>' +
+      '<div class="xc2-chart-cell" style="margin-bottom:14px"><div class="xc2-chart-cell-title">转诊完成率随时间变化（%）</div>' +
+      XR2.trendChart(rateSeries, { title: '转诊完成率随时间变化' }) + '</div>' +
+      '<div class="table-wrap"><table class="data-table"><thead><tr>' +
+      ['月份', '阳性病例', '已转诊', '转诊完成率'].map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + groups.map(function (g) {
+        var rr = g.referred / (g.total || 1);
+        return '<tr><td><b>' + E(g.key) + '</b></td><td>' + g.total + '</td><td>' + g.referred + '</td>' +
+          '<td>' + XC2.fmtPercent(rr) + ' <span class="xc2-mini-track"><i style="width:' + Math.round(rr * 100) + '%"></i></span></td></tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function openTrend() {
+    QCC.modal({ title: '转诊完成率时间趋势分析', wide: true, body: trendSheetHtml(viewRows()),
       foot: '<button class="btn btn-ghost" data-qcc-close>关闭</button>' });
   }
   /* 转诊审核：判断病例是否闭环并做标记（已审核 · 已闭环 / 未闭环） */

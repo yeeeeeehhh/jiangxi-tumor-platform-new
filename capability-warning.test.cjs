@@ -282,8 +282,8 @@ ok(docArch.ok && /\.doc$/.test(docArch.filename) && A4.getReport(aRep.reportId).
 ok(docRej.ok && /\.doc$/.test(docRej.filename) && A4.getReport(rRep.reportId).auditStatus === '已驳回',
   '报告「已驳回」态可导出 Word 兼容 .doc');
 const docAll = A4.exportDoc(aRep.reportId).html;
-ok(docAll.indexOf('评分口径') >= 0 && docAll.indexOf('证据快照') >= 0 && docAll.indexOf('审核结论') >= 0,
-  'Word 正文含审核结论 / 评分口径 / 证据快照逐字段表');
+ok(docAll.indexOf('评分口径') >= 0 && docAll.indexOf('证据快照') >= 0 && docAll.indexOf('审核结论') >= 0 &&
+   docAll.indexOf('同周期机构对标（') >= 0, 'Word 正文含审核结论 / 评分口径 / 对标 / 证据快照逐字段表');
 
 /* ══ 9. 完整闭环：待审核 → 通过归档 / 驳回 → 回流再生成 → 再审核 ═════ */
 D._reset();
